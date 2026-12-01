@@ -41,3 +41,5 @@ If something breaks (red check, wrong result, no access): `docs/if-something-bre
 1. Make the change in one place (see recipes). 2. `python3 scripts/check_planner.py` must say OK.
 3. Open the page, press "Show my plan", scroll the schedule: money in = spending + tax + clawback +
    reinvested every year. The Checks workflow also refreshes `docs/code-map.md` after a push.
+
+Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.

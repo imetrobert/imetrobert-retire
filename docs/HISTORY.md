@@ -1,0 +1,20 @@
+# History and decisions (for free Claude)
+
+Read this only to learn WHY something is the way it is, or before reversing a decision. The current rules and recipes are in `CLAUDE.md` and `docs/common-edits.md`; always open the real file before editing. Condensed on 2026-12-01 from Robert's working notes. This repo is public, so no personal, financial or account details are kept here. When a significant change is made, add one dated line at the end.
+
+## What this is
+One of three login-gated retirement planners, each one static index.html with no build and no network calls in index.html: Quebec EN/FR (repo aiwithrobert-retireqc, retireqc.aiwithrobert.com, access retire-qc; French address retraiteqc.aiwithrobert.com is a redirect-only repo), Ontario English only (aiwithrobert-retireon, retireon.aiwithrobert.com, retire-on), and the personal one (imetrobert-retire, retire.imetrobert.com, retire-personal, owner only). Always say which planner is meant.
+
+## Rules and why
+- Public repos: never put a real person's figures, names or defaults in any file; saved plans exist only encrypted in the browser (account.js, AES-256-GCM, user passphrase). Only account.js may use the network.
+- Do not rename element ids or localStorage keys (qcrp_, onrp_, csl_). account.js must stay identical in all three; statements.js identical in Quebec and personal (Ontario has its own). scripts/check_drift.py (Quebec Checks) fails on drift.
+- Tax numbers: Quebec/Ontario and federal 2026 in getDefaultTaxRules(); never invent a rate, set verifiedDate, and update scripts/test_tax.py's "2026 PARAMETERS" block too (January checklist in recipe 1).
+- Quebec: every English string changed needs a French entry (EXACT or P.push); run scripts/audit_french.py.
+- One name for the normal spending target: "Everyday spending"; special costs are Life events. Never reintroduce "living costs".
+- Guides (Quebec EN+FR, Ontario EN) are built from docs/guide/*.md; edit the .md, never the PDF. Run "Build guide" by hand after "Guide screenshots".
+
+## Features added (details in docs/common-edits.md recipes)
+Household mode with pension splitting and spousal rollover; yearly "Do this" cards; expense list; other income (recipe 15); compare and stress-test tools (16); Monte Carlo "This run" box and "Judge the plan by" toggle (17); sale of the family home (18); wording rule (19); redesigned Save/Load scenario with optional encrypted cloud copy; statement readers (government PDFs read on the device, tested only on fake PDFs; real-statement testing is still open).
+
+## Decisions and open items
+QA 2026-11-17 and audit 2026-11-22 found no calculation errors. Assumptions left open: spouse DB indexation 100%, LIF opens at 55, the August 2026 full-unlocking proposal not assumed. Not modelled: QPP/CPP and employer-pension survivor benefits. Optional later: OAS slip, T4A(P)/RL-2 readers, bring-your-own AI key. Quebec index.html is about 700 KB: never read it whole.
