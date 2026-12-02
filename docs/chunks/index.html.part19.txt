@@ -1,4 +1,37 @@
-[index.html lines 6221-6495; generated piece, edit index.html itself]
+[index.html lines 6195-6438; generated piece, edit index.html itself]
+    function incomeMixParts(r) {
+        const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
+        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
+        return { life: life, sav: sav, other: r.otherInc || 0 };
+    }
+    function incomeMixHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
+        if (!rs.length) return '';
+        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
+        const maxV = Math.max.apply(null, tot.concat([1]));
+        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
+        const y = v => (H - padB - padT) * v / maxV;
+        let bars = '';
+        rs.forEach((r, i) => {
+            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
+            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
+        });
+        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
+        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
+        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
+        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
+        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
+            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
+            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
+            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
+            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
+    }
 
     // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
     // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
@@ -210,67 +243,3 @@
         const el = document.getElementById(id); if (el) el.value = (v === null || v === undefined || v === '') ? '' : v;
         const o = document.getElementById(id + 'O'); if (o) o.value = (v === null || v === undefined || v === '' || !isFinite(parseFloat(v))) ? '' : String(Math.round((100 - parseFloat(v)) * 100) / 100);
     }
-    function hhEnsureEventPct() {
-        [['event', 'Amount'], ['recur', 'Amount']].forEach(k => {
-            for (let n = 1; n <= 10; n++) {
-                if (document.getElementById(k[0] + n + 'Pct')) continue;
-                const amt = document.getElementById(k[0] + n + k[1]), card = amt && amt.closest('.asset-row'); if (!card) continue;
-                const d = document.createElement('div'); d.className = 'hh-evpct'; d.hidden = true;
-                d.innerHTML = '<label for="' + k[0] + n + 'Pct">Share you pay (%)</label><input type="number" id="' + k[0] + n + 'Pct" min="0" max="100" step="any" placeholder="Blank = you pay all">'
-                    + '<label for="' + k[0] + n + 'PctO" class="hh-evo">Spouse / others (%)</label><input type="number" id="' + k[0] + n + 'PctO" min="0" max="100" step="any" placeholder="0">';
-                card.appendChild(d);
-                const mine = d.querySelector('#' + k[0] + n + 'Pct'), oth = d.querySelector('#' + k[0] + n + 'PctO'); let busy = false;
-                mine.addEventListener('input', () => { if (busy) return; const v = hhPctVal(mine.id); oth.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); });
-                oth.addEventListener('input', () => { const v = hhPctVal(oth.id); busy = true; mine.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); mine.dispatchEvent(new Event('input', { bubbles: true })); mine.dispatchEvent(new Event('change', { bubbles: true })); busy = false; });
-            }
-        });
-        const st = document.querySelector('.question-step[data-step="7"]');
-        if (st && !document.getElementById('hhEvNote')) {
-            const nt = document.createElement('span'); nt.className = 'note-text hh-evpct'; nt.id = 'hhEvNote'; nt.hidden = true;
-            nt.textContent = 'For each event, enter the % you pay. The other box shows the rest (spouse or others) and adjusts with it. Leave it blank and you pay all of it. Only your share is counted in your plan.';
-            const head = st.querySelector('.step-head'); if (head) head.insertAdjacentElement('afterend', nt); else st.insertBefore(nt, st.firstChild);
-            const ob = document.createElement('div'); ob.className = 'hh-evopt'; ob.id = 'hhEvOpt'; ob.hidden = true;
-            ob.innerHTML = '<button type="button" class="secondary" onclick="hhRecommendEvents()">Recommend an optimized split of these events</button><div class="exp-rec" id="hhEvRec"></div>';
-            nt.insertAdjacentElement('afterend', ob);
-        }
-    }
-    function hhShareEvents(A, B) {   // returns {a: {events, recurringEvents}, b: {...}}: each event split between the two plans
-        const dB = Math.round((B.currentAge || 0) - (A.currentAge || 0));
-        const pc = e => (e.pct === null || e.pct === undefined || e.pct === '' || !isFinite(parseFloat(e.pct))) ? 100 : Math.min(100, Math.max(0, parseFloat(e.pct)));
-        const out = { a: { events: [], recurringEvents: [] }, b: { events: [], recurringEvents: [] } };
-        const go = (src, dstOwn, dstOther, shift, key) => (src[key] || []).forEach(e => {
-            if (!(e && e.amount > 0)) return;
-            const mine = Math.round(e.amount * pc(e)) / 100, rest = Math.round((e.amount - mine) * 100) / 100;
-            if (mine > 0) dstOwn[key].push(Object.assign({}, e, { amount: mine, _full: e.amount, _share: pc(e) }));
-            if (rest > 0) {
-                const o = Object.assign({}, e, { amount: rest, _full: e.amount, _share: 100 - pc(e) });
-                if (key === 'events') o.age = e.age + shift; else { o.startAge = e.startAge + shift; o.endAge = e.endAge + shift; }
-                dstOther[key].push(o);
-            }
-        });
-        ['events', 'recurringEvents'].forEach(key => { go(A, out.a, out.b, dB, key); go(B, out.b, out.a, -dB, key); });
-        return out;
-    }
-    hhEnsureEventPct();
-    // ---- Household mode: you and a spouse each fill in the SAME form separately; results merge them ----
-    // HH.me / HH.spouse hold each person's full profile. The form shows one of them (HH.who). Household settings
-    // (spending, inflation, returns) live in HH.me and are greyed out in the spouse's view. Each person's plan runs as a
-    // normal single-person plan on their share of the household spending; the Household tab only adds the two together.
-    var HH = { me: null, spouse: null, who: 'me', split: '', visited: false, view: 'house', plans: null, prof: null, shareMe: 50, shareAuto: 50, expShare: null, legacy: '', names: { me: '', sp: '' } };
-    var hhActiveProfile = null;
-    var HH_KEYS = ['name', 'spendFrequency', 'spendAmount', 'expenseOn', 'expenseFreq', 'expenseItems', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars',
-        'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn', 'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'portfolioStats', 'customSeqType', 'customFallbackReturn'];
-    var HH_IDS = ['spendFrequency', 'spendAmount', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars', 'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn',
-        'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'customSeqType', 'customFallbackReturn', 'calcMode', 'profileName'];
-    (function () {
-        const st = document.createElement('style');
-        st.textContent = '.hh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;padding:8px 10px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe;font-size:13px;color:#1e3a8a}'
-            + '.hh-bar[hidden]{display:none}.hh-bar .hh-seg{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #93c5fd;background:#fff;color:#1e3a8a;font-weight:700;box-shadow:none}.hh-bar .hh-seg.active{background:#1e3a8a;color:#fff;border-color:#1e3a8a}'
-            + '.hh-bar .hh-note{flex:1 1 100%;font-size:12px;line-height:1.4;color:#475569}.hh-bar .hh-note span{display:block}'
-            + '.hh-names[hidden]{display:none}#hhTabs[hidden],#hhPanel[hidden]{display:none}.hh-hide{display:none !important}'
-            + '.hh-cards{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.hh-card{flex:1 1 30%;min-width:96px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.hh-card small{display:block;color:#64748b;font-size:11px}.hh-card b{display:block;font-size:17px;color:#0f172a}.hh-card span{font-size:11px;color:#64748b}'
-            + '.hh-split{margin:8px 0}.hh-split input{width:110px;display:inline-block;margin:0 6px}.hh-status{margin:4px 0;font-size:13px}'
-            + '.hh-tablewrap{overflow-x:auto;margin:8px 0}.hh-table{border-collapse:collapse;width:100%;min-width:640px;font-size:12px}.hh-table th,.hh-table td{border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:right;vertical-align:top}.hh-table th{background:#f1f5f9;position:sticky;top:0}.hh-table td:first-child,.hh-table th:first-child{text-align:left}.hh-table td small{display:block;color:#64748b;font-size:10.5px;white-space:nowrap}.hh-table td small i{font-style:normal}.hh-table tr.hh-short td{background:#fff7ed}'
-            + '#expSheet .exp-row .ep{flex:0 0 62px}#expSheet .exp-row .ep2{display:flex;gap:6px;flex:1 1 100%;min-width:0}#expSheet .ep2 label{display:flex;flex-direction:column;font-size:11px;margin:0;flex:1 1 0;min-width:0;color:#475569}#expSheet .ep2 .ep{flex:1 1 auto;width:100%;margin:0}#expSheet .exp-note[hidden]{display:none}.hh-evopt[hidden],.hh-evpct[hidden]{display:none}.hh-evopt{margin:6px 0}#expSheet .exp-tot[hidden]{display:none}#expSheet .exp-rec{font-size:13px;color:#1e3a8a;margin:6px 0}';
-        document.head.appendChild(st);
-    })();

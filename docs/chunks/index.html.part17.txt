@@ -1,4 +1,56 @@
-[index.html lines 5686-6004; generated piece, edit index.html itself]
+[index.html lines 5641-5981; generated piece, edit index.html itself]
+        const open = (typeof force === 'boolean') ? force : m.hasAttribute('hidden');
+        if (open) m.removeAttribute('hidden'); else m.setAttribute('hidden', '');
+        if (open && typeof refreshLoadItem === 'function') refreshLoadItem();
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function closeMenu() { toggleMenu(false); }
+
+    function updateStepper(step) {
+        document.querySelectorAll('.step-pill').forEach(b => {
+            const n = parseInt(b.dataset.pill, 10);
+            b.classList.toggle('active', n === step);
+            b.classList.toggle('done', step <= 4 && n < step);
+            if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+        });
+        const st = document.getElementById('stepper');
+        if (st) st.classList.toggle('tools-mode', step > 4);
+        const f = document.getElementById('progressFill');
+        if (f && step <= 4) f.style.width = (step / 4 * 100) + '%';
+    }
+
+    function goStep(n) {
+        if (n === 4) {
+            if (lastFinalRun) showStep(4); else calculateRetirementPlan();
+        } else {
+            showStep(n);
+        }
+    }
+
+    // ---- Collapsible account / event cards --------------------------------
+    function cardIsCollapsed(card) { return card.classList.contains('collapsed'); }
+    function setCardCollapsed(card, collapsed) {
+        card.classList.toggle('collapsed', collapsed);
+        const h = card.firstElementChild;
+        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (collapsed) refreshCardSummary(card);
+    }
+    function setAllCards(open, scopeSel) {
+        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
+    }
+    function fmtInputMoney(id, v) {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+        if (/Balance|Amount|current|Salary|Amt|Draw|Rrsp|Tfsa|NonReg|Lira|Ftq/i.test(id)) return '$' + Math.round(n).toLocaleString() + (/Monthly/i.test(id) ? '/mo' : '');
+        return String(n);
+    }
+    function cardSummary(card) {
+        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+        if (gq) {
+            const sp = gq.id.indexOf('spouse') === 0;
             const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
             const mode = document.getElementById('optimizerMode');
             if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
@@ -288,33 +340,3 @@
                 blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
                 Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
             }
-            const balOf = lbl => {
-                const L = r[SPLB] || 0;
-                if (lbl === 'RRSP / RRIF') return r.simRrsp; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
-                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
-                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
-                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
-            };
-            const order = ['RRSP / RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
-            const trDen = srcTot + penMove;
-            let acctHtml = '';
-            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
-            if (has(pens)) {
-                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
-                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
-                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
-                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
-            }
-            const idle = [];
-            const splitOn = has(r[SPLB]) || has(r[SPLD]);
-            order.forEach(lbl => {
-                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
-                const x = AB[lbl];
-                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
-                const bv = balOf(lbl);
-                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
-                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
-                if (has(x.evt)) {
-                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
-                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.

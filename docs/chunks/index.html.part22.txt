@@ -1,4 +1,109 @@
-[index.html lines 7048-7345; generated piece, edit index.html itself]
+[index.html lines 6976-7261; generated piece, edit index.html itself]
+    function expState() { if (!EXP || !Array.isArray(EXP.items)) EXP = { on: false, freq: 'monthly', items: [] }; return EXP; }
+    function expMult(f) { return f === 'weekly' ? 52 : f === 'yearly' ? 1 : 12; }
+    function expFreqOf(i, fallback) { return (i && (i.freq === 'weekly' || i.freq === 'monthly' || i.freq === 'yearly')) ? i.freq : (fallback === 'weekly' || fallback === 'yearly' ? fallback : 'monthly'); }
+    // total of the list in the unit 'unit' (monthly/weekly/yearly): every row is converted from its own frequency
+    function expTotal(items, unit) { let t = 0; (items || []).forEach(i => { t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)); }); return Math.round(t / expMult(unit) * 100) / 100; }
+    function expClean(items, fallback) {
+        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null }))
+            .filter(i => i.amount > 0).slice(0, 60);
+    }
+    // "Just me" but living with a spouse/others: each expense has a "Your %" (blank = 100%); only your share drives spending.
+    function expShareMode() { const la = document.getElementById('livesAlone'); return !hhIsCouple() && !!la && la.value === 'no'; }
+    function expSpend(items, unit) {
+        if (!expShareMode()) return expTotal(items, unit);
+        let t = 0; (items || []).forEach(i => { const pc = (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100; t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)) * pc / 100; });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function expDefFreq() { const e = document.getElementById('expAllFreq'); return e ? e.value : 'monthly'; }
+    function expSetAllFreq() { const f = expDefFreq(); expDraft.items.forEach(i => { i.freq = f; }); expRender(); }
+    function expSetAll() {
+        const v = parseFloat(document.getElementById('expAllPct').value);
+        if (!isFinite(v) || v < 0 || v > 100) { document.getElementById('expShareMsg').textContent = 'Enter a percent from 0 to 100.'; return; }
+        expDraft.items.forEach(i => { i.pct = (v === 100 && !hhIsCouple()) ? '' : String(v); });
+        document.getElementById('expShareMsg').textContent = ''; expRender();
+    }
+    function expMoney(n) { return '$' + n.toLocaleString('en-CA', { maximumFractionDigits: 2 }); }
+    function expLoad(p) {   // called by populateForm
+        const items = expClean(p && p.expenseItems, p && p.expenseFreq);
+        EXP = { on: !!(p && p.expenseOn) && items.length > 0, freq: (p && p.expenseFreq === 'weekly') ? 'weekly' : 'monthly', items: items };
+        expDraft = null;
+        expSync();
+    }
+    function expSync() {
+        const s = expState(); if (s.on && !s.items.length) s.on = false;
+        const amt = document.getElementById('spendAmount'), fr = document.getElementById('spendFrequency');
+        if (!amt || !fr) return;
+        if (s.on) { fr.value = s.freq; amt.value = expSpend(s.items, s.freq); }
+        amt.disabled = s.on; fr.disabled = s.on;
+        const box = document.getElementById('expLockBox'), link = document.getElementById('expLinkRow');
+        if (box) box.hidden = !s.on;
+        if (link) link.style.display = s.on ? 'none' : '';
+        if (s.on) document.getElementById('expLockText').textContent = (expShareMode() ? 'Your share of the expenses adds up to ' : 'Your expenses add up to ') + expMoney(expSpend(s.items, s.freq)) + ' a ' + freqWord(s.freq) + '.';
+        if (typeof updateSpendFrequencyLabel === 'function') updateSpendFrequencyLabel();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    (function () { const la = document.getElementById('livesAlone'); if (la) la.addEventListener('change', function () { expSync(); if (typeof hhUi === 'function') hhUi(); }); })();
+    function expStop() {
+        const s = expState(); s.on = false; expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function buildExpSheet() {
+        let sh = document.getElementById('expSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'expSheet';
+        sh.innerHTML = '<div class="bd" onclick="closeExp()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Your expenses</h3>'
+            + '<span class="exp-note">Enter regular recurring expenses only (groceries, utilities, insurance, subscriptions). Do not add one-time or specific-year costs here: add those in Life events instead.</span>'
+            + '<button type="button" class="link-btn" onclick="expToEvents()">Go to Life events →</button>'
+            + '<span class="exp-note">Enter today\'s money. These costs are raised for inflation each year as the plan moves forward.</span>'
+            + '<span class="exp-note">Each expense has its own frequency (some bills are weekly, monthly or yearly). Enter the amount as you are billed.</span>'
+            + '<label for="expAllFreq">Set all rows to</label><div class="exp-btns"><select id="expAllFreq"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option></select><button type="button" class="secondary" onclick="expSetAllFreq()">Set all rows</button></div>'
+            + '<div id="expHhBox" hidden>'
+            + '<button type="button" class="secondary" onclick="hhRecommendSplit()">Recommend an optimized split</button><div class="exp-rec" id="expRec"></div></div>'
+            + '<div id="expShareBox" hidden><span class="exp-note" id="expCoupleNote" hidden>Each row has two boxes, one for each of you. Change either one and the other adjusts so they always add up to 100%. Leave both blank to use the automatic split. Your spouse can change these too: tap their name, then "Household expenses".</span><span class="exp-note" id="expShareNote">You live with others, so enter the % of each expense that you pay. The other box shows the rest (spouse or others) and adjusts with it. Blank means you pay 100%. Only your share goes into the plan.</span>'
+            + '<label for="expAllPct" id="expAllPctLbl">My share of all expenses (%)</label><div class="exp-btns"><input type="number" id="expAllPct" min="0" max="100" step="any" inputmode="decimal" placeholder="100" style="max-width:110px"><button type="button" class="secondary" onclick="expSetAll()">Apply to all rows</button></div><div class="exp-rec" id="expShareMsg"></div></div>'
+            + '<div id="expList"></div>'
+            + '<button type="button" class="secondary" onclick="expAddRow()">+ Add an expense</button>'
+            + '<details class="more"><summary>Paste a list</summary><textarea id="expPaste" rows="6" placeholder="One expense per line, name then amount"></textarea><button type="button" class="secondary" onclick="expPasteRows()">Add pasted rows</button><div class="exp-rec" id="expPasteMsg"></div></details>'
+            + '<div class="exp-tot" id="expAllRow" hidden><span id="expAllLbl">Household total per month</span><b id="expAll">$0</b></div>'
+            + '<div class="exp-tot" id="expSplitRow" hidden><span id="expSplitMe"></span><span id="expSplitSp"></span></div>'
+            + '<div class="exp-tot"><span id="expTotLbl">Total per month</span><b id="expTotal">$0</b></div>'
+            + '<div class="exp-err" id="expErr" hidden>Add at least one expense with an amount, or tap Cancel.</div>'
+            + '<div class="exp-btns"><button type="button" class="link-btn" id="expStopBtn" onclick="expStop()">Stop using the list</button></div>'
+            + '<div class="exp-save"><button type="button" class="secondary" onclick="expCancel()">Cancel</button><button type="button" onclick="expCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }
+    function openExpenses() {
+        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct })) }; }
+        while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
+        const sh = buildExpSheet();
+        document.getElementById('expErr').hidden = true;
+        { const sb = document.getElementById('expShareBox'); if (sb) { sb.hidden = !(expShareMode() || hhIsCouple()); document.getElementById('expShareMsg').textContent = ''; const cp = hhIsCouple(); document.getElementById('expShareNote').hidden = cp; document.getElementById('expCoupleNote').hidden = !cp; document.getElementById('expAllPctLbl').textContent = cp ? 'My share of all expenses (%), the rest is my spouse\'s' : 'My share of all expenses (%)'; } }
+        { const hb = document.getElementById('expHhBox'); if (hb) { hb.hidden = !hhIsCouple(); document.getElementById('expRec').textContent = ''; } }
+        document.getElementById('expStopBtn').style.display = expState().on ? '' : 'none';
+        expRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeExp() { const sh = document.getElementById('expSheet'); if (sh) sh.classList.remove('open'); }
+    function expCancel() { expDraft = null; closeExp(); }
+    function expToEvents() { closeExp(); showStep(7); }   // the draft is kept, so reopening the list shows it again
+    // Paste a list (one "name amount" per line, e.g. copied from a spreadsheet): adds a row per line with a positive amount.
+    function expPasteRows() {
+        const box = document.getElementById('expPaste'), msg = document.getElementById('expPasteMsg'); let added = 0, skipped = 0;
+        String(box.value || '').split(/\r?\n/).forEach(line => {
+            const t = line.replace(/CA\$|\$/g, '').replace(/\u00a0/g, ' ').trim(); if (!t) return;
+            const m = t.match(/^(.*?)[\s]+(\d[\d,]*(?:\.\d+)?)$/);
+            const amt = m ? parseFloat(m[2].replace(/,/g, '')) : NaN, name = m ? m[1].trim() : '';
+            if (!name || !(amt > 0)) { skipped++; return; }
+            expDraft.items.push({ name: name.charAt(0).toUpperCase() + name.slice(1), amount: String(amt), freq: expDefFreq() }); added++;
+        });
+        expDraft.items = expDraft.items.filter(i => String(i.name).trim() || parseFloat(i.amount) > 0);
+        box.value = ''; expRender(); expUpdateTotal();
+        msg.textContent = added ? 'Added ' + added + ' expense' + (added === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' line' + (skipped === 1 ? '' : 's') + ' skipped: no name or a zero amount).' : '.') : 'Nothing added. Use one line per expense: the name, then the amount.';
+    }
     function expAddRow() { expDraft.items.push({ name: '', amount: '', freq: expDefFreq() }); expRender(); const r = document.querySelectorAll('#expList .en'); if (r.length) r[r.length - 1].focus(); }
     function expRender() {
         const list = document.getElementById('expList'); list.innerHTML = '';
@@ -179,121 +284,4 @@
             row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
         }
         oiUpdateTotal();
-    }
-    function oiUpdateTotal() {
-        const t = oiTotal(oiDraft || {}, oiRange());
-        document.getElementById('oiTotal').textContent = oiMoney(t.total);
-        document.getElementById('oiErr').hidden = true;
-    }
-    function oiCommit() {
-        const r = oiRange(), list = oiClean(oiDraft);
-        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
-        OI = { on: true, list: list };
-        oiDraft = null; closeOi(); oiUi();
-        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
-    }
-
-    function showInfo(title, html) {
-        let sh = document.getElementById('infoSheet');
-        if (!sh) {
-            sh = document.createElement('div'); sh.id = 'infoSheet';
-            sh.innerHTML = '<div class="bd" onclick="closeInfo()"></div><div class="sh" role="dialog" aria-modal="true"><h3></h3><div class="tx"></div><button type="button" class="x secondary" onclick="closeInfo()">Got it</button></div>';
-            document.body.appendChild(sh);
-        }
-        sh.querySelector('h3').textContent = title || 'More info';
-        sh.querySelector('.tx').innerHTML = html;
-        sh.classList.add('open');
-    }
-    function closeInfo() { const sh = document.getElementById('infoSheet'); if (sh) sh.classList.remove('open'); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeInfo(); closeExp(); } });
-    function initInfoNotes() {
-        document.querySelectorAll('.note-text').forEach(n => {
-            if (n.id || n.dataset.info || n.closest('#infoSheet')) return;
-            const txt = (n.textContent || '').trim();
-            if (txt.length <= 90) return;
-            let title = 'More info', prev = n.previousElementSibling;
-            for (let i = 0; i < 6 && prev; i++, prev = prev.previousElementSibling) {
-                if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
-            }
-            if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
-            // Two notes in a row share one button: the second is added to the first one's pop-up.
-            const prevBtn = n.previousElementSibling;
-            if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
-                prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
-                n.dataset.info = '1'; n.remove(); return;
-            }
-            const holder = document.createElement('div');
-            holder.innerHTML = '<p>' + n.innerHTML + '</p>';
-            const btn = document.createElement('button');
-            btn.type = 'button'; btn.className = 'info-btn';
-            btn._holder = holder;
-            btn.innerHTML = '<i class="info-i">i</i> Why this matters';
-            btn.addEventListener('click', () => showInfo(title, holder.innerHTML));
-            n.dataset.info = '1';
-            n.replaceWith(btn);
-        });
-        // Wordy blue/green banners become one-line expandable tips.
-        document.querySelectorAll('.question-step .verify-banner').forEach(b => {
-            if (b.dataset.tip) return; b.dataset.tip = '1';
-            const st = b.querySelector('strong:not([id])');
-            const head = st ? st.textContent.trim().replace(/\.$/, '') : 'Good to know';
-            if (st) st.remove();
-            const d = document.createElement('details'); d.className = 'tipbox';
-            d.innerHTML = '<summary>ⓘ ' + head + '</summary><div>' + b.innerHTML + '</div>';
-            b.replaceWith(d);
-        });
-    }
-
-    function initUi() {
-        // Number pads: decimals for money, plain digits for ages (returns can be negative, so they keep the full keypad).
-        document.querySelectorAll('input[type="number"]').forEach(i => {
-            if (/eturn|Volatil/i.test(i.id)) return;
-            i.setAttribute('inputmode', /Age|Year|Expectancy/i.test(i.id) ? 'numeric' : 'decimal');
-        });
-        initCollapsibles();
-        initInfoNotes();
-        document.addEventListener('click', e => {
-            const m = document.getElementById('toolMenu');
-            if (m && !m.hasAttribute('hidden') && !e.target.closest('#toolMenu') && !e.target.closest('#menuBtn')) closeMenu();
-        });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-        updateStepper(1);
-    }
-    initUi();
-</script>
-
-<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
-<script id="autoAgeJs">
-(function(){
-  function sync(){
-    var m=document.getElementById('optimizerMode'); if(!m) return;
-    var auto=m.value==='auto';
-    ['qppStartAge','oasStartAge'].forEach(function(id){
-      var i=document.getElementById(id); if(!i) return;
-      i.disabled=auto;
-      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
-    });
-    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
-  }
-  window.syncStartAgeFields=sync;
-  var m=document.getElementById('optimizerMode');
-  if(m) m.addEventListener('change',sync);
-  sync();
-})();
-// ============================================================
-// COMPARE AND STRESS-TEST TOOLS (v1.4)
-// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
-// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
-// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
-// ============================================================
-(function () {
-    'use strict';
-    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
-    const $ = id => document.getElementById(id);
-    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
-    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
-
-    function ctx(box) {
-        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
-        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
     }

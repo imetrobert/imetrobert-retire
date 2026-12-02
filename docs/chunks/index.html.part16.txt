@@ -1,4 +1,7 @@
-[index.html lines 5347-5685; generated piece, edit index.html itself]
+[index.html lines 5351-5640; generated piece, edit index.html itself]
+                'Inflation (when inputs.inflationMode is not none): all amounts in scheduleRows are in FUTURE (nominal) dollars. Spending (inputs.spendAmount, life events, extra withdrawals) is entered in today\'s dollars and multiplied by inflationIndex (compounded from inputs.currentAge). QPP/OAS are indexed fully; spouse RREGOP starts at its retirement-year price level then grows by inputs.rregopIndexPct of inflation. Tax brackets, BPAs, age/pension credits, Quebec credits and the OAS clawback threshold are indexed by inflationIndex; NOT indexed: the $2,000 federal pension amount and the withholding-tax dollar thresholds. TFSA room = $7,000 x index rounded to $500. Contributions before retirement stay as entered (not indexed). Returns are treated as nominal unless inputs.returnBasis is real, in which case they are converted: (1+real)(1+inflation)-1.',
+                'Monte Carlo volatility: if mcVolSource is "portfolio", the standard deviation is fixed at the value measured from the price history of the funds held today (blended at today\'s weights; mcVolBasis "recent" = latest 60 months, "long" = longest available up to 120). portfolioStats records the window, coverage and the calendar-year returns behind it. Otherwise it is the number entered. If mcRepeatable is true the random draws use a fixed seed, so identical inputs give identical results.',
+                'Withdrawal purposes (scheduleRows[].purposes): attribution only — it relabels amounts the model already decided and changes no draw, tax or balance. Each account\'s withdrawal is split into the piece drawn for (a) spending after QPP/OAS/pensions = income, (b) a life event (TFSA first, then non-registered, then the registered share) = event, (c) extra cash beyond spending = first the tax bill (pension income above everyday spending, then the after-tax gap-fill draws from non-registered/TFSA, then forced RRIF/LIF minimums, then planned melt-down, then TFSA top-ups) = tax, and (d) what is left after tax = transfer. income+event+tax+transfer equals that account\'s draw each year, and transfer equals the surplus the model reinvested. A gap-fill draw larger than the tax is counted as income (an account ran short). RLIF unlock (purposes.rlifUnlock) moves money inside the registered plan and is not part of any withdrawal. Amounts are rounded to cents here, so a split can differ from its draw by up to 2 cents.',
                 'If returnModel is montecarlo, the table is ONE random trial (not reproducible); the per-year "rate" field shows the return that trial used.'
             ],
             results: {
@@ -286,55 +289,3 @@
     // ============================================================
     function toggleMenu(force) {
         const m = document.getElementById('toolMenu'), b = document.getElementById('menuBtn');
-        const open = (typeof force === 'boolean') ? force : m.hasAttribute('hidden');
-        if (open) m.removeAttribute('hidden'); else m.setAttribute('hidden', '');
-        if (open && typeof refreshLoadItem === 'function') refreshLoadItem();
-        b.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    function closeMenu() { toggleMenu(false); }
-
-    function updateStepper(step) {
-        document.querySelectorAll('.step-pill').forEach(b => {
-            const n = parseInt(b.dataset.pill, 10);
-            b.classList.toggle('active', n === step);
-            b.classList.toggle('done', step <= 4 && n < step);
-            if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
-        });
-        const st = document.getElementById('stepper');
-        if (st) st.classList.toggle('tools-mode', step > 4);
-        const f = document.getElementById('progressFill');
-        if (f && step <= 4) f.style.width = (step / 4 * 100) + '%';
-    }
-
-    function goStep(n) {
-        if (n === 4) {
-            if (lastFinalRun) showStep(4); else calculateRetirementPlan();
-        } else {
-            showStep(n);
-        }
-    }
-
-    // ---- Collapsible account / event cards --------------------------------
-    function cardIsCollapsed(card) { return card.classList.contains('collapsed'); }
-    function setCardCollapsed(card, collapsed) {
-        card.classList.toggle('collapsed', collapsed);
-        const h = card.firstElementChild;
-        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-        if (collapsed) refreshCardSummary(card);
-    }
-    function setAllCards(open, scopeSel) {
-        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
-    }
-    function fmtInputMoney(id, v) {
-        const n = parseFloat(v);
-        if (isNaN(n)) return '';
-        if (/Balance|Amount|current|Salary|Amt|Draw|Rrsp|Tfsa|NonReg|Lira|Ftq/i.test(id)) return '$' + Math.round(n).toLocaleString() + (/Monthly/i.test(id) ? '/mo' : '');
-        return String(n);
-    }
-    function cardSummary(card) {
-        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
-        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
-        const idm = card.id || '';
-        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
-        if (gq) {
-            const sp = gq.id.indexOf('spouse') === 0;

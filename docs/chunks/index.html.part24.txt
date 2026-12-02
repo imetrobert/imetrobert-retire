@@ -1,0 +1,72 @@
+[index.html lines 7589-7659; generated piece, edit index.html itself]
+        const cleanup = () => { document.body.classList.remove('print-onepage'); const s = $('onePagePage'); if (s) s.remove(); wasOpen.forEach(x => { x[0].open = x[1]; }); window.removeEventListener('afterprint', cleanup); };
+        window.addEventListener('afterprint', cleanup);
+        setTimeout(() => { window.print(); }, 150);
+        setTimeout(cleanup, 60000);
+    };
+    window.ptOnePageHtml = function () { return onePageHtml(); };   // used by tests
+
+    // ---- 7. Text size ----
+    const SIZES = [['Normal', 1], ['Large', 1.15], ['Extra large', 1.3]];
+    function applySize(i) {
+        const s = SIZES[i] || SIZES[0];
+        document.body.style.zoom = s[1] === 1 ? '' : String(s[1]);
+        const l = $('tsLabel'); if (l) { l.textContent = s[0]; l.setAttribute('data-i', String(i)); }
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    window.cycleTextSize = function () {
+        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
+        i = (i + 1) % SIZES.length;
+        try { localStorage.setItem('qcrp_textsize', String(i)); } catch (e) { /* ignore */ }
+        applySize(i);
+    };
+    window.ptInitTextSize = function () {
+        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
+        applySize(i);
+    };
+
+    // ---- 8. Life-event presets (amounts are examples; every field stays editable) ----
+    const PRESETS = {
+        car:   { once: true, name: 'Replace the car', amount: 35000, off: 8 },
+        reno:  { once: true, name: 'Home renovation or major repairs', amount: 40000, off: 10 },
+        move:  { once: true, name: 'Moving or downsizing costs', amount: 20000, off: 12 },
+        help:  { once: true, name: 'Help a child or grandchild', amount: 25000, off: 5 },
+        care:  { once: false, name: 'Long-term care (home help or residence)', amount: 60000, from: 85, to: 0 },
+        travel: { once: false, name: 'Travel in the early retirement years', amount: 10000, off: 0, len: 10 },
+        health: { once: false, name: 'Health costs not covered by insurance', amount: 5000, from: 75, to: 0 }
+    };
+    window.ptAddPreset = function () {
+        const k = $('presetSel').value, d = PRESETS[k], msg = $('presetMsg');
+        if (!d) { msg.textContent = 'Pick an event first.'; return; }
+        const ret = parseFloat($('targetAge').value) || 65, life = parseFloat($('lifeExpectancy').value) || 90;
+        const pre = d.once ? 'event' : 'recur';
+        let n = 0;
+        for (let i = 1; i <= 10; i++) {
+            if (!$(pre + i + 'Name').value.trim() && !(parseFloat($(pre + i + 'Amount').value) > 0)) { n = i; break; }
+        }
+        if (!n) { msg.textContent = 'All 10 rows are in use. Clear one first.'; return; }
+        const set = (id, v) => { const e = $(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
+        set(pre + n + 'Name', d.name);
+        set(pre + n + 'Amount', d.amount);
+        if (d.once) set('event' + n + 'Age', Math.min(life, ret + d.off));
+        else {
+            const from = d.from !== undefined ? Math.max(d.from, ret) : ret + (d.off || 0);
+            set('recur' + n + 'StartAge', Math.min(from, life));
+            set('recur' + n + 'EndAge', d.len ? Math.min(life, from + d.len - 1) : life);
+        }
+        const card = $((d.once ? 'eventCard' : 'recurCard') + n);
+        if (card && typeof setCardCollapsed === 'function') { try { setCardCollapsed(card, false); } catch (e) { /* ignore */ } }
+        if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
+        msg.textContent = 'Added as ' + (d.once ? 'event ' : 'yearly cost ') + n + '. The amount is an example in today’s dollars: change it and the age to fit you.';
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    };
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.ptInitTextSize); else window.ptInitTextSize();
+})();
+
+
+</script>
+<script src="statements.js" defer></script>
+<script src="account.js" defer></script>
+</body>
+</html>
