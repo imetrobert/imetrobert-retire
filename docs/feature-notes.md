@@ -35,3 +35,6 @@ On the first death `hhRollover` adds the QPP survivor pension: 60% of the deceas
 
 ## 25. OAS from years in Canada
 Optional field `oasYearsCanada` under OAS: `oasPartial()` = `OAS_FULL_MONTHLY` x years/40 (40+ = full, under 10 = none) and fills `oasMonthlyAmt`. Test `scripts/test_oas_years.py`.
+
+## 26. One-tap rules update (Tax & benefit rules page)
+Box `#oneTapRules` (`oneTapRulesRender`, `oneTapRulesState`, `oneTapRulesApply`) above the copy-and-paste box. Active from Dec 12 to Mar 31 (`rulesUpdateWindow`) and only when the built-in rules (`getDefaultTaxRules().verifiedDate`) are newer than rules saved on the device; tapping removes the saved rules (`resetTaxRulesToDefault`). The built-in rules become new when the yearly Tax rules draft PR (feature 20) is merged. No network call. Test `scripts/test_one_tap.py`.
