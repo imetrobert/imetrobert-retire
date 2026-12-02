@@ -1,0 +1,359 @@
+[index.html lines 5303-5660; generated piece, edit index.html itself]
+
+    function copyAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const box = document.getElementById('auditExportBox');
+        box.style.display = 'block';
+        box.value = text;
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, text.length);
+        let copied = false;
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
+        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
+        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
+    }
+
+    function downloadAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const blob = new Blob([text], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'retirement-audit-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showSaveBadge('Audit file downloaded!');
+    }
+
+    // ---- Compare "extra registered withdrawals" levels on the current plan ----
+    function compareExtraWithdrawals() {
+        const box = document.getElementById('estateCompareBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p = lastExportProfile;
+        const rules = getTaxRules();
+        const qppAge = lastAuditMeta.chosenQppAge, oasAge = lastAuditMeta.chosenOasAge;
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const defEnd = Math.max(start, Math.min(qppAge, oasAge) - 1);
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : defEnd;
+        const levels = [0, 10000, 20000, 30000, 40000, 60000];
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const results = levels.map(x => {
+            const q = Object.assign({}, p, { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end });
+            const r = runSimulation(q, qppAge, oasAge, rules);
+            return { x, tax: r.totalTaxesPaid, death: r.taxAtDeath.taxAtDeath, estate: r.taxAtDeath.afterTaxEstate, depl: r.depletionAge };
+        });
+        const base = results[0];
+        let best = null;
+        results.forEach(r => { if (r.depl === null && (best === null || r.estate > best.estate)) best = r; });
+        let html = `<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">
+            <strong>Extra RRSP/LIF withdrawals, ages ${start}–${end}</strong>
+            <div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;">
+            <tr style="text-align:right;"><th style="text-align:left;">Extra / yr</th><th>Lifetime tax</th><th>Tax at death</th><th>Left for family</th><th>vs. none</th></tr>`;
+        results.forEach(r => {
+            const diff = r.estate - base.estate;
+            const isBest = best && r.x === best.x;
+            const note = r.depl !== null ? 'runs out at ' + r.depl : (r.x === 0 ? '—' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)));
+            html += `<tr style="text-align:right; ${isBest ? 'background:#dcfce7; font-weight:bold;' : ''}"><td style="text-align:left;">${r.x === 0 ? 'None' : fmt(r.x)}</td><td>${fmt(r.tax)}</td><td>${fmt(r.death)}</td><td>${fmt(r.estate)}</td><td>${note}</td></tr>`;
+        });
+        html += `</table></div>
+            <span class="note-text">Highlighted = highest after-tax estate among levels where your spending is still fully funded. To use a level, enter it in "Extra RRSP/LIF withdrawals" and recalculate. Window defaults to retirement until the year before QPP/OAS start; set the From/To ages to change it. Estimates only — spousal rollover and estate fees are not modeled.</span></div>`;
+        box.innerHTML = html;
+    }
+
+    function toggleInflationFields() {
+        const m = document.getElementById('inflationMode').value;
+        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
+    }
+
+    // ---- Live "what is this in future dollars?" hints under each life event ----
+    function updateEventFutureHints() {
+        let p, rules;
+        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
+        const on = (p.inflationMode || 'none') !== 'none';
+        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const setHint = (cardId, hintId, text) => {
+            const card = document.getElementById(cardId);
+            if (!card) return;
+            let el = document.getElementById(hintId);
+            if (!el) {
+                el = document.createElement('span');
+                el.id = hintId;
+                el.className = 'note-text';
+                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
+                card.appendChild(el);
+            }
+            el.textContent = text;
+        };
+        const tl = document.getElementById('tfsaLimitHint');
+        if (tl) {
+            const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
+            const a0 = Math.max(p.targetAge, p.currentAge + 1);
+            tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('event' + i + 'Amount') || {}).value) || 0;
+            const age = parseInt((document.getElementById('event' + i + 'Age') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && age > 0) {
+                text = on ? ('📈 ' + fmt(amt) + ' today\'s dollars ≈ ' + fmt(amt * idx(age)) + ' in future dollars at age ' + age)
+                          : ('Inflation is off, so this stays ' + fmt(amt) + ' at age ' + age);
+            }
+            setHint('eventCard' + i, 'eventHint' + i, text);
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('recur' + i + 'Amount') || {}).value) || 0;
+            const a1 = parseInt((document.getElementById('recur' + i + 'StartAge') || {}).value) || 0;
+            const a2 = parseInt((document.getElementById('recur' + i + 'EndAge') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && a1 > 0 && a2 >= a1) {
+                if (on) {
+                    let total = 0;
+                    for (let a = a1; a <= a2; a++) total += amt * idx(a);
+                    text = '📈 ' + fmt(amt) + '/yr today ≈ ' + fmt(amt * idx(a1)) + '/yr at age ' + a1 + (a2 > a1 ? ' rising to ' + fmt(amt * idx(a2)) + '/yr at age ' + a2 : '') + ' — about ' + fmt(total) + ' in total (vs ' + fmt(amt * (a2 - a1 + 1)) + ' in today\'s dollars)';
+                } else {
+                    text = 'Inflation is off, so this stays ' + fmt(amt) + '/yr';
+                }
+            }
+            setHint('recurCard' + i, 'recurHint' + i, text);
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationPct)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+    document.addEventListener('change', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationMode|inflationPct|calcMode)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+
+    // "I am already retired": the plan starts now, at the current age, with today's balances.
+    function toggleAlreadyRetired() {
+        const on = document.getElementById('alreadyRetired').checked;
+        const t = document.getElementById('targetAge');
+        const room = document.querySelector('label[for="tfsaRoomNow"]');
+        document.getElementById('alreadyRetiredNote').style.display = on ? 'block' : 'none';
+        if (on) {
+            t.value = document.getElementById('currentAge').value;
+            t.disabled = true;
+            if (room) room.textContent = 'Unused TFSA contribution room today ($) — see CRA My Account:';
+        } else {
+            t.disabled = false;
+            if (room) room.textContent = 'Unused TFSA room when you retire ($, 0 if your TFSA is full)';
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'currentAge' && document.getElementById('alreadyRetired').checked) document.getElementById('targetAge').value = e.target.value;
+    });
+
+    // ---- Find the highest spending the plan can sustain ----
+    // 1) Deterministic: highest spending with no shortfall at your assumed (average) return.
+    // 2) Monte Carlo: highest spending that still succeeds in at least the chosen share of
+    //    simulated futures (same random numbers every test so the search is repeatable).
+    // Everything else stays as calculated: events, balances, QPP/OAS ages, inflation, rules.
+    async function findMaxSpending() {
+        const box = document.getElementById('maxSpendBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p0 = lastExportProfile, rules = getTaxRules();
+        const qa = lastAuditMeta.chosenQppAge, oa = lastAuditMeta.chosenOasAge;
+        const target = (parseFloat(document.getElementById('maxSpendTarget').value) || 85) / 100;
+        const avg = p0.returnModel === 'montecarlo' ? p0.mcAvgReturn : p0.returnPost;
+        const vol = p0.mcVolatility > 0 ? p0.mcVolatility : 8;
+        const base = p0.spendAmount;
+        const unit = freqWord(p0.spendFrequency);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const mk = (f, over) => Object.assign({}, p0, { spendAmount: base * f }, over);
+        const yieldUi = () => new Promise(r => setTimeout(r, 15));
+        const status = (t) => { box.innerHTML = '<p class="note-text">⏳ ' + t + '</p>'; };
+        const origRandom = Math.random;
+        const seeded = () => { let a = 123456789; Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+        try {
+            // 1) deterministic
+            status('Testing your plan at your average return…');
+            await yieldUi();
+            const okFlat = (f) => runSimulation(mk(f, { returnModel: 'flat', returnPost: avg }), qa, oa, rules).depletionAge === null;
+            let lo = 0.2, hi = 3.0;
+            if (!okFlat(lo)) { box.innerHTML = '<p class="note-text">Even 20% of your current spending runs short — the plan cannot be sustained as entered.</p>'; return; }
+            for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (okFlat(mid)) lo = mid; else hi = mid; }
+            const fDet = lo;
+            // 2) Monte Carlo
+            const trials = 200;
+            const succ = (f) => { seeded(); return runMonteCarlo(mk(f, { returnModel: 'montecarlo', mcAvgReturn: avg, mcVolatility: vol }), qa, oa, rules, trials).successRate; };
+            status('Testing your current spending in ' + trials + ' simulated futures…');
+            await yieldUi();
+            const sNow = succ(1);
+            let mlo = fDet * 0.35, mhi = Math.max(fDet * 1.1, 1.05), fMc = null, sFinal = null;
+            status('Searching for the spending that gives ' + Math.round(target * 100) + '% success (about 8 steps)…');
+            await yieldUi();
+            if (succ(mlo) < target) { fMc = null; }
+            else if (succ(mhi) >= target) { fMc = mhi; sFinal = succ(mhi); }
+            else {
+                for (let i = 0; i < 9; i++) {
+                    status('Searching… step ' + (i + 1) + ' of 9');
+                    await yieldUi();
+                    const mid = (mlo + mhi) / 2;
+                    if (succ(mid) >= target) mlo = mid; else mhi = mid;
+                }
+                fMc = mlo; sFinal = succ(mlo);
+            }
+            const line = (label, f) => {
+                const per = base * f;
+                const yr = getAnnualNetNeed(Object.assign({}, p0, { spendAmount: per }));
+                return '<tr><td style="text-align:left;">' + label + '</td><td>' + fmt(per) + '/' + unit + '</td><td>' + fmt(per * (unit === 'week' ? 52 / 12 : 1)) + '/mo</td><td>' + fmt(yr) + '/yr</td></tr>';
+            };
+            const diff = (f) => { const pct = Math.round((f - 1) * 100); return pct === 0 ? 'about what you entered' : (pct > 0 ? pct + '% more than' : Math.abs(pct) + '% less than') + ' what you entered'; };
+            let html = '<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;"><strong>🎯 Highest sustainable spending (today\'s dollars)</strong>' +
+                '<div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;"><tr style="text-align:right;"><th style="text-align:left;"></th><th>Per ' + unit + '</th><th>Per month</th><th>Per year</th></tr>' +
+                line('You entered', 1) + line('No shortfall at ' + avg + '% return', fDet) +
+                (fMc !== null ? line('≥' + Math.round(target * 100) + '% of futures succeed', fMc) : '') + '</table></div>' +
+                '<p style="font-size:13px; margin:8px 0 4px;">• At <strong>' + fmt(base) + '/' + unit + '</strong> your plan succeeds in <strong>' + Math.round(sNow * 100) + '%</strong> of ' + trials + ' simulated futures (average return ' + avg + '%, volatility ' + vol + '%).</p>' +
+                (fMc !== null ? '<p style="font-size:13px; margin:4px 0;">• To reach <strong>' + Math.round(target * 100) + '%</strong> success you could spend about <strong>' + fmt(base * fMc) + '/' + unit + '</strong> — ' + diff(fMc) + (sFinal !== null ? ' (tested success: ' + Math.round(sFinal * 100) + '%)' : '') + '.</p>' : '<p style="font-size:13px; margin:4px 0;">• Even 35% of the no-shortfall amount does not reach ' + Math.round(target * 100) + '% success at this volatility.</p>') +
+                '<span class="note-text">Uses your current events, balances, QPP/OAS start ages (' + qa + '/' + oa + '), inflation and tax rules. The spending is held at this level (rising with inflation) for the whole plan. Monte Carlo uses ' + trials + ' futures with the same random numbers each test, so results repeat but are estimates. Set your volatility on the Returns screen (8–10% is typical for a balanced portfolio).</span></div>';
+            box.innerHTML = html;
+        } finally {
+            Math.random = origRandom;
+        }
+    }
+
+    // mode: 'summary' = totals only (Level 1); 'purposes' = every withdrawal's purpose (Level 2);
+    // omitted = exactly what is on screen (so purposes appear only if the user has expanded them).
+    function exportSchedulePdf(mode) {
+        if (!lastFinalRun) {
+            alert('Calculate a plan first, then export.');
+            return;
+        }
+        const classes = [];
+        if (mode === 'summary') classes.push('print-summary');
+        else if (mode === 'purposes') classes.push('print-purposes');
+        else if (purposesAreOpen()) classes.push('print-key');
+        classes.forEach(c => document.body.classList.add(c));
+        // Closed <details> don't print, so open them for the print and restore afterwards.
+        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
+        wasOpen.forEach(([d]) => { d.open = true; });
+        const cleanup = () => {
+            wasOpen.forEach(([d, o]) => { d.open = o; });
+            ['print-summary', 'print-purposes', 'print-key'].forEach(c => document.body.classList.remove(c));
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        // Some mobile browsers never report afterprint; don't leave the page stuck in print mode.
+        setTimeout(cleanup, 60000);
+    }
+
+    // ============================================================
+    // UI LAYER (v29) — navigation, collapsible cards, and the
+    // mobile-first results view. Presentation only: nothing here
+    // changes any calculation; it reads the finished simulation.
+    // ============================================================
+    function toggleMenu(force) {
+        const m = document.getElementById('toolMenu'), b = document.getElementById('menuBtn');
+        const open = (typeof force === 'boolean') ? force : m.hasAttribute('hidden');
+        if (open) m.removeAttribute('hidden'); else m.setAttribute('hidden', '');
+        if (open && typeof refreshLoadItem === 'function') refreshLoadItem();
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function closeMenu() { toggleMenu(false); }
+
+    function updateStepper(step) {
+        document.querySelectorAll('.step-pill').forEach(b => {
+            const n = parseInt(b.dataset.pill, 10);
+            b.classList.toggle('active', n === step);
+            b.classList.toggle('done', step <= 4 && n < step);
+            if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+        });
+        const st = document.getElementById('stepper');
+        if (st) st.classList.toggle('tools-mode', step > 4);
+        const f = document.getElementById('progressFill');
+        if (f && step <= 4) f.style.width = (step / 4 * 100) + '%';
+    }
+
+    function goStep(n) {
+        if (n === 4) {
+            if (lastFinalRun) showStep(4); else calculateRetirementPlan();
+        } else {
+            showStep(n);
+        }
+    }
+
+    // ---- Collapsible account / event cards --------------------------------
+    function cardIsCollapsed(card) { return card.classList.contains('collapsed'); }
+    function setCardCollapsed(card, collapsed) {
+        card.classList.toggle('collapsed', collapsed);
+        const h = card.firstElementChild;
+        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (collapsed) refreshCardSummary(card);
+    }
+    function setAllCards(open, scopeSel) {
+        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
+    }
+    function fmtInputMoney(id, v) {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+        if (/Balance|Amount|current|Salary|Amt|Draw|Rrsp|Tfsa|NonReg|Lira|Ftq/i.test(id)) return '$' + Math.round(n).toLocaleString() + (/Monthly/i.test(id) ? '/mo' : '');
+        return String(n);
+    }
+    function cardSummary(card) {
+        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+        if (gq) {
+            const sp = gq.id.indexOf('spouse') === 0;
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
+            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
+        }
+        if (/^(eventCard|recurCard)/.test(idm)) {
+            const nm = card.querySelector('input[type="text"]');
+            const am = card.querySelector('input[type="number"]');
+            const amt = am ? parseFloat(am.value) : 0;
+            const name = nm ? nm.value.trim() : '';
+            if (!(amt > 0) && !name) return 'Not used';
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
+            return nums.length ? 'Not used' : '';
+        }
+        let s = fmtInputMoney(first.id, first.value);
+        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
+        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
+        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
+        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
+        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
+        return s;
+    }
+    function refreshCardSummary(card) {
+        const el = card.querySelector(':scope > h4 .ch-sum');
+        if (el) el.textContent = cardSummary(card);
+    }
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // One plain sentence under each account name: what it is and where to find the number.
+    const ACCT_HELP = [
+            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
+            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
+            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
+            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
+            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
+            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
+            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
+            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
+            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
+            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
+    ];
+    function updateReturnPresets() {
+        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
+        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
+    }

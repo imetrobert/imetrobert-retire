@@ -43,3 +43,6 @@ If something breaks (red check, wrong result, no access): `docs/if-something-bre
    reinvested every year. The Checks workflow also refreshes `docs/code-map.md` after a push.
 
 Decisions and history (why things are the way they are; read only when asked why or before reversing a decision): `docs/HISTORY.md`.
+
+## Free Claude (raw links only)
+Big files are cut into ~25 KB pieces in `docs/chunks/` (index: `docs/chunks/INDEX.md`, rebuilt on every push by the "Chunks for free Claude" workflow). Never fetch a file over 30 KB whole: open the index, then only the piece you need. Edit the real file, never `docs/chunks/`.

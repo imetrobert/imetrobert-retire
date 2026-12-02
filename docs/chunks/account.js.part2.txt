@@ -1,0 +1,134 @@
+[account.js lines 300-432; generated piece, edit account.js itself]
+  function showChecking() {
+    var g = document.getElementById('awr-gate'); if (g) g.remove();
+    document.body.appendChild(el('div', { id: 'awr-gate' }, [el('div', { class: 'awr-card' }, [el('h2', {}, [CFG.name]), el('p', {}, [t('checking')])])]));
+  }
+
+  /* ---------- panel: My plans ---------- */
+  function devState(cp) {
+    var st = 'none'; try { if (window.planDeviceState) st = window.planDeviceState(cp); } catch (e) {}
+    var map = { same: ['#dcfce7', '#166534', 'devSame'], diff: ['#ffedd5', '#9a3412', 'devDiff'], none: ['#f1f5f9', '#475569', 'devNone'] }[st];
+    return el('div', { style: 'margin:4px 0 6px;padding:3px 8px;border-radius:6px;font-size:12px;font-weight:600;background:' + map[0] + ';color:' + map[1] }, [t(map[2])]);
+  }
+  function closePanel() { var p = document.getElementById('awr-panel'); if (p) p.remove(); }
+  function say(node, text, cls) { node.className = 'awr-msg' + (cls ? ' ' + cls : ''); node.textContent = text; }
+  function openPanel() {
+    closePanel();
+    var msg = el('div', { class: 'awr-msg', role: 'status' }), body = el('div'), card = el('div', { class: 'awr-card' });
+    var panel = el('div', { id: 'awr-panel', onclick: function (e) { if (e.target === panel) closePanel(); } }, [card]);
+    function render() {
+      body.textContent = '';
+      var first = V.haveRows === false && !V.pass;
+      if (!V.pass) {
+        body.appendChild(el('p', {}, [first ? t('first') : t('saveHelp')]));
+        var p1 = el('input', { type: 'password', autocomplete: 'new-password', id: 'awr-p1' }), p2 = first ? el('input', { type: 'password', autocomplete: 'new-password', id: 'awr-p2' }) : null;
+        body.appendChild(el('label', { for: 'awr-p1' }, [t('pass')])); body.appendChild(p1);
+        if (p2) { body.appendChild(el('label', { for: 'awr-p2' }, [t('pass2')])); body.appendChild(p2); }
+        var rem = el('input', { type: 'checkbox', id: 'awr-rem' });
+        body.appendChild(el('label', { for: 'awr-rem', style: 'display:flex;gap:8px;align-items:center;margin:10px 0;' }, [rem, t('remember')]));
+        var b = el('button', { class: 'awr-btn', type: 'button', onclick: function () {
+          if (!cryptoOk()) { say(msg, t('noCrypto'), 'bad'); return; }
+          if (p1.value.length < 10) { say(msg, t('tooShort'), 'bad'); return; }
+          if (p2 && p1.value !== p2.value) { say(msg, t('mismatch'), 'bad'); return; }
+          b.disabled = true; say(msg, t('working'));
+          unlockWith(p1.value, V.rawRows || []).then(function (rows) {
+            setRem(rem.checked ? p1.value : ''); V.pass = p1.value; V.rows = rows; V.salt = rows.length ? unb64(JSON.parse(rows[0].blob).salt) : null; say(msg, t('unlocked'), 'good'); render();
+          }).catch(function () { b.disabled = false; say(msg, t('badPass'), 'bad'); });
+        } }, [t('unlock')]);
+        body.appendChild(b);
+        return;
+      }
+      body.appendChild(el('h3', {}, [t('listH')]));
+      if (!V.rows.length) body.appendChild(el('p', {}, [t('none')]));
+      V.rows.forEach(function (r) {
+        var name = (r.p && r.p.name) || t('unnamed'), d = '';
+        try { d = new Date(r.updated).toLocaleDateString(lang() === 'fr' ? 'fr-CA' : 'en-CA'); } catch (e) {}
+        body.appendChild(el('div', { class: 'awr-row' }, [el('strong', {}, [name]), el('br'), el('small', {}, [t('savedOn') + ' ' + d]), el('br'), devState(r.p),
+          el('button', { class: 'awr-btn', type: 'button', onclick: function () { openPlan(r.p); closePanel(); } }, [t('open')]),
+          el('button', { class: 'awr-btn sec bad', type: 'button', onclick: function () {
+            if (!window.confirm(t('confirmDel'))) return;
+            deleteRow(r.rowId).then(function () { V.rows = V.rows.filter(function (x) { return x.rowId !== r.rowId; }); V.haveRows = V.rows.length > 0; if (V.rawRows) V.rawRows = V.rawRows.filter(function (x) { return x.id !== r.rowId; }); say(msg, t('deleted'), 'good'); render(); })
+              .catch(function () { say(msg, t('saveFail'), 'bad'); });
+          } }, [t('del')])]));
+      });
+      body.appendChild(el('button', { class: 'awr-btn sec', type: 'button', onclick: function () { setRem(''); V.pass = null; V.rows = null; V.salt = null; keyCache = {}; say(msg, ''); render(); } }, [t('lock')]));
+    }
+    card.appendChild(el('h2', {}, [t('myPlans')]));
+    card.appendChild(el('p', {}, [t('signedInAs') + ' ' + ((S.sess && S.sess.email) || '')]));
+    card.appendChild(body); card.appendChild(msg);
+    card.appendChild(el('button', { class: 'awr-btn sec', type: 'button', onclick: closePanel }, [t('close')]));
+    card.appendChild(el('button', { class: 'awr-btn sec', type: 'button', onclick: signOutDialog }, [t('signOut')]));
+    document.body.appendChild(panel);
+    if (V.rawRows == null) {
+      say(msg, t('working'));
+      listRows().then(function (raw) { V.rawRows = raw; V.haveRows = raw.length > 0; say(msg, ''); return autoUnlock(); }).then(function () { render(); }).catch(function () { say(msg, t('error'), 'bad'); });
+    } else autoUnlock().then(function () { render(); });
+  }
+  function openPlan(p) {
+    if (typeof populateForm !== 'function') return;
+    V.planId = p.id || null;
+    try { if (window.planAdopt) window.planAdopt(p); } catch (e) {}
+    populateForm(p);
+    try { localStorage.setItem(CFG.profileKey, JSON.stringify(p)); } catch (e) {}
+    if (typeof showSaveBadge === 'function') showSaveBadge(t('opened'));
+    if (typeof showStep === 'function') showStep(1);
+  }
+  function signOutDialog() {
+    closePanel();
+    function finish(clearDevice) {
+      clear(); setRem(''); S.sess = null; V = { pass: null, rows: null, salt: null, haveRows: null, planId: null }; keyCache = {};
+      if (clearDevice) { try { localStorage.removeItem(CFG.profileKey); localStorage.removeItem(CFG.profilesKey); } catch (e) {} }
+      location.reload();
+    }
+    var panel = el('div', { id: 'awr-panel' }, [el('div', { class: 'awr-card' }, [el('h2', {}, [t('soTitle')]), el('p', {}, [t('soText')]),
+      el('button', { id: 'awr-so-keep', class: 'awr-btn', type: 'button', onclick: function () { finish(false); } }, [t('soKeep')]),
+      el('button', { id: 'awr-so-clear', class: 'awr-btn sec', type: 'button', onclick: function (e) { var b = e.currentTarget; if (b.getAttribute('data-sure')) { finish(true); return; } b.setAttribute('data-sure', '1'); b.className = 'awr-btn bad'; b.textContent = t('soSure'); } }, [t('soClear')]),
+      el('button', { class: 'awr-btn sec', type: 'button', onclick: function () { panel.remove(); } }, [t('cancel')])])]);
+    document.body.appendChild(panel);
+    var kb = document.getElementById('awr-so-keep'); if (kb) kb.focus();
+  }
+
+  function welcome() {
+    if (document.getElementById('awr-welcome')) return;
+    var em = (S.sess && S.sess.email) || '';
+    var kids = [el('span', {}, [t('welcome').replace('{email}', em)])];
+    if (CFG.docs) kids.push(el('a', { href: CFG.docs, target: '_blank', rel: 'noopener' }, [t('docsLink')]));
+    kids.push(el('button', { type: 'button', 'aria-label': t('close'), onclick: function () { document.getElementById('awr-welcome').remove(); } }, ['×']));
+    document.body.insertBefore(el('div', { id: 'awr-welcome' }, kids), document.body.firstChild);
+  }
+  /* The planner's own menu (#toolMenu): first row says who is logged in, plus My plans, Documentation, Sign out. */
+  function refreshMenu() {
+    var m = document.getElementById('toolMenu'); if (!m) return;
+    var em = (S.sess && S.sess.email) || '';
+    var who = document.getElementById('awr-who');
+    if (!who) { who = el('div', { id: 'awr-who', class: 'menu-note', style: 'font-weight:600;word-break:break-all' }); m.insertBefore(who, m.firstChild); }
+    who.textContent = t('loggedIn').replace('{email}', em);
+    function mk(tag, id, ico, label, sub, attrs) {
+      var a = attrs || {}; a.id = id; a.class = 'menu-item';
+      return el(tag, a, [el('span', { class: 'mi-ico' }, [ico]), el('span', {}, [label, el('small', {}, [sub])])]);
+    }
+    ['awr-mi-plans', 'awr-mi-docs', 'awr-mi-out'].forEach(function (i) { var o = document.getElementById(i); if (o) o.remove(); });
+    if (CFG.docs) m.appendChild(mk('a', 'awr-mi-docs', '📖', t('docsMenu'), t('docsSub'), { href: CFG.docs, target: '_blank', rel: 'noopener', style: 'text-decoration:none;color:inherit' }));
+    m.appendChild(mk('button', 'awr-mi-out', '⎋', t('signOut'), (S.sess && S.sess.email) || '', { type: 'button', onclick: function () { if (typeof closeMenu === 'function') closeMenu(); signOutDialog(); } }));
+  }
+  function hookMenu() {
+    ['menuBtn', 'langBtn'].forEach(function (id) {
+      var b = document.getElementById(id);
+      if (b) b.addEventListener('click', function () { setTimeout(refreshMenu, 0); setTimeout(refreshMenu, 300); });
+    });
+    refreshMenu();
+  }
+  function unlocked() {
+    removeLock(); window.awrCloudReady = true; welcome(); hookMenu();
+  }
+
+  /* ---------- start ---------- */
+  function boot() {
+    if (!load()) { showGate(); return; }
+    showChecking();
+    verify().then(function (r) { var g = document.getElementById('awr-gate'); if (g) g.remove(); if (r === 'ok') unlocked(); else showGate(r); });
+  }
+  window.addEventListener('online', function () { if (document.documentElement.classList.contains('awr-locked') && load()) boot(); });
+  window.AWR_ACCOUNT = { _test: { encrypt: encrypt, decrypt: decrypt } };   // for scripts/test_account.py only
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+})();

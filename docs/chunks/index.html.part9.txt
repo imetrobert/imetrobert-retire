@@ -1,0 +1,362 @@
+[index.html lines 2934-3294; generated piece, edit index.html itself]
+
+    function toggleRlifFields() {
+        const enabled = document.getElementById('rlifUnlockEnabled').checked;
+        document.getElementById('rlifUnlockFields').style.display = enabled ? 'block' : 'none';
+    }
+
+    function updateProgress() {
+        const progress = ((currentStep - 1) / totalSteps) * 100;
+        document.getElementById('progressFill').style.width = `${progress}%`;
+    }
+
+    // Life events screen: Save keeps the changes, Cancel puts back what was there when the screen was opened.
+    let evReturn = 1, evSnap = null;
+    function evFields() { return document.querySelectorAll('.question-step[data-step="7"] input, .question-step[data-step="7"] select'); }
+    function evOpen() {
+        const a = document.querySelector('.question-step.active'), from = a ? a.getAttribute('data-step') : '1';
+        if (from === '7') return;
+        evReturn = parseInt(from, 10) || 1; if (evReturn === 7) evReturn = 1;
+        evSnap = {}; evFields().forEach(el => { if (el.id) evSnap[el.id] = el.value; });
+    }
+    function evSave() {
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+        evSnap = null; showStep(evReturn);
+    }
+    function evCancel() {
+        if (evSnap) evFields().forEach(el => { if (el.id && el.id in evSnap && el.value !== evSnap[el.id]) { el.value = evSnap[el.id]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } });
+        evSnap = null; showStep(evReturn);
+    }
+
+    function showStep(step) {
+        if (step === 7) evOpen();
+        document.querySelectorAll('.question-step').forEach(el => el.classList.remove('active'));
+        const target = document.querySelector(`.question-step[data-step="${step}"]`);
+        if (target) {
+            target.classList.add('active');
+            if (typeof hhUi === 'function') hhUi();
+            currentStep = step > 3 ? 3 : step;
+            if (step <= 3) updateProgress();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (typeof updateStepper === 'function') { updateStepper(step); refreshCollapsibleSummaries(); }
+        }
+    }
+
+    function nextStep() { if (currentStep < totalSteps) showStep(currentStep + 1); }
+    function prevStep() { if (currentStep > 1) showStep(currentStep - 1); }
+    // ---- Monte Carlo volatility: lock it to the portfolio's own history ----
+    // The tracker measures how much the funds you hold today actually swung (as one blended portfolio,
+    // current weights, price history). Choosing "My portfolio's own history" fixes the standard deviation to
+    // that measured number — it is saved with the profile, so the same profile always uses the same figure.
+    let portfolioStats = null;
+
+    function validatePortfolioStats(ps) {
+        const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+        const opt = (v, lo, hi) => v === null || v === undefined || num(v, lo, hi);
+        if (!ps || typeof ps !== 'object') return null;
+        if (!num(ps.volPct, 0.1, 60) || !opt(ps.volLongPct, 0.1, 60)) return null;
+        if (!opt(ps.rolling12VolPct, 0, 100) || !opt(ps.calendarYearVolPct, 0, 100) || !opt(ps.meanAnnualPct, -100, 500) || !opt(ps.geoAnnualPct, -100, 500) || !opt(ps.worst12mPct, -100, 500)) return null;
+        const years = Array.isArray(ps.calendarYears) ? ps.calendarYears : [];
+        if (years.length > 20 || !years.every(y => y && Number.isInteger(y.year) && y.year > 1950 && y.year < 2200 && num(y.returnPct, -100, 500))) return null;
+        return {
+            asOf: typeof ps.asOf === 'string' ? ps.asOf : null,
+            months: Number.isInteger(ps.months) ? ps.months : null,
+            window: typeof ps.window === 'string' ? ps.window.slice(0, 40) : '',
+            coveragePct: num(ps.coveragePct, 0, 100) ? ps.coveragePct : null,
+            ownCoveragePct: num(ps.ownCoveragePct, 0, 100) ? ps.ownCoveragePct : null,
+            proxyPct: num(ps.proxyPct, 0, 100) ? ps.proxyPct : null,
+            proxied: (Array.isArray(ps.proxied) ? ps.proxied : []).slice(0, 15)
+                .filter(x => x && typeof x.name === 'string' && typeof x.proxy === 'string')
+                .map(x => ({ name: x.name.slice(0, 80), proxy: x.proxy.slice(0, 20), sharePct: num(x.sharePct, 0, 100) ? x.sharePct : null })),
+            unmeasured: (Array.isArray(ps.unmeasured) ? ps.unmeasured : []).slice(0, 10).filter(x => typeof x === 'string').map(x => x.slice(0, 160)),
+            volPct: ps.volPct,
+            volLongPct: ps.volLongPct == null ? null : ps.volLongPct,
+            monthsLong: Number.isInteger(ps.monthsLong) ? ps.monthsLong : null,
+            rolling12VolPct: ps.rolling12VolPct == null ? null : ps.rolling12VolPct,
+            calendarYearVolPct: ps.calendarYearVolPct == null ? null : ps.calendarYearVolPct,
+            calendarYears: years.map(y => ({ year: y.year, returnPct: y.returnPct })),
+            meanAnnualPct: ps.meanAnnualPct == null ? null : ps.meanAnnualPct,
+            geoAnnualPct: ps.geoAnnualPct == null ? null : ps.geoAnnualPct,
+            worst12mPct: ps.worst12mPct == null ? null : ps.worst12mPct
+        };
+    }
+
+    // The measured figure for the chosen look-back, one decimal (the planner's own precision).
+    function mcVolFromStats(basis) {
+        if (!portfolioStats) return null;
+        const v = (basis === 'long' && portfolioStats.volLongPct != null) ? portfolioStats.volLongPct : portfolioStats.volPct;
+        return v == null ? null : Math.round(v * 10) / 10;
+    }
+
+    function updateMcVolAvailability() {
+        const has = !!portfolioStats && mcVolFromStats('recent') != null;
+        document.getElementById('mcVolPortfolioOpt').disabled = !has;
+        const longOpt = document.querySelector('#mcVolBasis option[value="long"]');
+        longOpt.disabled = !(has && portfolioStats.volLongPct != null);
+        document.getElementById('mcVolHint').style.display = has ? 'none' : 'block';
+    }
+
+    function applyMcVolSource() {
+        updateMcVolAvailability();
+        const srcEl = document.getElementById('mcVolSource'), basisEl = document.getElementById('mcVolBasis');
+        const input = document.getElementById('mcVolatility');
+        const has = !!portfolioStats && mcVolFromStats('recent') != null;
+        if (srcEl.value === 'portfolio' && !has) srcEl.value = 'manual';
+        if (basisEl.value === 'long' && basisEl.querySelector('option[value="long"]').disabled) basisEl.value = 'recent';
+        const portfolio = srcEl.value === 'portfolio';
+        document.getElementById('mcPortfolioBox').style.display = portfolio ? 'block' : 'none';
+        input.readOnly = portfolio;
+        // When the portfolio's own history sets the number, the box is hidden (the figure is shown in the blue panel above)
+        input.style.display = portfolio ? 'none' : '';
+        document.getElementById('mcVolLabel').style.display = portfolio ? 'none' : '';
+        if (portfolio) document.getElementById('mcVolHint').style.display = 'none';
+        input.style.background = portfolio ? '#e2e8f0' : '';
+        if (portfolio) input.value = mcVolFromStats(basisEl.value);
+        renderPortfolioStatus();
+    }
+
+    function renderPortfolioStatus() {
+        const st = document.getElementById('mcPortfolioStatus'), body = document.getElementById('mcPortfolioYearsBody');
+        const ps = portfolioStats;
+        if (!ps || document.getElementById('mcVolSource').value !== 'portfolio') { st.innerHTML = ''; body.innerHTML = ''; return; }
+        const basis = document.getElementById('mcVolBasis').value;
+        const used = mcVolFromStats(basis);
+        const when = ps.asOf ? new Date(ps.asOf) : null;
+        const ageDays = when ? Math.floor((Date.now() - when.getTime()) / 86400000) : null;
+        let h = '<strong>' + used + '% a year</strong> — measured from the actual price history of the funds you hold today, treated as one portfolio at today\'s weights. ';
+        h += basis === 'long' ? ps.monthsLong + ' months of history. ' : ps.months + ' months (' + escHtml(ps.window) + '). ';
+        if (ps.coveragePct !== null) {
+            h += ps.coveragePct + '% of your portfolio\'s value could be measured';
+            if (ps.proxyPct > 0 && ps.ownCoveragePct !== null) h += ' — ' + ps.ownCoveragePct + '% from your funds\' own price history and ' + ps.proxyPct + '% estimated through index ETFs standing in for funds that have none';
+            h += '. ';
+        }
+        if (when) h += 'Measured ' + escHtml(when.toLocaleDateString()) + '. ';
+        const checks = [];
+        if (ps.calendarYearVolPct != null) checks.push('calendar years ' + ps.calendarYearVolPct + '%');
+        if (ps.rolling12VolPct != null) checks.push('rolling 12-month ' + ps.rolling12VolPct + '%');
+        if (ps.volLongPct != null && basis !== 'long') checks.push('longest history ' + ps.volLongPct + '%');
+        if (checks.length) h += '<br>Cross-checks: ' + checks.join(' · ') + '.';
+        const warn = [];
+        if (ps.proxyPct > 0) warn.push('Stand-in ETFs show what a fund\'s type of investment has done (shares, bonds, gold…), not what each manager has done with it. An active fund can hold more or less risk than its index.');
+        if (ps.coveragePct !== null && ps.coveragePct < 70) warn.push('Only ' + ps.coveragePct + '% of your portfolio could be measured; the rest is assumed to swing like the part that was.');
+        if (ps.months !== null && ps.months < 36) warn.push('Under three years of history can miss a bad stretch.');
+        if (ageDays !== null && ageDays > 45) warn.push('This was measured ' + ageDays + ' days ago — import again from your tracker to refresh it.');
+        warn.push('Your Bell DC pension has no price history, so it is not part of this measure.');
+        warn.push('Past swings are not a promise: this is what these funds have done, not a forecast.');
+        h += warn.map(w => '<div style="color:#a16207; margin-top:4px;">⚠ ' + escHtml(w) + '</div>').join('');
+        st.innerHTML = h;
+
+        const yrs = ps.calendarYears || [];
+        let t = '';
+        if (yrs.length) {
+            t += '<table style="border-collapse:collapse; width:100%; max-width:300px;">';
+            yrs.forEach(y => {
+                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + y.year + '</td><td style="padding:2px 6px; text-align:right; font-variant-numeric:tabular-nums; color:' +
+                    (y.returnPct < 0 ? '#b91c1c' : '#047857') + ';">' + (y.returnPct >= 0 ? '+' : '') + y.returnPct + '%</td></tr>';
+            });
+            t += '</table>';
+            const ex = [];
+            if (ps.meanAnnualPct != null) ex.push('average ' + (ps.meanAnnualPct >= 0 ? '+' : '') + ps.meanAnnualPct + '%/yr');
+            if (ps.geoAnnualPct != null) ex.push('compound ' + (ps.geoAnnualPct >= 0 ? '+' : '') + ps.geoAnnualPct + '%/yr');
+            if (ps.worst12mPct != null) ex.push('worst 12 months ' + ps.worst12mPct + '%');
+            if (ex.length) t += '<div style="margin-top:4px; color:#475569;">' + ex.join(' · ') + '</div>';
+            t += '<div style="margin-top:4px; color:#64748b;">Full calendar years only, for the funds you hold today. This is the history behind the number, not the return the planner assumes — that is the Base Average Return above.</div>';
+        } else {
+            t = '<span style="color:#64748b;">Not enough full calendar years of history yet.</span>';
+        }
+        // What stands in for what, and what could not be measured at all — nothing about the number is hidden.
+        if ((ps.proxied || []).length) {
+            t += '<div style="margin-top:8px; font-weight:600;">Funds measured through a stand-in ETF</div><table style="border-collapse:collapse; width:100%;">';
+            ps.proxied.forEach(x => {
+                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + escHtml(x.name) + '</td><td style="padding:2px 6px; white-space:nowrap;">→ ' + escHtml(x.proxy) +
+                    (x.sharePct !== null ? '</td><td style="padding:2px 6px; text-align:right;">' + x.sharePct + '%' : '</td><td></td>') + '</td></tr>';
+            });
+            t += '</table>';
+        }
+        if ((ps.unmeasured || []).length) {
+            t += '<div style="margin-top:8px; font-weight:600;">Not measured</div>' + ps.unmeasured.map(u => '<div style="color:#475569;">• ' + escHtml(u) + '</div>').join('');
+        }
+        body.innerHTML = t;
+    }
+
+    // Run fn with a fixed random stream so the same inputs always give the same result (and different
+    // scenarios face the same random markets). Restores the real random source afterwards.
+    let mcSeedShift = 0, mcRerunN = 0;   // bumped by the Re-run another scenario button; both reset by Show my plan
+    function withRepeatableRandom(enabled, fn) {
+        if (!enabled) return fn();
+        const saved = Math.random;
+        let a = (0x2F6B1D + mcSeedShift * 0x9E3779B1) | 0;
+        Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+        try { return fn(); } finally { Math.random = saved; }
+    }
+
+    // ---- Import from the ETF tracker ----
+    // The tracker's "Send to retirement planner" export carries today's market
+    // value per account and the non-registered gain against real ACB. Nothing
+    // is applied until it has been previewed and each figure ticked.
+    const TRACKER_FORMAT = 'etf-tracker-portfolio';
+    const TRACKER_FIELDS = [
+        { key: 'currentRrsp', id: 'currentRrsp', label: 'RRSP / RRIF balance', kind: 'money' },
+        { key: 'currentTfsa', id: 'currentTfsa', label: 'TFSA balance', kind: 'money' },
+        { key: 'liraBalance', id: 'liraBalance', label: 'LIRA / LIF balance (Bell DC pension not included)', kind: 'money' },
+        { key: 'currentNonReg', id: 'currentNonReg', label: 'Non-registered balance', kind: 'money' },
+        { key: 'nonRegCapitalGainsPct', id: 'nonRegCapitalGainsPct', label: 'Non-registered unrealized gain (% of value)', kind: 'pct', optional: true, missing: 'No cost basis in the tracker' },
+        { key: 'bellDcBalance', id: 'bellDcBalance', label: 'Bell Canada DC pension balance', kind: 'money', optional: true, missing: 'No Bell DC snapshot in the tracker' },
+        { key: 'contribBellDc', id: 'contribBellDc', label: 'Bell DC annual contribution (you + Bell)', kind: 'money', optional: true, missing: 'No contribution figure in the tracker' },
+        { key: 'nonRegYieldPct', id: 'nonRegYieldPct', label: 'Non-registered taxable income each year (% of balance)', kind: 'pct', optional: true, max: 10, missing: 'No statement income in the tracker' },
+        { key: 'mcVolatility', id: 'mcVolatility', label: 'Monte Carlo volatility, measured from your holdings (%)', kind: 'pct', optional: true, max: 40, missing: 'Not measured yet', note: 'used when the return model is Monte Carlo; also locks the volatility to your portfolio\'s history' }
+    ];
+    let pendingTrackerImport = null;
+
+    function trackerFmt(kind, v) {
+        if (v === null || v === undefined || isNaN(v)) return '—';
+        return kind === 'pct' ? (Math.round(v * 100) / 100) + '%' : '$' + Math.round(v).toLocaleString();
+    }
+
+    function validateTrackerImport(obj) {
+        const errors = [];
+        if (!obj || typeof obj !== 'object') return { errors: ['that is not a portfolio export'] };
+        if (obj.format !== TRACKER_FORMAT) return { errors: ['this is not an ETF-tracker portfolio export (missing "format": "' + TRACKER_FORMAT + '")'] };
+        if (obj.version !== 1) errors.push('unsupported export version ' + obj.version);
+        const pl = obj.planner;
+        if (!pl || typeof pl !== 'object') return { errors: ['the export has no "planner" section'] };
+        const values = {};
+        TRACKER_FIELDS.forEach(f => {
+            const v = pl[f.key];
+            // Optional fields may be absent (an older export) or null (the tracker has nothing to say).
+            if (f.optional && (v === null || v === undefined)) { values[f.key] = null; return; }
+            if (typeof v !== 'number' || !isFinite(v) || v < 0) { errors.push(f.key + ' must be a number of 0 or more'); return; }
+            const cap = f.max || 100;
+            if (f.kind === 'pct' && v > cap) { errors.push(f.key + ' can\'t be over ' + cap); return; }
+            values[f.key] = v;
+        });
+        return { errors, values };
+    }
+
+    function loadTrackerFile(input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+            document.getElementById('trackerImportJson').value = String(reader.result || '');
+            previewTrackerImport();
+        };
+        reader.readAsText(file);
+        input.value = '';
+    }
+
+    function previewTrackerImport() {
+        const box = document.getElementById('trackerImportPreview');
+        const applyBtn = document.getElementById('trackerApplyBtn');
+        pendingTrackerImport = null;
+        applyBtn.style.display = 'none';
+        const raw = document.getElementById('trackerImportJson').value.trim();
+        if (!raw) { box.innerHTML = '<span style="color:#dc2626;">Paste the portfolio export first.</span>'; return; }
+        let obj;
+        try { obj = JSON.parse(raw); } catch (e) {
+            box.innerHTML = '<span style="color:#dc2626;">That isn\'t valid JSON (' + escHtml(e.message) + '). Copy the whole block again, including the { at the start and } at the end.</span>';
+            return;
+        }
+        const check = validateTrackerImport(obj);
+        if (check.errors.length) {
+            box.innerHTML = '<span style="color:#dc2626;">Nothing imported: ' + escHtml(check.errors.join('; ')) + '.</span>';
+            return;
+        }
+        pendingTrackerImport = obj;
+        let html = '<div style="margin:6px 0;">Portfolio as of <strong>' + escHtml(new Date(obj.asOf).toLocaleString()) + '</strong>' +
+            (obj.pricesAsOf ? ' (oldest price ' + escHtml(obj.pricesAsOf) + ')' : '') + '.</div>';
+        html += '<table style="width:100%; border-collapse:collapse;"><tr style="text-align:left; color:#64748b;"><th></th><th>Field</th><th style="text-align:right;">Now</th><th style="text-align:right;">Import</th></tr>';
+        TRACKER_FIELDS.forEach(f => {
+            const incoming = check.values[f.key];
+            const current = parseFloat(document.getElementById(f.id).value);
+            const noData = incoming === null || incoming === undefined;
+            // A zero would wipe a balance the tracker simply doesn't hold (say a
+            // LIRA at another institution), so it starts unticked.
+            const wipes = !noData && incoming === 0 && current > 0;
+            const checked = !noData && !wipes;
+            html += '<tr style="border-top:1px solid #e2e8f0;"><td><input type="checkbox" class="trackerTick" data-key="' + f.key + '" style="width:auto; margin:0;"' +
+                (checked ? ' checked' : '') + (noData ? ' disabled' : '') + '></td><td>' + escHtml(f.label) +
+                (wipes ? '<br><span style="color:#a16207;">Tracker holds nothing here — unticked so it doesn\'t zero your ' + escHtml(trackerFmt(f.kind, current)) + '</span>' : '') +
+                (noData ? '<br><span style="color:#a16207;">' + escHtml(f.missing || 'Nothing in the tracker') + ' — your current figure is kept</span>' : '') +
+                (!noData && f.note ? '<br><span style="color:#64748b;">' + escHtml(f.note) + '</span>' : '') +
+                '</td><td style="text-align:right;">' + escHtml(trackerFmt(f.kind, current)) + '</td><td style="text-align:right;"><strong>' + escHtml(trackerFmt(f.kind, incoming)) + '</strong></td></tr>';
+        });
+        html += '</table>';
+        (obj.warnings || []).forEach(w => { html += '<div style="color:#a16207; margin-top:6px;">⚠ ' + escHtml(w) + '</div>'; });
+        if (obj.notTracked) html += '<div style="color:#64748b; margin-top:6px;">' + escHtml(obj.notTracked) + ' Adjust the figures below if your real totals differ.</div>';
+        box.innerHTML = html;
+        pendingTrackerImport = { obj: obj, values: check.values };
+        applyBtn.style.display = 'inline-block';
+    }
+
+    function applyTrackerImport() {
+        const box = document.getElementById('trackerImportPreview');
+        if (!pendingTrackerImport) { previewTrackerImport(); return; }
+        const applied = [], appliedKeys = [];
+        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
+            if (!tick.checked) return;
+            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
+            const v = pendingTrackerImport.values[f.key];
+            if (!f || v === null || v === undefined) return;
+            const el = document.getElementById(f.id);
+            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            applied.push(f.label);
+            appliedKeys.push(f.key);
+        });
+        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
+        let lockedVol = false;
+        if (appliedKeys.indexOf('mcVolatility') >= 0) {
+            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
+            if (ps) {
+                portfolioStats = ps;
+                updateMcVolAvailability();
+                document.getElementById('mcVolBasis').value = 'recent';
+                document.getElementById('mcVolSource').value = 'portfolio';
+                applyMcVolSource();
+                lockedVol = true;
+            }
+        }
+        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
+        box.innerHTML = applied.length
+            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
+            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
+        document.getElementById('trackerApplyBtn').style.display = 'none';
+        pendingTrackerImport = null;
+        document.getElementById('trackerImportJson').value = '';
+    }
+
+    function editProfile() { showStep(1); }
+
+    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
+    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
+
+    function getFormProfile() {
+        // Reuse the id of whatever profile is currently loaded so repeated
+        // "Save" clicks while working through the wizard update the SAME
+        // archived entry instead of creating a pile of partial in-progress
+        // saves. A new id is only minted the first time this browser saves,
+        // or after "New Scenario" is used to intentionally start a fresh one.
+        let existingId = null;
+        try {
+            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (existing && existing.id) existingId = existing.id;
+        } catch (e) { /* fall through to minting a new id */ }
+
+        return {
+            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+            timestamp: new Date().toLocaleString(),
+            timestampMs: Date.now(),
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            alreadyRetired: document.getElementById('alreadyRetired').checked,
+            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
+            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
+            spendFrequency: document.getElementById('spendFrequency').value,
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct) })),
