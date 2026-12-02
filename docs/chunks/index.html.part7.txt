@@ -1,4 +1,4 @@
-[index.html lines 2123-2500; generated piece, edit index.html itself]
+[index.html lines 2123-2537; generated piece, edit index.html itself]
 
 
             <div class="btn-group step-nav" id="evBar">
@@ -125,11 +125,14 @@ Look up and return these exact figures:
 - Canadian inflation assumptions: the Bank of Canada's inflation target / the long-run (ultimate) price-increase assumption in the most recent Canada Pension Plan actuarial report (normally 0.02), and the government actuaries' CPI projections for the next one to three years, as a list of decimals in order starting with NEXT year (for example [0.021]; leave the list empty if the near-term projections equal the long-run rate).
 - The interest rate OSFI uses for the first 15 years of its federal LIF/RLIF maximum-withdrawal formula for this year (published in OSFI's annual LIF maximum guidance; it was 0.0349 for 2026). As a check, OSFI's published maximum for a person aged 65 on December 31 of the prior year should be about 6.03% for 2026.
 
+Set "taxYear" to the tax year these figures are for (for example 2027).
+
 Return ONLY a single JSON object inside one fenced code block, formatted exactly like this, with no other text, comments, or explanation inside the code block:
 
 \`\`\`json
 {
   "verifiedDate": "${todayStr}",
+  "taxYear": 2026,
   "fedBpaFull": 16452,
   "fedBpaReduced": 14829,
   "fedBpaPhaseStart": 181440,
@@ -339,7 +342,41 @@ The numbers in that example are placeholders from a prior year — replace every
     function updateMainRulesDateLabel() {
         const el = document.getElementById('mainRulesDateLabel');
         if (el) el.innerText = '(rates verified: ' + getTaxRules().verifiedDate + ')';
+        rulesStaleCheck();
     }
+
+    // ---- Stale tax rules banner (2026-12-01): from January 15, warn when the rules in use are
+    // for an earlier tax year than the current one. Rule year = "taxYear" if the imported rules
+    // have it, else the year in verifiedDate. Built-in rules have no taxYear on purpose (an
+    // older import must not inherit the built-in year).
+    function rulesTaxYear(r) {
+        if (r && +r.taxYear > 2000) return +r.taxYear;
+        const m = String((r && r.verifiedDate) || '').match(/(20\d\d)/);
+        return m ? +m[1] : null;
+    }
+    function rulesStaleCheck() {
+        const old = document.getElementById('rulesStaleBanner');
+        if (old) old.remove();
+        const now = new Date(), y = now.getFullYear(), ry = rulesTaxYear(getTaxRules());
+        if (!ry || ry >= y || (now.getMonth() === 0 && now.getDate() < 15)) return;
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const b = document.createElement('div');
+        b.id = 'rulesStaleBanner';
+        b.setAttribute('role', 'status');
+        b.style.cssText = 'margin:12px 0;padding:12px 14px;border-left:8px solid #B54708;background:#FFFAEB;color:#7A2E0E;border-radius:8px;font-weight:600;line-height:1.45';
+        b.appendChild(document.createTextNode(fr
+            ? 'Les règles fiscales utilisées datent de ' + ry + '. Les montants de ' + y + ' sont publiés : mettez-les à jour pour des résultats exacts (environ 2 minutes). '
+            : 'The tax rules in use are from ' + ry + '. The ' + y + ' figures are out: update them for accurate results (about 2 minutes). '));
+        const btn = document.createElement('button');
+        btn.type = 'button'; btn.className = 'save-btn'; btn.style.marginTop = '8px';
+        btn.textContent = fr ? 'Mettre à jour les règles' : 'Update the tax rules';
+        btn.onclick = showTaxRulesPanel;
+        b.appendChild(btn);
+        const main = document.querySelector('main.container');
+        if (main) main.insertBefore(b, main.firstChild);
+    }
+    document.addEventListener('DOMContentLoaded', () => setTimeout(rulesStaleCheck, 0));
+    new MutationObserver(() => { if (document.getElementById('rulesStaleBanner')) rulesStaleCheck(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });  // redraw in the new language
 
     // Validates the shape of a pasted rules object before accepting it, so a
     // malformed or incomplete paste can't silently corrupt the tax engine.
