@@ -1,0 +1,43 @@
+name: Tax rules draft (free AI)
+# Twice a year (December 12 and January 12, after the governments publish the new year's figures) free Gemini
+# drafts the new tax rules and this workflow opens a pull request for Robert to review. Nothing changes for users
+# until it is merged. Needs the repository secret GEMINI_API_KEY (same value as the blog repo). Script:
+# scripts/draft_tax_rules.py. Recipe: docs/common-edits.md "Yearly tax rules: automatic draft".
+on:
+  schedule:
+    - cron: '23 14 12 1,12 *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency:
+  group: tax-rules-draft
+  cancel-in-progress: false
+jobs:
+  draft:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Install the browser test tools
+        run: pip install playwright && python -m playwright install --with-deps chromium
+      - name: Ask free AI for the new figures and check them
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python3 scripts/draft_tax_rules.py | tee draft.log
+      - name: Open the pull request
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ ! -f tax-rules-draft.md ]; then echo "Nothing to propose."; exit 0; fi
+          BR="tax-rules-draft-$(date +%Y%m%d)"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BR"
+          git add index.html scripts/test_tax.py
+          git commit -m "Draft: new tax rules from official sources (review before merging)"
+          git push -u origin "$BR"
+          gh pr create --title "Tax rules draft $(date +%Y-%m-%d): review before merging" --body-file tax-rules-draft.md --base main --head "$BR"
