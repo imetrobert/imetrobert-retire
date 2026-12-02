@@ -1,4 +1,60 @@
-[index.html lines 3278-3616; generated piece, edit index.html itself]
+[index.html lines 3261-3607; generated piece, edit index.html itself]
+
+    function loadTrackerFile(input) {
+        const file = input.files && input.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = function () {
+            document.getElementById('trackerImportJson').value = String(reader.result || '');
+            previewTrackerImport();
+        };
+        reader.readAsText(file);
+        input.value = '';
+    }
+
+    function previewTrackerImport() {
+        const box = document.getElementById('trackerImportPreview');
+        const applyBtn = document.getElementById('trackerApplyBtn');
+        pendingTrackerImport = null;
+        applyBtn.style.display = 'none';
+        const raw = document.getElementById('trackerImportJson').value.trim();
+        if (!raw) { box.innerHTML = '<span style="color:#dc2626;">Paste the portfolio export first.</span>'; return; }
+        let obj;
+        try { obj = JSON.parse(raw); } catch (e) {
+            box.innerHTML = '<span style="color:#dc2626;">That isn\'t valid JSON (' + escHtml(e.message) + '). Copy the whole block again, including the { at the start and } at the end.</span>';
+            return;
+        }
+        const check = validateTrackerImport(obj);
+        if (check.errors.length) {
+            box.innerHTML = '<span style="color:#dc2626;">Nothing imported: ' + escHtml(check.errors.join('; ')) + '.</span>';
+            return;
+        }
+        pendingTrackerImport = obj;
+        let html = '<div style="margin:6px 0;">Portfolio as of <strong>' + escHtml(new Date(obj.asOf).toLocaleString()) + '</strong>' +
+            (obj.pricesAsOf ? ' (oldest price ' + escHtml(obj.pricesAsOf) + ')' : '') + '.</div>';
+        html += '<table style="width:100%; border-collapse:collapse;"><tr style="text-align:left; color:#64748b;"><th></th><th>Field</th><th style="text-align:right;">Now</th><th style="text-align:right;">Import</th></tr>';
+        TRACKER_FIELDS.forEach(f => {
+            const incoming = check.values[f.key];
+            const current = parseFloat(document.getElementById(f.id).value);
+            const noData = incoming === null || incoming === undefined;
+            // A zero would wipe a balance the tracker simply doesn't hold (say a
+            // LIRA at another institution), so it starts unticked.
+            const wipes = !noData && incoming === 0 && current > 0;
+            const checked = !noData && !wipes;
+            html += '<tr style="border-top:1px solid #e2e8f0;"><td><input type="checkbox" class="trackerTick" data-key="' + f.key + '" style="width:auto; margin:0;"' +
+                (checked ? ' checked' : '') + (noData ? ' disabled' : '') + '></td><td>' + escHtml(f.label) +
+                (wipes ? '<br><span style="color:#a16207;">Tracker holds nothing here — unticked so it doesn\'t zero your ' + escHtml(trackerFmt(f.kind, current)) + '</span>' : '') +
+                (noData ? '<br><span style="color:#a16207;">' + escHtml(f.missing || 'Nothing in the tracker') + ' — your current figure is kept</span>' : '') +
+                (!noData && f.note ? '<br><span style="color:#64748b;">' + escHtml(f.note) + '</span>' : '') +
+                '</td><td style="text-align:right;">' + escHtml(trackerFmt(f.kind, current)) + '</td><td style="text-align:right;"><strong>' + escHtml(trackerFmt(f.kind, incoming)) + '</strong></td></tr>';
+        });
+        html += '</table>';
+        (obj.warnings || []).forEach(w => { html += '<div style="color:#a16207; margin-top:6px;">⚠ ' + escHtml(w) + '</div>'; });
+        if (obj.notTracked) html += '<div style="color:#64748b; margin-top:6px;">' + escHtml(obj.notTracked) + ' Adjust the figures below if your real totals differ.</div>';
+        box.innerHTML = html;
+        pendingTrackerImport = { obj: obj, values: check.values };
+        applyBtn.style.display = 'inline-block';
+    }
 
     function applyTrackerImport() {
         const box = document.getElementById('trackerImportPreview');
@@ -290,51 +346,3 @@
         const all = getAllProfiles(); p.savedExplicitly = true; all[p.id] = p; putAllProfiles(all);
         if (window.planCloudMark) window.planCloudMark(p);
     };
-    function renderCloudBox() {
-        const box = document.getElementById('cloudBox'); if (!box) return;
-        updateCloudNote();
-        if (!cloudAvailable()) { box.innerHTML = ''; return; }
-        const on = cloudOn();
-        box.innerHTML = '<div class="ai-card"><label style="display:flex; gap:10px; align-items:flex-start; font-weight:600;"><input type="checkbox" id="cloudToggle" style="margin-top:4px;"' + (on ? ' checked' : '') + '><span>Also keep a copy in the cloud (to use on other devices)</span></label>' +
-            '<p class="note-text" style="margin:6px 0;">Optional. Every save goes to this device first. With this on, each save also updates an encrypted cloud copy.</p>' +
-            '<button type="button" class="secondary" id="awr-cloud-manage">Manage cloud copies</button><div id="cloudOnly"></div></div>';
-        document.getElementById('cloudToggle').onchange = function () {
-            try { localStorage.setItem(CLOUD_KEY, this.checked ? '1' : '0'); } catch (e) { /* ignore */ }
-            if (this.checked) syncAllToCloud(); else renderProfileManager();
-        };
-        document.getElementById('awr-cloud-manage').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
-        if (!window.awrCloudRows) return;
-        (on || !window.awrCloudCount ? Promise.resolve(1) : window.awrCloudCount()).then(function (n) { return n > 0 ? window.awrCloudRows() : []; }).then(function (rows) {
-            const o = document.getElementById('cloudOnly'); if (!o) return;
-            if (rows === null) {
-                o.innerHTML = '<p class="note-text" style="margin:8px 0 4px;">Unlock your cloud copies to see scenarios saved on other devices.</p><button type="button" id="cloudUnlock">Unlock cloud copies</button>';
-                document.getElementById('cloudUnlock').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
-                return;
-            }
-            const local = getAllProfiles(), only = rows.filter(r => r.p && r.p.id && !local[r.p.id]);
-            if (!only.length) return;
-            const h = document.createElement('p'); h.style.cssText = 'font-weight:600; margin:10px 0 4px;'; h.textContent = 'Only in the cloud'; o.appendChild(h);
-            only.forEach(function (r) {
-                const row = document.createElement('div'); row.style.cssText = 'display:flex; gap:8px; align-items:center; justify-content:space-between; margin:6px 0;';
-                const nm = document.createElement('strong'); nm.textContent = r.p.name || 'Unnamed scenario';
-                const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Download and load'; bt.style.cssText = 'padding:6px 12px; font-size:12px;';
-                bt.onclick = function () { window.planAdopt(r.p); loadSpecificProfile(r.p.id); };
-                row.appendChild(nm); row.appendChild(bt); o.appendChild(row);
-            });
-        });
-    }
-
-    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
-    function syncSavedResults() {
-        try {
-            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            const r = resultsSummary();
-            if (cur && cur.id && r) {
-                cur.results = r;
-                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
-                const all = getAllProfiles();
-                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
-            }
-        } catch (e) { /* the status line below still tells the truth about what is stored */ }
-        updateSaveStatus();
-    }

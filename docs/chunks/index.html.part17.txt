@@ -1,4 +1,126 @@
-[index.html lines 5644-5984; generated piece, edit index.html itself]
+[index.html lines 5561-5905; generated piece, edit index.html itself]
+
+    // "I am already retired": the plan starts now, at the current age, with today's balances.
+    function toggleAlreadyRetired() {
+        const on = document.getElementById('alreadyRetired').checked;
+        const t = document.getElementById('targetAge');
+        const room = document.querySelector('label[for="tfsaRoomNow"]');
+        document.getElementById('alreadyRetiredNote').style.display = on ? 'block' : 'none';
+        if (on) {
+            t.value = document.getElementById('currentAge').value;
+            t.disabled = true;
+            if (room) room.textContent = 'Unused TFSA contribution room today ($) — see CRA My Account:';
+        } else {
+            t.disabled = false;
+            if (room) room.textContent = 'Unused TFSA room when you retire ($, 0 if your TFSA is full)';
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'currentAge' && document.getElementById('alreadyRetired').checked) document.getElementById('targetAge').value = e.target.value;
+    });
+
+    // ---- Find the highest spending the plan can sustain ----
+    // 1) Deterministic: highest spending with no shortfall at your assumed (average) return.
+    // 2) Monte Carlo: highest spending that still succeeds in at least the chosen share of
+    //    simulated futures (same random numbers every test so the search is repeatable).
+    // Everything else stays as calculated: events, balances, QPP/OAS ages, inflation, rules.
+    async function findMaxSpending() {
+        const box = document.getElementById('maxSpendBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p0 = lastExportProfile, rules = getTaxRules();
+        const qa = lastAuditMeta.chosenQppAge, oa = lastAuditMeta.chosenOasAge;
+        const target = (parseFloat(document.getElementById('maxSpendTarget').value) || 85) / 100;
+        const avg = p0.returnModel === 'montecarlo' ? p0.mcAvgReturn : p0.returnPost;
+        const vol = p0.mcVolatility > 0 ? p0.mcVolatility : 8;
+        const base = p0.spendAmount;
+        const unit = freqWord(p0.spendFrequency);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const mk = (f, over) => Object.assign({}, p0, { spendAmount: base * f }, over);
+        const yieldUi = () => new Promise(r => setTimeout(r, 15));
+        const status = (t) => { box.innerHTML = '<p class="note-text">⏳ ' + t + '</p>'; };
+        const origRandom = Math.random;
+        const seeded = () => { let a = 123456789; Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+        try {
+            // 1) deterministic
+            status('Testing your plan at your average return…');
+            await yieldUi();
+            const okFlat = (f) => runSimulation(mk(f, { returnModel: 'flat', returnPost: avg }), qa, oa, rules).depletionAge === null;
+            let lo = 0.2, hi = 3.0;
+            if (!okFlat(lo)) { box.innerHTML = '<p class="note-text">Even 20% of your current spending runs short — the plan cannot be sustained as entered.</p>'; return; }
+            for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (okFlat(mid)) lo = mid; else hi = mid; }
+            const fDet = lo;
+            // 2) Monte Carlo
+            const trials = 200;
+            const succ = (f) => { seeded(); return runMonteCarlo(mk(f, { returnModel: 'montecarlo', mcAvgReturn: avg, mcVolatility: vol }), qa, oa, rules, trials).successRate; };
+            status('Testing your current spending in ' + trials + ' simulated futures…');
+            await yieldUi();
+            const sNow = succ(1);
+            let mlo = fDet * 0.35, mhi = Math.max(fDet * 1.1, 1.05), fMc = null, sFinal = null;
+            status('Searching for the spending that gives ' + Math.round(target * 100) + '% success (about 8 steps)…');
+            await yieldUi();
+            if (succ(mlo) < target) { fMc = null; }
+            else if (succ(mhi) >= target) { fMc = mhi; sFinal = succ(mhi); }
+            else {
+                for (let i = 0; i < 9; i++) {
+                    status('Searching… step ' + (i + 1) + ' of 9');
+                    await yieldUi();
+                    const mid = (mlo + mhi) / 2;
+                    if (succ(mid) >= target) mlo = mid; else mhi = mid;
+                }
+                fMc = mlo; sFinal = succ(mlo);
+            }
+            const line = (label, f) => {
+                const per = base * f;
+                const yr = getAnnualNetNeed(Object.assign({}, p0, { spendAmount: per }));
+                return '<tr><td style="text-align:left;">' + label + '</td><td>' + fmt(per) + '/' + unit + '</td><td>' + fmt(per * (unit === 'week' ? 52 / 12 : 1)) + '/mo</td><td>' + fmt(yr) + '/yr</td></tr>';
+            };
+            const diff = (f) => { const pct = Math.round((f - 1) * 100); return pct === 0 ? 'about what you entered' : (pct > 0 ? pct + '% more than' : Math.abs(pct) + '% less than') + ' what you entered'; };
+            let html = '<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;"><strong>🎯 Highest sustainable spending (today\'s dollars)</strong>' +
+                '<div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;"><tr style="text-align:right;"><th style="text-align:left;"></th><th>Per ' + unit + '</th><th>Per month</th><th>Per year</th></tr>' +
+                line('You entered', 1) + line('No shortfall at ' + avg + '% return', fDet) +
+                (fMc !== null ? line('≥' + Math.round(target * 100) + '% of futures succeed', fMc) : '') + '</table></div>' +
+                '<p style="font-size:13px; margin:8px 0 4px;">• At <strong>' + fmt(base) + '/' + unit + '</strong> your plan succeeds in <strong>' + Math.round(sNow * 100) + '%</strong> of ' + trials + ' simulated futures (average return ' + avg + '%, volatility ' + vol + '%).</p>' +
+                (fMc !== null ? '<p style="font-size:13px; margin:4px 0;">• To reach <strong>' + Math.round(target * 100) + '%</strong> success you could spend about <strong>' + fmt(base * fMc) + '/' + unit + '</strong> — ' + diff(fMc) + (sFinal !== null ? ' (tested success: ' + Math.round(sFinal * 100) + '%)' : '') + '.</p>' : '<p style="font-size:13px; margin:4px 0;">• Even 35% of the no-shortfall amount does not reach ' + Math.round(target * 100) + '% success at this volatility.</p>') +
+                '<span class="note-text">Uses your current events, balances, QPP/OAS start ages (' + qa + '/' + oa + '), inflation and tax rules. The spending is held at this level (rising with inflation) for the whole plan. Monte Carlo uses ' + trials + ' futures with the same random numbers each test, so results repeat but are estimates. Set your volatility on the Returns screen (8–10% is typical for a balanced portfolio).</span></div>';
+            box.innerHTML = html;
+        } finally {
+            Math.random = origRandom;
+        }
+    }
+
+    // mode: 'summary' = totals only (Level 1); 'purposes' = every withdrawal's purpose (Level 2);
+    // omitted = exactly what is on screen (so purposes appear only if the user has expanded them).
+    function exportSchedulePdf(mode) {
+        if (!lastFinalRun) {
+            alert('Calculate a plan first, then export.');
+            return;
+        }
+        const classes = [];
+        if (mode === 'summary') classes.push('print-summary');
+        else if (mode === 'purposes') classes.push('print-purposes');
+        else if (purposesAreOpen()) classes.push('print-key');
+        classes.forEach(c => document.body.classList.add(c));
+        // Closed <details> don't print, so open them for the print and restore afterwards.
+        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
+        wasOpen.forEach(([d]) => { d.open = true; });
+        const cleanup = () => {
+            wasOpen.forEach(([d, o]) => { d.open = o; });
+            ['print-summary', 'print-purposes', 'print-key'].forEach(c => document.body.classList.remove(c));
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        // Some mobile browsers never report afterprint; don't leave the page stuck in print mode.
+        setTimeout(cleanup, 60000);
+    }
+
+    // ============================================================
+    // UI LAYER (v29) — navigation, collapsible cards, and the
+    // mobile-first results view. Presentation only: nothing here
+    // changes any calculation; it reads the finished simulation.
+    // ============================================================
+    function toggleMenu(force) {
+        const m = document.getElementById('toolMenu'), b = document.getElementById('menuBtn');
         const open = (typeof force === 'boolean') ? force : m.hasAttribute('hidden');
         if (open) m.removeAttribute('hidden'); else m.setAttribute('hidden', '');
         if (open && typeof refreshLoadItem === 'function') refreshLoadItem();
@@ -222,121 +344,3 @@
         const ACC = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
                      ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
         const BAL = [['RRSP / RRIF', 'simRrsp'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
-        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
-        const has = v => Math.round(v || 0) !== 0;
-        return rows.map(r => {
-            const tgt = (r.targetSpend ?? annualTarget);
-            const evt = r.eventTotalThisYear || 0;
-            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
-            const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
-            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
-            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
-            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
-            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
-            const unlock = r.rlifTransferThisYear || 0;
-            const ulPct = Math.round(p.rlifUnlockPct || 50);
-            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RRSP / RRIF';
-            // Step 1: what to take out, and what each piece is for.
-            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
-            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
-            // Totals per purpose stay the same; only which account pays what changes.
-            const pu = (function (src) {
-                const out = {};
-                ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
-                const WHT = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-                const keys = ACC.map(a => a[0]).filter(k => out[k]);
-                keys.forEach(k => {
-                    let need = (WHT[k] || 0) - (out[k].tax || 0);
-                    if (need <= 0.5) return;
-                    ['income', 'event', 'transfer'].forEach(pp => {
-                        keys.forEach(j => {
-                            if (j === k || need <= 0.005) return;
-                            const spare = (out[j].tax || 0) - (WHT[j] || 0);
-                            const x = Math.min(need, spare, out[k][pp] || 0);
-                            if (!(x > 0.005)) return;
-                            out[k][pp] -= x; out[k].tax = (out[k].tax || 0) + x;
-                            out[j][pp] = (out[j][pp] || 0) + x; out[j].tax -= x;
-                            need -= x;
-                        });
-                    });
-                });
-                return out;
-            })(r.purposes || {});
-            const SPLD = 'bellDraw', SPLB = 'simBellBal';
-            const accLines = fn => {
-                const out = [];
-                ACC.forEach(a => {
-                    const v = fn(a[0]); if (!has(v)) return;
-                    if (a[0] === 'lira' && (has(r[SPLB]) || has(r[SPLD])) && (r.liraDraw || 0) > 0) {
-                        const sh = Math.min(1, (r[SPLD] || 0) / r.liraDraw);
-                        if (sh > 0.0005) out.push(['Bell pension', v * sh]);
-                        if (sh < 0.9995) out.push(['LIRA', v * (1 - sh)]);
-                    } else out.push([a[1], v]);
-                });
-                return out;
-            };
-            const sumP = f => ACC.reduce((t, a) => t + (pu[a[0]] ? (pu[a[0]][f] || 0) : 0), 0);
-            const frm = arr => arr.map(x => R('From ' + x[0], x[1], true)).join('');
-            const living = Math.min(r.actualNetTakeHome, tgt);
-            // 1) Spending
-            const genPen = Math.max(0, living - sumP('income'));
-            let s1 = R('Everyday spending', living) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
-            if (has(evt)) {
-                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
-                const evPen = Math.max(0, evt - sumP('event'));
-                s1 += R('One-time costs', evt);
-                det.forEach(e => {
-                    const sh = (e.future || 0) / dsum;
-                    s1 += R(escHtml(e.name), evt * sh, true);
-                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
-                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
-                });
-            }
-            // 2) Taxes
-            const taxPen = Math.max(0, taxBill - sumP('tax'));
-            const WH = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-            const whLines = accLines(k => WH[k] || 0);
-            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
-            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
-            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
-            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
-            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
-            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
-            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
-            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
-                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
-            }
-            // 3) Moved or reinvested
-            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
-            const dTot = dest.reduce((t, d) => t + d[1], 0);
-            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
-            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
-            const penMove = Math.max(0, dTot - srcTot);
-            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
-            let s3 = '';
-            srcLines.forEach(x => {
-                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
-                else s3 += R(x[0] + ' (moved on)', x[1]);
-            });
-            if (has(unlock)) s3 += R(unlockTxt, unlock);
-            const moveTot = toTfsa + toNon + unlock;
-            // ---- Account-first "Do this" view ----
-            const AB = {};
-            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
-            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
-            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
-            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
-            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
-            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
-            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
-            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
-            if (has(toNon)) blk('Non-registered savings').recv += toNon;
-            if (has(unlock)) {
-                const PN = 'Bell pension (DC)';
-                blk('Unlocked RRSP / RRIF').recv += unlock;
-                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
-                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
-            }

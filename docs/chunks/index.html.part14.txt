@@ -1,4 +1,47 @@
-[index.html lines 4727-5050; generated piece, edit index.html itself]
+[index.html lines 4723-5065; generated piece, edit index.html itself]
+                const evalExtra = (extra) => {
+                    const nd = nonRegDraw + extra;
+                    const std = rrspDraw + rlifUnlockedDraw + liraDraw + nd * cgRatio + ftqDraw + totalPublicPens + nonRegYieldIncome;
+                    const tc = taxAndClawback(std);
+                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens + gisIncY;
+                    return { nd, std, tc, net: (cash - tc.tax.totalTax) - tc.clawback };
+                };
+                let extra;
+                if (evalExtra(avail).net - baseNet < gapNet) {
+                    extra = avail; // even everything left can't close the gap
+                } else {
+                    let lo = 0, hi = avail;
+                    for (let iter = 0; iter < 60; iter++) {
+                        const mid = (lo + hi) / 2;
+                        if (evalExtra(mid).net - baseNet < gapNet) lo = mid; else hi = mid;
+                    }
+                    extra = hi;
+                }
+                if (extra > 0) {
+                    const r = evalExtra(extra);
+                    if (tuPurpose === 'refill') nonRegRefillExtra += r.nd - nonRegDraw; else nonRegGapExtra += r.nd - nonRegDraw;
+                    nonRegDraw = r.nd;
+                    taxableNonRegGenerated = nonRegDraw * cgRatio;
+                    standardTaxable = r.std;
+                    tcResult = r.tc;
+                    taxResult = tcResult.tax;
+                    taxPaid = taxResult.totalTax;
+                    yearClawback = tcResult.clawback;
+                    oasIncNet = oasIncGross - yearClawback;
+                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
+                    netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
+                }
+            };
+            let regularTfsaDraw = 0;
+            if (p.taxFundingOrder === 'tfsa') {
+                regularTfsaDraw = Math.min(simTfsa, remainingNeed);
+                topUpFromNonReg(Math.max(0, remainingNeed - regularTfsaDraw));
+            } else {
+                topUpFromNonReg(remainingNeed);
+                remainingNeed = Math.max(0, combinedTargetThisYear - netCashFromTaxableSources - eventTfsaDraw);
+                regularTfsaDraw = Math.min(simTfsa, remainingNeed);
+            }
+            let tfsaDraw = regularTfsaDraw + eventTfsaDraw;
 
             // ---- Fill the TFSA to its limit (optional) ----------------------------------
             // Only after spending is fully funded and without touching the TFSA this year.
@@ -299,27 +342,3 @@
             summaryLongevityHtml = `<p>🎉 <span class="highlight">Will your money last?</span> Yes. No year in your plan runs short: your portfolio covers your target spending all the way to <strong>age ${p.lifeExpectancy}</strong>.</p>`;
         }
         document.getElementById('deficitReportBanner').innerHTML = deficitAlertHtml;
-
-        let mcBanner = '';
-        let mcResult = null;
-        const mcFinals = [];
-        if (p.returnModel === 'montecarlo') {
-            mcResult = withRepeatableRandom(p.mcRepeatable, () => runMonteCarlo(p, chosenQppAge, chosenOasAge, taxRules, 300, mcFinals));
-            if (lastAuditMeta) lastAuditMeta.monteCarlo = mcResult;
-            mcBanner = `
-                <div class="mc-badge">
-                    🎲 <strong>Monte Carlo Result (${mcResult.trials} independent simulated retirements):</strong>
-                    Your plan met its spending target with money left over in
-                    <span class="${mcResult.successRate >= 0.8 ? 'highlight' : 'alert-highlight'}">${(mcResult.successRate * 100).toFixed(0)}% of simulated outcomes</span>.
-                    ${mcResult.medianDepletionAge !== null ? `In the trials that ran out, the median depletion age was <strong>${mcResult.medianDepletionAge}</strong>.` : ''}
-                    Ending portfolio value ranged from <strong>$${Math.round(mcResult.p10Portfolio).toLocaleString()}</strong> (10th percentile) to
-                    <strong>$${Math.round(mcResult.p90Portfolio).toLocaleString()}</strong> (90th percentile), with a median of
-                    <strong>$${Math.round(mcResult.p50Portfolio).toLocaleString()}</strong>.
-                    The single-path table below is just one illustrative trial, not a forecast.
-                    <br><span style="font-size:12px; color:#475569;">Volatility used: <strong>${p.mcVolatility}%</strong> a year — ${p.mcVolSource === 'portfolio' && portfolioStats ? 'locked to your portfolio\'s own measured history (' + (p.mcVolBasis === 'long' ? 'longest available' : 'last 5 years') + ')' : 'a number you entered'}.${p.mcRepeatable ? ' Repeatable: the same random draws every run.' : ''}</span>
-                </div>
-            `;
-        }
-        document.getElementById('mcReportBanner').innerHTML = mcBanner;
-        { const rb = document.getElementById('mcRunBanner'); if (rb) rb.innerHTML = mcResult ? mcRunBannerHtml(p, finalRun, mcResult, mcFinals) : ''; }
-        syncSavedResults();

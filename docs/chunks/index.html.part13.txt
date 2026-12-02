@@ -1,4 +1,46 @@
-[index.html lines 4382-4726; generated piece, edit index.html itself]
+[index.html lines 4379-4722; generated piece, edit index.html itself]
+
+            // RREGOP only pays out once the spouse has actually reached her
+            // own retirement age, and the ~15% QPP-coordination cut only
+            // applies for the years she's actually 65+ — both now evaluated
+            // fresh every year against her own age, not the household's.
+            let annualRregop = 0;
+            if (baseAnnualRregop > 0 && spouseAgeSim !== null && spouseAgeSim >= spouseRetAge) {
+                annualRregop = spouseAgeSim >= 65 ? baseAnnualRregop * 0.85 : baseAnnualRregop;
+                if (inflOn) {
+                    // Salary is in today's dollars, so the pension starts at the price level of
+                    // her retirement year, then is indexed at only a share of inflation
+                    // (RREGOP indexation is partial; default 50% of inflation).
+                    const kStart = Math.max(0, spouseRetAge - p.spouseAge);
+                    let f = inflationIndex(p, kStart, taxRulesBase);
+                    const share = ((p.rregopIndexPct ?? 50) / 100);
+                    for (let j = 1; j <= Math.max(0, spouseAgeSim - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
+                    annualRregop *= f;
+                }
+            }
+
+            // One-time federal RLIF 50% unlocking: transfer is a tax-free
+            // balance-sheet move (not income, no RRSP room used). Triggers on
+            // the chosen age, or at the first retirement year if an earlier
+            // age was entered (this tool only simulates year-by-year from
+            // retirement onward, so a pre-retirement trigger can't be modeled
+            // separately from the lump pre-retirement growth projection).
+            if (p.rlifUnlockEnabled && !rlifTransferDone && p.rlifUnlockPct > 0 && currentAgeSim >= Math.max(55, p.rlifUnlockAge)) {
+                let pct = Math.min(50, Math.max(0, p.rlifUnlockPct)) / 100;
+                // Only federally-regulated money can use the RLIF route: the Bell pool
+                // always, the rest of the locked-in balance only if it is federal too.
+                const otherLocked = Math.max(0, simLira - simBell);
+                const otherEligible = (p.liraJurisdiction === 'quebec') ? 0 : otherLocked;
+                const transferAmt = (simBell + otherEligible) * pct;
+                ul = { bB: simBell, oB: otherLocked, fB: simBell * pct, fO: otherEligible * pct, elig: (p.liraJurisdiction === 'quebec') ? 0 : 1 };
+                simBell -= simBell * pct;
+                simLira -= transferAmt;
+                simRlifUnlocked += transferAmt;
+                rlifTransferThisYear = transferAmt;
+                rlifTransferAmount = transferAmt;
+                rlifTransferAge = currentAgeSim;
+                rlifTransferDone = true;
+            }
 
             let yearRate = p.returnPost / 100;
             if (p.returnModel === 'montecarlo') {
@@ -301,46 +343,3 @@
                 // Solve exactly (bisection against the real tax engine) for the extra
                 // non-registered withdrawal whose AFTER-TAX proceeds cover the gap.
                 const baseNet = netCashFromTaxableSources;
-                const evalExtra = (extra) => {
-                    const nd = nonRegDraw + extra;
-                    const std = rrspDraw + rlifUnlockedDraw + liraDraw + nd * cgRatio + ftqDraw + totalPublicPens + nonRegYieldIncome;
-                    const tc = taxAndClawback(std);
-                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens + gisIncY;
-                    return { nd, std, tc, net: (cash - tc.tax.totalTax) - tc.clawback };
-                };
-                let extra;
-                if (evalExtra(avail).net - baseNet < gapNet) {
-                    extra = avail; // even everything left can't close the gap
-                } else {
-                    let lo = 0, hi = avail;
-                    for (let iter = 0; iter < 60; iter++) {
-                        const mid = (lo + hi) / 2;
-                        if (evalExtra(mid).net - baseNet < gapNet) lo = mid; else hi = mid;
-                    }
-                    extra = hi;
-                }
-                if (extra > 0) {
-                    const r = evalExtra(extra);
-                    if (tuPurpose === 'refill') nonRegRefillExtra += r.nd - nonRegDraw; else nonRegGapExtra += r.nd - nonRegDraw;
-                    nonRegDraw = r.nd;
-                    taxableNonRegGenerated = nonRegDraw * cgRatio;
-                    standardTaxable = r.std;
-                    tcResult = r.tc;
-                    taxResult = tcResult.tax;
-                    taxPaid = taxResult.totalTax;
-                    yearClawback = tcResult.clawback;
-                    oasIncNet = oasIncGross - yearClawback;
-                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
-                    netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
-                }
-            };
-            let regularTfsaDraw = 0;
-            if (p.taxFundingOrder === 'tfsa') {
-                regularTfsaDraw = Math.min(simTfsa, remainingNeed);
-                topUpFromNonReg(Math.max(0, remainingNeed - regularTfsaDraw));
-            } else {
-                topUpFromNonReg(remainingNeed);
-                remainingNeed = Math.max(0, combinedTargetThisYear - netCashFromTaxableSources - eventTfsaDraw);
-                regularTfsaDraw = Math.min(simTfsa, remainingNeed);
-            }
-            let tfsaDraw = regularTfsaDraw + eventTfsaDraw;

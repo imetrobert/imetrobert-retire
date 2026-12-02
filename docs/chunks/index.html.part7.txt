@@ -1,4 +1,4 @@
-[index.html lines 2126-2518; generated piece, edit index.html itself]
+[index.html lines 2127-2509; generated piece, edit index.html itself]
 
 
             <div class="btn-group step-nav" id="evBar">
@@ -351,6 +351,7 @@ The numbers in that example are placeholders from a prior year — replace every
 
     function showTaxRulesPanel() {
         populateTaxRulesForm();
+        oneTapRulesRender();
         showStep(6);
     }
 
@@ -369,26 +370,15 @@ The numbers in that example are placeholders from a prior year — replace every
         const m = String((r && r.verifiedDate) || '').match(/(20\d\d)/);
         return m ? +m[1] : null;
     }
-    function rulesStaleCheck() {
-        const old = document.getElementById('rulesStaleBanner');
-        if (old) old.remove();
-        const now = new Date(), y = now.getFullYear(), ry = rulesTaxYear(getTaxRules());
-        if (!ry || ry >= y || (now.getMonth() === 0 && now.getDate() < 15)) return;
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const b = document.createElement('div');
-        b.id = 'rulesStaleBanner';
-        b.setAttribute('role', 'status');
-        b.style.cssText = 'margin:12px 0;padding:12px 14px;border-left:8px solid #B54708;background:#FFFAEB;color:#7A2E0E;border-radius:8px;font-weight:600;line-height:1.45';
-        b.appendChild(document.createTextNode(fr
-            ? 'Les règles fiscales utilisées datent de ' + ry + '. Les montants de ' + y + ' sont publiés : mettez-les à jour pour des résultats exacts (environ 2 minutes). '
-            : 'The tax rules in use are from ' + ry + '. The ' + y + ' figures are out: update them for accurate results (about 2 minutes). '));
-        const btn = document.createElement('button');
-        btn.type = 'button'; btn.className = 'save-btn'; btn.style.marginTop = '8px';
-        btn.textContent = fr ? 'Mettre à jour les règles' : 'Update the tax rules';
-        btn.onclick = showTaxRulesPanel;
-        b.appendChild(btn);
-        const main = document.querySelector('main.container');
-        if (main) main.insertBefore(b, main.firstChild);
+    // ---- One-tap rules update (2026-12-02). The yearly draft (Dec 12 and Jan 12, scripts/draft_tax_rules.py)
+    // puts the new official rules into this page once Robert merges it. Rules pasted or edited earlier stay in use
+    // on this device, so this button switches back to the built-in rules. Active from Dec 12 to Mar 31, and only
+    // when the built-in rules are newer than the ones in use. No network call: the rules are already in the page.
+    const ONE_TAP_KEY = 'csl_tax_rules_custom_v1';
+    function rulesUpdateWindow(d) { const m = d.getMonth(); return (m === 11 && d.getDate() >= 12) || m <= 2; }
+    function oneTapRulesState(today) {
+        const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
+        const newer = saved && String(def.verifiedDate || '') > String(cur.verifiedDate || '');
+        return { saved: saved, newer: newer, inWindow: rulesUpdateWindow(today || new Date()), def: def.verifiedDate, cur: cur.verifiedDate,
+                 active: newer && rulesUpdateWindow(today || new Date()) };
     }
-    document.addEventListener('DOMContentLoaded', () => setTimeout(rulesStaleCheck, 0));
-    new MutationObserver(() => { if (document.getElementById('rulesStaleBanner')) rulesStaleCheck(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });  // redraw in the new language

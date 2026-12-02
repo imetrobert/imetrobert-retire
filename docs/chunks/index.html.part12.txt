@@ -1,4 +1,57 @@
-[index.html lines 4010-4381; generated piece, edit index.html itself]
+[index.html lines 3996-4378; generated piece, edit index.html itself]
+        const longRun = (typeof r.inflationLongRunRate === 'number') ? r.inflationLongRunRate : 0.02;
+        if (mode === 'custom') return (parseFloat(p.inflationPct) || 0) / 100;
+        if (mode === 'path') {
+            const path = Array.isArray(r.inflationNearTermPath) ? r.inflationNearTermPath : [];
+            return (k - 1 < path.length) ? path[k - 1] : longRun;
+        }
+        return longRun; // 'boc'
+    }
+    function inflationIndex(p, k, rules) {
+        let idx = 1;
+        for (let j = 1; j <= k; j++) idx *= (1 + inflationRateForYear(p, j, rules));
+        return idx;
+    }
+    // Index today's dollar tax parameters forward. Canada indexes brackets,
+    // credits and thresholds to inflation. NOT indexed: the $2,000 federal
+    // pension income amount and the withholding-tax dollar thresholds.
+    function scaleTaxRules(rules, f) {
+        if (!f || f === 1) return rules;
+        const r = Object.assign({}, rules);
+        ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedAgeAmountMax', 'fedAgeAmountThreshold',
+         'qcBpa', 'oasClawbackThreshold', 'qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold',
+         'qcExtraCreditsAnnual'].forEach(k => { if (typeof r[k] === 'number') r[k] = r[k] * f; });
+        const sb = (arr) => (arr || []).map(b => ({ upTo: (b.upTo === null || b.upTo === undefined || !isFinite(b.upTo)) ? b.upTo : b.upTo * f, rate: b.rate }));
+        r.fedBrackets = sb(rules.fedBrackets);
+        r.qcBrackets = sb(rules.qcBrackets);
+        return r;
+    }
+    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
+        'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
+        'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
+
+    // ============================================================
+    // WITHDRAWAL PURPOSES — what each account's withdrawal was FOR.
+    // Pure attribution: it splits amounts the simulation has already
+    // decided, so it cannot change any draw, tax, balance or outcome.
+    //
+    //   income   regular living costs (after QPP/OAS/pensions)
+    //   event    a named life event (shown by name)
+    //   tax      extra drawn so after-tax cash still reaches the target —
+    //            earmark it for the tax bill
+    //   transfer money that left the account without being spent: the
+    //            planned melt-down, TFSA top-ups, or a forced RRIF/LIF
+    //            minimum above what was needed (reinvested)
+    //
+    // Each account's draw is split into pieces by the step that drew it, so
+    // the four purposes always add back to that account's draw exactly.
+    // ============================================================
+    const PURPOSE_ACCOUNTS = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+    function attributeWithdrawalPurposes(c) {
+        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
+        const acct = {};
+        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
+        const draw = k => Math.max(0, c.draws[k] || 0);
 
         // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
         // the draw that was sized to meet spending, and whatever the minimum forced on top.
@@ -329,45 +382,3 @@
                 }
             }
             const opn = { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, bell: simBell, non: simNonReg, ftq: simFtq, tfsa: simTfsa };
-
-            // RREGOP only pays out once the spouse has actually reached her
-            // own retirement age, and the ~15% QPP-coordination cut only
-            // applies for the years she's actually 65+ — both now evaluated
-            // fresh every year against her own age, not the household's.
-            let annualRregop = 0;
-            if (baseAnnualRregop > 0 && spouseAgeSim !== null && spouseAgeSim >= spouseRetAge) {
-                annualRregop = spouseAgeSim >= 65 ? baseAnnualRregop * 0.85 : baseAnnualRregop;
-                if (inflOn) {
-                    // Salary is in today's dollars, so the pension starts at the price level of
-                    // her retirement year, then is indexed at only a share of inflation
-                    // (RREGOP indexation is partial; default 50% of inflation).
-                    const kStart = Math.max(0, spouseRetAge - p.spouseAge);
-                    let f = inflationIndex(p, kStart, taxRulesBase);
-                    const share = ((p.rregopIndexPct ?? 50) / 100);
-                    for (let j = 1; j <= Math.max(0, spouseAgeSim - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
-                    annualRregop *= f;
-                }
-            }
-
-            // One-time federal RLIF 50% unlocking: transfer is a tax-free
-            // balance-sheet move (not income, no RRSP room used). Triggers on
-            // the chosen age, or at the first retirement year if an earlier
-            // age was entered (this tool only simulates year-by-year from
-            // retirement onward, so a pre-retirement trigger can't be modeled
-            // separately from the lump pre-retirement growth projection).
-            if (p.rlifUnlockEnabled && !rlifTransferDone && p.rlifUnlockPct > 0 && currentAgeSim >= Math.max(55, p.rlifUnlockAge)) {
-                let pct = Math.min(50, Math.max(0, p.rlifUnlockPct)) / 100;
-                // Only federally-regulated money can use the RLIF route: the Bell pool
-                // always, the rest of the locked-in balance only if it is federal too.
-                const otherLocked = Math.max(0, simLira - simBell);
-                const otherEligible = (p.liraJurisdiction === 'quebec') ? 0 : otherLocked;
-                const transferAmt = (simBell + otherEligible) * pct;
-                ul = { bB: simBell, oB: otherLocked, fB: simBell * pct, fO: otherEligible * pct, elig: (p.liraJurisdiction === 'quebec') ? 0 : 1 };
-                simBell -= simBell * pct;
-                simLira -= transferAmt;
-                simRlifUnlocked += transferAmt;
-                rlifTransferThisYear = transferAmt;
-                rlifTransferAmount = transferAmt;
-                rlifTransferAge = currentAgeSim;
-                rlifTransferDone = true;
-            }

@@ -1,4 +1,92 @@
-[index.html lines 7519-7711; generated piece, edit index.html itself]
+[index.html lines 7470-7750; generated piece, edit index.html itself]
+    function sim(c, over, q, o) {
+        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
+    }
+    // Same test the results page uses to say "money runs out at age X".
+    function shortAge(r, p) {
+        const need = getAnnualNetNeed(p);
+        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return s ? s.age : null;
+    }
+    function metrics(r, p) {
+        const t = r.taxAtDeath;
+        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
+    }
+    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
+    function bestIdx(ms) {
+        let b = -1;
+        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
+        return b;
+    }
+    function table(head, rows, best) {
+        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
+        rows.forEach((r, i) => {
+            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
+        });
+        return h + '</table></div>';
+    }
+    function finish(box, html) {
+        box.innerHTML = html;
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
+    const unit = () => {
+        const p = lastExportProfile;
+        return (p && (p.inflationMode || 'none') !== 'none') ? "All amounts are in today's dollars." : 'All amounts are in dollars.';
+    };
+
+    // ---- 1. Start ages ----
+    window.ptStartAges = function () {
+        const box = $('ptBoxStart'), c = ctx(box); if (!c) return;
+        const combos = [{ q: c.q, o: c.o, mine: true }];
+        [60, 65, 70].forEach(q => [65, 70].forEach(o => { if (!(q === c.q && o === c.o)) combos.push({ q: q, o: o }); }));
+        const ms = combos.map(k => metrics(sim(c, null, k.q, k.o), c.p));
+        const rows = combos.map((k, i) => [PEN + ' ' + k.q + ' · OAS ' + k.o + (k.mine ? ' (your plan)' : ''), money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Start ages', 'Lifetime tax', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Highlighted = the most left to your family after tax among the options where your spending is still fully funded.', 'A later start pays more each month for fewer years. Your spouse’s start ages stay as entered.', unit()) + '</div>');
+    };
+
+    // ---- 2. Withdrawal strategies ----
+    window.ptStrategies = function () {
+        const box = $('ptBoxStrat'), c = ctx(box); if (!c) return;
+        const p = c.p, minPen = Math.min(c.q, c.o);
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
+        const altOrder = p.taxFundingOrder === 'tfsa' ? 'nonreg' : 'tfsa';
+        const defs = [{ label: 'Your plan as entered', over: {} },
+            { label: altOrder === 'tfsa' ? 'Spend the TFSA before non-registered savings' : 'Spend non-registered savings before the TFSA', over: { taxFundingOrder: altOrder } }];
+        [10000, 20000, 30000].forEach(x => defs.push({ label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end }, extra: x }));
+        if ((p.tfsaMaxMode || 'off') === 'off') {
+            defs.push({ label: 'Top up the TFSA each year from non-registered savings', over: { tfsaMaxMode: 'nonreg' } });
+            defs.push({ label: 'Top up the TFSA each year with extra RRSP/RRIF withdrawals', over: { tfsaMaxMode: 'registered' } });
+        }
+        let ms = defs.map(d => metrics(sim(c, d.over), p));
+        // One combined row: the best extra-withdrawal level together with the other funding order.
+        let bx = -1; defs.forEach((d, i) => { if (d.extra && ms[i].short === null && (bx < 0 || ms[i].estate > ms[bx].estate)) bx = i; });
+        if (bx >= 0) {
+            const d = { label: money(defs[bx].extra) + ' extra a year, and ' + (altOrder === 'tfsa' ? 'TFSA first' : 'non-registered first'), over: Object.assign({}, defs[bx].over, { taxFundingOrder: altOrder }) };
+            defs.push(d); ms.push(metrics(sim(c, d.over), p));
+        }
+        const rows = defs.map((d, i) => [d.label, money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].death), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'Money lasts', 'Tax at death', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Extra RRSP/RRIF withdrawals run from age ' + start + ' to ' + end + '.', 'They default to the years before your pensions start; set your own window under Extra RRSP/LIF withdrawals.', 'Highlighted = most left to your family after tax while spending is still fully funded.', 'To use a strategy, change that setting in your plan and recalculate.', unit()) + '</div>');
+    };
+
+    // ---- 3. Weak early markets ----
+    window.ptStress = function () {
+        const box = $('ptBoxStress'), c = ctx(box); if (!c) return;
+        const p = c.p, fb = p.returnModel === 'custom' ? (p.customFallbackReturn ?? p.returnPost) : p.returnPost;
+        const mk = t => ({ returnModel: 'custom', customSeqType: t, customFallbackReturn: fb });
+        const defs = [{ label: 'Your plan as entered', over: {} },
+            { label: 'Weak first years: −10%, −5%, +2%, then your normal return', over: mk('bear_early') },
+            { label: 'Severe first years: −20%, −10%, 0%, then your normal return', over: mk('bear_severe') },
+            { label: 'Slow growth: 1.5% a year for 10 years', over: mk('stagnant') }];
+        const ms = defs.map(d => metrics(sim(c, d.over), p));
+        const rows = defs.map((d, i) => [d.label, lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
+        const weak = ms.slice(1).filter(m => m.short !== null).length;
+        finish(box, '<div class="ptbox">' + table(['If the markets are weak early on', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, -1) +
+            note('The bad years come right after you retire, when they hurt most.', weak ? 'Your money runs short in ' + weak + ' of the 3 tests: consider a lower spending target, a later retirement, or keeping a cash reserve for the first years.' : 'Your money lasts in all 3 tests.', unit()) + '</div>');
+    };
 
     // ---- 4. Estate by age ----
     window.ptEstate = function () {

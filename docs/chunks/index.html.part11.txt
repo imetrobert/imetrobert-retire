@@ -1,4 +1,52 @@
-[index.html lines 3617-4009; generated piece, edit index.html itself]
+[index.html lines 3608-3995; generated piece, edit index.html itself]
+    function renderCloudBox() {
+        const box = document.getElementById('cloudBox'); if (!box) return;
+        updateCloudNote();
+        if (!cloudAvailable()) { box.innerHTML = ''; return; }
+        const on = cloudOn();
+        box.innerHTML = '<div class="ai-card"><label style="display:flex; gap:10px; align-items:flex-start; font-weight:600;"><input type="checkbox" id="cloudToggle" style="margin-top:4px;"' + (on ? ' checked' : '') + '><span>Also keep a copy in the cloud (to use on other devices)</span></label>' +
+            '<p class="note-text" style="margin:6px 0;">Optional. Every save goes to this device first. With this on, each save also updates an encrypted cloud copy.</p>' +
+            '<button type="button" class="secondary" id="awr-cloud-manage">Manage cloud copies</button><div id="cloudOnly"></div></div>';
+        document.getElementById('cloudToggle').onchange = function () {
+            try { localStorage.setItem(CLOUD_KEY, this.checked ? '1' : '0'); } catch (e) { /* ignore */ }
+            if (this.checked) syncAllToCloud(); else renderProfileManager();
+        };
+        document.getElementById('awr-cloud-manage').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
+        if (!window.awrCloudRows) return;
+        (on || !window.awrCloudCount ? Promise.resolve(1) : window.awrCloudCount()).then(function (n) { return n > 0 ? window.awrCloudRows() : []; }).then(function (rows) {
+            const o = document.getElementById('cloudOnly'); if (!o) return;
+            if (rows === null) {
+                o.innerHTML = '<p class="note-text" style="margin:8px 0 4px;">Unlock your cloud copies to see scenarios saved on other devices.</p><button type="button" id="cloudUnlock">Unlock cloud copies</button>';
+                document.getElementById('cloudUnlock').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
+                return;
+            }
+            const local = getAllProfiles(), only = rows.filter(r => r.p && r.p.id && !local[r.p.id]);
+            if (!only.length) return;
+            const h = document.createElement('p'); h.style.cssText = 'font-weight:600; margin:10px 0 4px;'; h.textContent = 'Only in the cloud'; o.appendChild(h);
+            only.forEach(function (r) {
+                const row = document.createElement('div'); row.style.cssText = 'display:flex; gap:8px; align-items:center; justify-content:space-between; margin:6px 0;';
+                const nm = document.createElement('strong'); nm.textContent = r.p.name || 'Unnamed scenario';
+                const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Download and load'; bt.style.cssText = 'padding:6px 12px; font-size:12px;';
+                bt.onclick = function () { window.planAdopt(r.p); loadSpecificProfile(r.p.id); };
+                row.appendChild(nm); row.appendChild(bt); o.appendChild(row);
+            });
+        });
+    }
+
+    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
+    function syncSavedResults() {
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            const r = resultsSummary();
+            if (cur && cur.id && r) {
+                cur.results = r;
+                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
+                const all = getAllProfiles();
+                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
+            }
+        } catch (e) { /* the status line below still tells the truth about what is stored */ }
+        updateSaveStatus();
+    }
 
     function updateSaveStatus() {
         const el = document.getElementById('saveResultsStatus');
@@ -339,56 +387,3 @@
         const mode = p.inflationMode || 'none';
         if (mode === 'none' || k < 1) return 0;
         const r = rules || getDefaultTaxRules();
-        const longRun = (typeof r.inflationLongRunRate === 'number') ? r.inflationLongRunRate : 0.02;
-        if (mode === 'custom') return (parseFloat(p.inflationPct) || 0) / 100;
-        if (mode === 'path') {
-            const path = Array.isArray(r.inflationNearTermPath) ? r.inflationNearTermPath : [];
-            return (k - 1 < path.length) ? path[k - 1] : longRun;
-        }
-        return longRun; // 'boc'
-    }
-    function inflationIndex(p, k, rules) {
-        let idx = 1;
-        for (let j = 1; j <= k; j++) idx *= (1 + inflationRateForYear(p, j, rules));
-        return idx;
-    }
-    // Index today's dollar tax parameters forward. Canada indexes brackets,
-    // credits and thresholds to inflation. NOT indexed: the $2,000 federal
-    // pension income amount and the withholding-tax dollar thresholds.
-    function scaleTaxRules(rules, f) {
-        if (!f || f === 1) return rules;
-        const r = Object.assign({}, rules);
-        ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedAgeAmountMax', 'fedAgeAmountThreshold',
-         'qcBpa', 'oasClawbackThreshold', 'qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold',
-         'qcExtraCreditsAnnual'].forEach(k => { if (typeof r[k] === 'number') r[k] = r[k] * f; });
-        const sb = (arr) => (arr || []).map(b => ({ upTo: (b.upTo === null || b.upTo === undefined || !isFinite(b.upTo)) ? b.upTo : b.upTo * f, rate: b.rate }));
-        r.fedBrackets = sb(rules.fedBrackets);
-        r.qcBrackets = sb(rules.qcBrackets);
-        return r;
-    }
-    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
-        'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
-        'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
-
-    // ============================================================
-    // WITHDRAWAL PURPOSES — what each account's withdrawal was FOR.
-    // Pure attribution: it splits amounts the simulation has already
-    // decided, so it cannot change any draw, tax, balance or outcome.
-    //
-    //   income   regular living costs (after QPP/OAS/pensions)
-    //   event    a named life event (shown by name)
-    //   tax      extra drawn so after-tax cash still reaches the target —
-    //            earmark it for the tax bill
-    //   transfer money that left the account without being spent: the
-    //            planned melt-down, TFSA top-ups, or a forced RRIF/LIF
-    //            minimum above what was needed (reinvested)
-    //
-    // Each account's draw is split into pieces by the step that drew it, so
-    // the four purposes always add back to that account's draw exactly.
-    // ============================================================
-    const PURPOSE_ACCOUNTS = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
-    function attributeWithdrawalPurposes(c) {
-        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
-        const acct = {};
-        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
-        const draw = k => Math.max(0, c.draws[k] || 0);

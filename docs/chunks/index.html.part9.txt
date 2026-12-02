@@ -1,4 +1,70 @@
-[index.html lines 2907-3277; generated piece, edit index.html itself]
+[index.html lines 2880-3260; generated piece, edit index.html itself]
+
+        document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
+        document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
+        document.getElementById('optimizerMode').value = p.optimizerMode ?? 'auto'; if (window.syncStartAgeFields) window.syncStartAgeFields();
+        document.getElementById('qppStartAge').value = p.qppStartAge ?? 65;
+        document.getElementById('oasStartAge').value = p.oasStartAge ?? 65;
+
+        document.getElementById('spouseQppMonthlyAmt').value = p.spouseQppMonthlyAmt ?? 1000;
+        document.getElementById('spouseOasMonthlyAmt').value = p.spouseOasMonthlyAmt ?? 762.50;
+        document.getElementById('spouseQppStartAge').value = p.spouseQppStartAge ?? 65;
+        document.getElementById('spouseOasStartAge').value = p.spouseOasStartAge ?? 65;
+        document.getElementById('spouseRregopSalary').value = p.spouseRregopSalary ?? 0;
+        document.getElementById('spouseRetirementAge').value = p.spouseRetirementAge ?? 65;
+        document.getElementById('spouseRregopStartYear').value = p.spouseRregopStartYear ?? 2010;
+        document.getElementById('spouseTfsa').value = p.spouseTfsa ?? 0;
+        document.getElementById('spouseContribTfsa').value = p.spouseContribTfsa ?? 0;
+
+        document.getElementById('returnPre').value = p.returnPre ?? 6.0;
+        document.getElementById('returnModel').value = p.returnModel ?? 'flat';
+        document.getElementById('returnPost').value = p.returnPost ?? 4.5;
+        document.getElementById('mcAvgReturn').value = p.mcAvgReturn ?? 4.5;
+        document.getElementById('mcVolatility').value = p.mcVolatility ?? 10.0;
+        portfolioStats = validatePortfolioStats(p.portfolioStats);
+        updateMcVolAvailability();
+        document.getElementById('mcVolBasis').value = p.mcVolBasis || 'recent';
+        document.getElementById('mcVolSource').value = p.mcVolSource || 'manual';
+        document.getElementById('mcRepeatable').checked = !!p.mcRepeatable;
+        applyMcVolSource();
+        document.getElementById('customSeqType').value = p.customSeqType ?? 'bear_early';
+        document.getElementById('customFallbackReturn').value = p.customFallbackReturn ?? 4.5;
+
+        document.getElementById('lifeExpectancy').value = p.lifeExpectancy ?? 90;
+        toggleSpouseMode();
+        toggleReturnSubConfigs();
+        toggleRlifBlock();
+        toggleRlifFields();
+        populateEvents(p.events || []);
+        populateRecurringEvents(p.recurringEvents || []);
+    }
+
+    // Life events: up to 10 fixed slots. populateEvents fills them from a
+    // saved profile; collectEvents reads them back for getProfileData().
+    function populateEvents(events) {
+        for (let n = 1; n <= 10; n++) {
+            const e = events[n - 1] || {};
+            document.getElementById('event' + n + 'Name').value = e.name || '';
+            document.getElementById('event' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('event' + n + 'Age').value = e.age || '';
+            document.getElementById('event' + n + 'Month').value = e.month || 1;
+            hhSetPct('event' + n + 'Pct', e.pct);
+        }
+    }
+
+    function collectEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            events.push({
+                name: document.getElementById('event' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('event' + n + 'Amount').value) || 0,
+                age: parseFloat(document.getElementById('event' + n + 'Age').value) || 0,
+                month: parseFloat(document.getElementById('event' + n + 'Month').value) || 1,
+                pct: hhPctVal('event' + n + 'Pct')
+            });
+        }
+        return events;
+    }
 
     function clearEvent(n) {
         document.getElementById('event' + n + 'Name').value = '';
@@ -313,60 +379,4 @@
             values[f.key] = v;
         });
         return { errors, values };
-    }
-
-    function loadTrackerFile(input) {
-        const file = input.files && input.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function () {
-            document.getElementById('trackerImportJson').value = String(reader.result || '');
-            previewTrackerImport();
-        };
-        reader.readAsText(file);
-        input.value = '';
-    }
-
-    function previewTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        const applyBtn = document.getElementById('trackerApplyBtn');
-        pendingTrackerImport = null;
-        applyBtn.style.display = 'none';
-        const raw = document.getElementById('trackerImportJson').value.trim();
-        if (!raw) { box.innerHTML = '<span style="color:#dc2626;">Paste the portfolio export first.</span>'; return; }
-        let obj;
-        try { obj = JSON.parse(raw); } catch (e) {
-            box.innerHTML = '<span style="color:#dc2626;">That isn\'t valid JSON (' + escHtml(e.message) + '). Copy the whole block again, including the { at the start and } at the end.</span>';
-            return;
-        }
-        const check = validateTrackerImport(obj);
-        if (check.errors.length) {
-            box.innerHTML = '<span style="color:#dc2626;">Nothing imported: ' + escHtml(check.errors.join('; ')) + '.</span>';
-            return;
-        }
-        pendingTrackerImport = obj;
-        let html = '<div style="margin:6px 0;">Portfolio as of <strong>' + escHtml(new Date(obj.asOf).toLocaleString()) + '</strong>' +
-            (obj.pricesAsOf ? ' (oldest price ' + escHtml(obj.pricesAsOf) + ')' : '') + '.</div>';
-        html += '<table style="width:100%; border-collapse:collapse;"><tr style="text-align:left; color:#64748b;"><th></th><th>Field</th><th style="text-align:right;">Now</th><th style="text-align:right;">Import</th></tr>';
-        TRACKER_FIELDS.forEach(f => {
-            const incoming = check.values[f.key];
-            const current = parseFloat(document.getElementById(f.id).value);
-            const noData = incoming === null || incoming === undefined;
-            // A zero would wipe a balance the tracker simply doesn't hold (say a
-            // LIRA at another institution), so it starts unticked.
-            const wipes = !noData && incoming === 0 && current > 0;
-            const checked = !noData && !wipes;
-            html += '<tr style="border-top:1px solid #e2e8f0;"><td><input type="checkbox" class="trackerTick" data-key="' + f.key + '" style="width:auto; margin:0;"' +
-                (checked ? ' checked' : '') + (noData ? ' disabled' : '') + '></td><td>' + escHtml(f.label) +
-                (wipes ? '<br><span style="color:#a16207;">Tracker holds nothing here — unticked so it doesn\'t zero your ' + escHtml(trackerFmt(f.kind, current)) + '</span>' : '') +
-                (noData ? '<br><span style="color:#a16207;">' + escHtml(f.missing || 'Nothing in the tracker') + ' — your current figure is kept</span>' : '') +
-                (!noData && f.note ? '<br><span style="color:#64748b;">' + escHtml(f.note) + '</span>' : '') +
-                '</td><td style="text-align:right;">' + escHtml(trackerFmt(f.kind, current)) + '</td><td style="text-align:right;"><strong>' + escHtml(trackerFmt(f.kind, incoming)) + '</strong></td></tr>';
-        });
-        html += '</table>';
-        (obj.warnings || []).forEach(w => { html += '<div style="color:#a16207; margin-top:6px;">⚠ ' + escHtml(w) + '</div>'; });
-        if (obj.notTracked) html += '<div style="color:#64748b; margin-top:6px;">' + escHtml(obj.notTracked) + ' Adjust the figures below if your real totals differ.</div>';
-        box.innerHTML = html;
-        pendingTrackerImport = { obj: obj, values: check.values };
-        applyBtn.style.display = 'inline-block';
     }
