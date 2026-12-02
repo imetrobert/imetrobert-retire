@@ -1,0 +1,292 @@
+[index.html lines 5661-5951; generated piece, edit index.html itself]
+    function applyReturnPreset(pre, post) {
+        [['returnPre', pre], ['returnPost', post]].forEach(x => { const e = document.getElementById(x[0]); if (e) { e.value = x[1]; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
+        updateReturnPresets();
+    }
+    document.addEventListener('input', e => { if (e.target && /^return(Pre|Post)$/.test(e.target.id)) updateReturnPresets(); });
+    document.addEventListener('DOMContentLoaded', () => setTimeout(updateReturnPresets, 0));
+    function markAllTouched() {
+        document.querySelectorAll('input, select').forEach(e => { e.dataset.touched = '1'; });
+        refreshCollapsibleSummaries(); updateReturnPresets();
+    }
+    function initCollapsibles() {
+        document.querySelectorAll('.asset-row').forEach(card => {
+            const h = card.firstElementChild;
+            if (!h || h.tagName !== 'H4' || card.classList.contains('collapsible')) return;
+            card.classList.add('collapsible');
+            h.innerHTML = '<span class="ch-title">' + h.innerHTML + '</span><span class="ch-sum"></span><span class="ch-chev" aria-hidden="true">›</span>';
+            h.setAttribute('role', 'button');
+            h.tabIndex = 0;
+            const hlp = ACCT_HELP.find(x => x[0].test(card.querySelector('.ch-title').textContent));
+            if (hlp && !card.querySelector(':scope > .acct-help')) { const dv = document.createElement('div'); dv.className = 'acct-help'; dv.textContent = hlp[1]; h.insertAdjacentElement('afterend', dv); }
+            const toggle = () => setCardCollapsed(card, !cardIsCollapsed(card));
+            h.addEventListener('click', toggle);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            setCardCollapsed(card, true);
+        });
+        // Only the spending card stays open; every account card starts collapsed.
+        ['spendAmount'].forEach(id => {
+            const el = document.getElementById(id);
+            const c = el && el.closest('.asset-row.collapsible');
+            if (c) setCardCollapsed(c, false);
+        });
+        const touch = e => { if (e.target && e.target.dataset) e.target.dataset.touched = '1'; };
+        document.addEventListener('input', touch, true); document.addEventListener('change', touch, true);
+        document.addEventListener('input', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);
+        });
+    }
+
+    // ---- Results view -----------------------------------------------------
+    let scheduleView = null;
+    function setScheduleView(v) {
+        scheduleView = v;
+        const cards = document.getElementById('yearCards'), tbl = document.getElementById('tableView');
+        if (!cards || !tbl) return;
+        if (v === 'table') { cards.setAttribute('hidden', ''); tbl.removeAttribute('hidden'); }
+        else { tbl.setAttribute('hidden', ''); cards.removeAttribute('hidden'); }
+        const a = document.getElementById('segCards'), b = document.getElementById('segTable');
+        if (a) a.classList.toggle('active', v !== 'table');
+        if (b) b.classList.toggle('active', v === 'table');
+    }
+
+    // Tap a bar in the withdrawal chart: show the year cards, open that year and scroll to it.
+    function goToYear(age) {
+        if (scheduleView === 'table') setScheduleView('cards');
+        const el = document.getElementById('yp-' + age);
+        if (!el) return;
+        el.open = true;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.classList.add('yp-flash'); setTimeout(() => el.classList.remove('yp-flash'), 1600);
+    }
+
+    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
+    function heroIcon(level) {
+        if (level === 'all') return '';
+        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
+        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
+        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Money runs out' : 'Some risk';
+        return '<svg class="hero-ico" viewBox="0 0 48 48" role="img" aria-label="' + lab + '"><circle cx="24" cy="24" r="23" fill="' + c + '"/><path d="' + d + '" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
+
+    function fmtCompact(n) {
+        const a = Math.abs(n), sign = n < 0 ? '-' : '';
+        if (a >= 1e6) return sign + '$' + (a / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
+        if (a >= 1e4) return sign + '$' + Math.round(a / 1e3) + 'k';
+        return sign + '$' + Math.round(a).toLocaleString();
+    }
+    function rowTotalBalance(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
+
+    function balanceChartSvg(rows, shortAge) {
+        const W = 340, H = 160, padL = 10, padR = 10, padT = 22, padB = 24;
+        if (!rows.length) return '';
+        const vals = rows.map(rowTotalBalance);
+        const maxV = Math.max.apply(null, vals.concat([1]));
+        const n = rows.length;
+        const x = i => padL + (W - padL - padR) * (n === 1 ? 0.5 : i / (n - 1));
+        const y = v => padT + (H - padT - padB) * (1 - Math.max(0, v) / maxV);
+        let line = '';
+        vals.forEach((v, i) => { line += (i ? ' L ' : 'M ') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); });
+        const area = line + ' L ' + x(n - 1).toFixed(1) + ' ' + (H - padB) + ' L ' + x(0).toFixed(1) + ' ' + (H - padB) + ' Z';
+        const peakI = vals.indexOf(maxV);
+        let marker = '';
+        if (shortAge !== null && shortAge !== undefined) {
+            const si = rows.findIndex(r => r.age === shortAge);
+            if (si >= 0) {
+                const sx = x(si).toFixed(1);
+                const anchor = si > n * 0.65 ? 'end' : 'start';
+                marker = '<line x1="' + sx + '" y1="' + padT + '" x2="' + sx + '" y2="' + (H - padB) + '" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>' +
+                    '<text x="' + sx + '" y="' + (padT - 6) + '" font-size="10" font-weight="700" fill="#dc2626" text-anchor="' + anchor + '">Short at ' + shortAge + '</text>';
+            }
+        }
+        const peakAnchor = peakI > n * 0.7 ? 'end' : (peakI < n * 0.15 ? 'start' : 'middle');
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Portfolio balance by age">' +
+            '<defs><linearGradient id="bcGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.35"/><stop offset="100%" stop-color="#06b6d4" stop-opacity="0.03"/></linearGradient></defs>' +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<path d="' + area + '" fill="url(#bcGrad)"/>' +
+            '<path d="' + line + '" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+            marker +
+            '<circle cx="' + x(peakI).toFixed(1) + '" cy="' + y(maxV).toFixed(1) + '" r="3.5" fill="#fff" stroke="#2563eb" stroke-width="2"/>' +
+            '<text x="' + x(peakI).toFixed(1) + '" y="' + (y(maxV) - 7).toFixed(1) + '" font-size="10" font-weight="700" fill="#1e293b" text-anchor="' + peakAnchor + '">Peak ' + fmtCompact(maxV) + '</text>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">Age ' + rows[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">Age ' + rows[n - 1].age + ' · ' + fmtCompact(vals[n - 1]) + '</text>' +
+            '</svg>';
+    }
+
+    function yearCardsHtml(rows, p, annualTarget) {
+        const ACC = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
+                     ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+        const BAL = [['RRSP / RRIF', 'simRrsp'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
+        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
+        const has = v => Math.round(v || 0) !== 0;
+        return rows.map(r => {
+            const tgt = (r.targetSpend ?? annualTarget);
+            const evt = r.eventTotalThisYear || 0;
+            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
+            const total = rowTotalBalance(r);
+            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0);
+            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
+            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
+            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
+            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
+            const unlock = r.rlifTransferThisYear || 0;
+            const ulPct = Math.round(p.rlifUnlockPct || 50);
+            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RRSP / RRIF';
+            // Step 1: what to take out, and what each piece is for.
+            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
+            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
+            // Totals per purpose stay the same; only which account pays what changes.
+            const pu = (function (src) {
+                const out = {};
+                ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
+                const WHT = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
+                const keys = ACC.map(a => a[0]).filter(k => out[k]);
+                keys.forEach(k => {
+                    let need = (WHT[k] || 0) - (out[k].tax || 0);
+                    if (need <= 0.5) return;
+                    ['income', 'event', 'transfer'].forEach(pp => {
+                        keys.forEach(j => {
+                            if (j === k || need <= 0.005) return;
+                            const spare = (out[j].tax || 0) - (WHT[j] || 0);
+                            const x = Math.min(need, spare, out[k][pp] || 0);
+                            if (!(x > 0.005)) return;
+                            out[k][pp] -= x; out[k].tax = (out[k].tax || 0) + x;
+                            out[j][pp] = (out[j][pp] || 0) + x; out[j].tax -= x;
+                            need -= x;
+                        });
+                    });
+                });
+                return out;
+            })(r.purposes || {});
+            const SPLD = 'bellDraw', SPLB = 'simBellBal';
+            const accLines = fn => {
+                const out = [];
+                ACC.forEach(a => {
+                    const v = fn(a[0]); if (!has(v)) return;
+                    if (a[0] === 'lira' && (has(r[SPLB]) || has(r[SPLD])) && (r.liraDraw || 0) > 0) {
+                        const sh = Math.min(1, (r[SPLD] || 0) / r.liraDraw);
+                        if (sh > 0.0005) out.push(['Bell pension', v * sh]);
+                        if (sh < 0.9995) out.push(['LIRA', v * (1 - sh)]);
+                    } else out.push([a[1], v]);
+                });
+                return out;
+            };
+            const sumP = f => ACC.reduce((t, a) => t + (pu[a[0]] ? (pu[a[0]][f] || 0) : 0), 0);
+            const frm = arr => arr.map(x => R('From ' + x[0], x[1], true)).join('');
+            const living = Math.min(r.actualNetTakeHome, tgt);
+            // 1) Spending
+            const genPen = Math.max(0, living - sumP('income'));
+            let s1 = R('Everyday spending', living) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
+            if (has(evt)) {
+                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
+                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
+                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
+                const evPen = Math.max(0, evt - sumP('event'));
+                s1 += R('One-time costs', evt);
+                det.forEach(e => {
+                    const sh = (e.future || 0) / dsum;
+                    s1 += R(escHtml(e.name), evt * sh, true);
+                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
+                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
+                });
+            }
+            // 2) Taxes
+            const taxPen = Math.max(0, taxBill - sumP('tax'));
+            const WH = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
+            const whLines = accLines(k => WH[k] || 0);
+            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
+            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
+            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
+            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
+            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
+            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
+            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
+            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
+                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
+            }
+            // 3) Moved or reinvested
+            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
+            const dTot = dest.reduce((t, d) => t + d[1], 0);
+            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
+            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
+            const penMove = Math.max(0, dTot - srcTot);
+            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
+            let s3 = '';
+            srcLines.forEach(x => {
+                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
+                else s3 += R(x[0] + ' (moved on)', x[1]);
+            });
+            if (has(unlock)) s3 += R(unlockTxt, unlock);
+            const moveTot = toTfsa + toNon + unlock;
+            // ---- Account-first "Do this" view ----
+            const AB = {};
+            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
+            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
+            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
+            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
+            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
+            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
+            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
+            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
+            if (has(toNon)) blk('Non-registered savings').recv += toNon;
+            if (has(unlock)) {
+                const PN = 'Bell pension (DC)';
+                blk('Unlocked RRSP / RRIF').recv += unlock;
+                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
+                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
+            }
+            const balOf = lbl => {
+                const L = r[SPLB] || 0;
+                if (lbl === 'RRSP / RRIF') return r.simRrsp; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
+                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
+                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
+                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
+            };
+            const order = ['RRSP / RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
+            const trDen = srcTot + penMove;
+            let acctHtml = '';
+            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
+            if (has(pens)) {
+                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
+                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
+                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
+                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
+                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
+            }
+            const idle = [];
+            const splitOn = has(r[SPLB]) || has(r[SPLD]);
+            order.forEach(lbl => {
+                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
+                const x = AB[lbl];
+                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
+                const bv = balOf(lbl);
+                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
+                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
+                if (has(x.evt)) {
+                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
+                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
+                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
+                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
+                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
+                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
+                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
+                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
+                            const whoTxt = who;
+                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
+                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
+                        }
+                    });
+                }
+                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
+                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
+                if (has(x.tr)) {
+                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
+                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
+                }
+                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
+                if (has(x.recv) && trDen > 0) {
+                    const dd = dest.find(d => d[0] === lbl);
+                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
+                }
+                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });

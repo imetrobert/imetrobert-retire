@@ -1,0 +1,147 @@
+[statements.js lines 402-547; generated piece, edit statements.js itself]
+
+
+    function pubBlock() {
+        var pb = state.pub;
+        if (!pb || !pb.recognised || !document.getElementById('ownPensionAnnual')) return '';   // planners without a DB-pension card skip this
+        var h = msg('', t('pubFound')) + '<div class="ai-table">';
+        pb.rows.forEach(function (r, ri) {
+            h += '<div style="font-weight:600;margin:0.4rem 0 0.1rem">' + esc(t(r.tx)) + (r.age ? ' (' + esc(t('age')) + ' ' + r.age + ')' : '') + '</div>';
+            r.cols.forEach(function (c, ci) {
+                var lab = c.kind === 'until' ? t('pubUntil') : (c.kind === 'from' ? t('pubFrom') : '');
+                var def = r.id === 'age65' && c.kind !== 'until';
+                h += '<label class="ai-row"><input type="radio" name="stmtPubChoice" data-v="' + c.value + '" data-age="' + (r.age || '') + '"' + (def ? ' checked' : '') + '>' +
+                    '<span class="ai-lbl">' + esc(lab) + '</span><strong class="ai-new">' + esc(fmt(c.value)) + ' ' + esc(t('pubYear')) + '</strong></label>';
+            });
+        });
+        h += '</div>';
+        if (!hhOn() && ((state && state.forWho) || 'me') === 'spouse') return h + msg('bad', t('pubSpouse'));
+        return h + msg('', t('pubWill')) + msg('note', t('pubIdx')) +
+            '<div class="btn-row"><button type="button" class="save-btn" id="stmtApplyPub">' + esc(t('apply')) + '</button></div>';
+    }
+
+    function applyPublic(v, age) {
+        var who2 = (state && state.forWho) || 'me', other = hhOn() && storedOnly(who2);
+        if (other) {
+            var sp2 = storedProfile(who2); if (!sp2) return false;
+            sp2.ownPensionAnnual = Math.round(v); if (age) sp2.ownPensionStartAge = age;
+            if (!sp2.pensionType || sp2.pensionType === 'none') sp2.pensionType = 'db'; else if (sp2.pensionType === 'dc') sp2.pensionType = 'both';
+            var out0 = document.getElementById('stmtOut');
+            if (out0) out0.insertAdjacentHTML('afterbegin', msg('good', t('applied') + ' ' + fmt(v) + ' ' + t('pubYear')));
+            return true;
+        }
+        function put(id, val) {
+            var el = document.getElementById(id); if (!el) return false;
+            el.value = String(val);
+            el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+            return true;
+        }
+        var pt = document.getElementById('pensionType');
+        if (pt && (pt.value === 'none' || pt.value === 'dc')) {
+            pt.value = pt.value === 'dc' ? 'both' : 'db';
+            pt.dispatchEvent(new Event('change', { bubbles: true }));
+            if (typeof window.syncPensionType === 'function') { try { window.syncPensionType(); } catch (e) { /* ignore */ } }
+        }
+        var ok = put('ownPensionAnnual', Math.round(v));
+        if (age) put('ownPensionStartAge', age);
+        if (typeof window.refreshCollapsibleSummaries === 'function') { try { window.refreshCollapsibleSummaries(); } catch (e) { /* ignore */ } }
+        var out = document.getElementById('stmtOut');
+        if (ok && out) out.insertAdjacentHTML('afterbegin', msg('good', t('applied') + ' ' + fmt(v) + ' ' + t('pubYear')));
+        return ok;
+    }
+
+    function applyBlock() {
+        var who = (state && state.forWho) || 'me';
+        if (who === 'spouse' && !isCouple()) return msg('bad', t('needSpouse'));
+        var cur;
+        if (hhOn() && storedOnly(who)) { var sp0 = storedProfile(who); cur = sp0 ? parseFloat(sp0.qppMonthlyAmt) : NaN; }
+        else { var el = document.getElementById(targetId(who)); cur = el ? parseFloat(el.value) : NaN; }
+        return '<div class="ai-msg">' + esc(hhOn() ? t('willSetFor').replace('{n}', whoName(who)) : (who === 'spouse' ? t('willSetSp') : t('willSet'))) + (isFinite(cur) ? ' (' + esc(t('now')) + ' ' + esc(fmt(cur)) + ')' : '') + '</div>' +
+            '<div class="btn-row"><button type="button" class="save-btn" id="stmtApply">' + esc(t('apply')) + '</button></div>';
+    }
+
+    function pickList() {
+        var picks = state.picks || [];
+        var h = '<details class="fold" id="stmtPickFold"' + ((state.parsed && state.parsed.recognised) || (state.pub && state.pub.recognised) ? '' : ' open') + '><summary>' + esc(t('pickTitle')) + '</summary><div class="fold-body">' +
+            '<p style="margin:0 0 0.4rem;font-size:0.85rem">' + esc(t('pickHelp')) + '</p>';
+        if (!picks.length) h += msg('', t('pickNone'));
+        picks.forEach(function (a, i) {
+            h += '<button type="button" class="secondary stmtPickBtn" data-v="' + a.value + '" style="display:block;width:100%;text-align:left;margin:0.2rem 0">' +
+                '<strong>' + esc(fmt(a.value)) + '</strong> <span style="font-size:0.8rem">· ' + esc(t('page')) + ' ' + a.page + (a.ctx ? ' · ' + esc(a.ctx) : '') + '</span></button>';
+        });
+        return h + '</div></details>';
+    }
+
+    function setValue(v) {
+        var who = (state && state.forWho) || 'me';
+        if (who === 'spouse' && !isCouple()) { var o = document.getElementById('stmtOut'); if (o) o.insertAdjacentHTML('afterbegin', msg('bad', t('needSpouse'))); return false; }
+        if (hhOn() && storedOnly(who)) {
+            var sp1 = storedProfile(who); if (!sp1) return false;
+            sp1.qppMonthlyAmt = v;   // the other person's saved form; they see it when you switch to them
+        } else {
+            var el = document.getElementById(targetId(who));
+            if (!el) return false;
+            el.value = String(v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        if (typeof window.refreshCollapsibleSummaries === 'function') { try { window.refreshCollapsibleSummaries(); } catch (e) { /* ignore */ } }
+        if (typeof window.showSaveBadge === 'function') { try { window.showSaveBadge('✓ ' + t('applied')); } catch (e) { /* ignore */ } }
+        var out = document.getElementById('stmtOut');
+        if (out) out.insertAdjacentHTML('afterbegin', msg('good', t('applied') + ' ' + fmt(v) + ' ' + t('perMonth')));
+        return true;
+    }
+
+    function wire(out) {
+        var ap = document.getElementById('stmtApply');
+        if (ap) ap.addEventListener('click', function () {
+            var c = out.querySelector('input[name=stmtChoice]:checked');
+            if (!c) return;
+            setValue(parseFloat(c.getAttribute('data-v')));
+        });
+        var ap2 = document.getElementById('stmtApplyPub');
+        if (ap2) ap2.addEventListener('click', function () {
+            var c = out.querySelector('input[name=stmtPubChoice]:checked');
+            if (!c) return;
+            applyPublic(parseFloat(c.getAttribute('data-v')), parseInt(c.getAttribute('data-age'), 10) || 0);
+        });
+        var btns = out.querySelectorAll('.stmtPickBtn');
+        for (var i = 0; i < btns.length; i++) btns[i].addEventListener('click', function () { setValue(parseFloat(this.getAttribute('data-v'))); });
+    }
+
+    function onFile(ev) {
+        var f = ev.target.files && ev.target.files[0];
+        var out = document.getElementById('stmtOut');
+        if (!f) return;
+        state = { forWho: hhOn() ? openWho() : 'me' };
+        if (!(/\.pdf$/i.test(f.name) || f.type === 'application/pdf')) { state.error = 'notPdf'; renderResult(); return; }
+        if (out) out.innerHTML = msg('', t('reading'));
+        var rd = new FileReader();
+        rd.onerror = function () { state.error = 'failed'; renderResult(); };
+        rd.onload = function () {
+            readPages(rd.result).then(function (pages) {
+                var any = pages.some(function (p) { return p.tokens.length > 0; });
+                if (!any) { state.error = 'noText'; state.picks = []; renderResult(); return; }
+                state.parsed = parseQpp(pages);
+                state.pub = parsePublic(pages);
+                state.picks = allAmounts(pages);
+                renderResult();
+            }).catch(function () { state.error = 'failed'; renderResult(); });
+        };
+        rd.readAsArrayBuffer(f);
+        ev.target.value = '';   // forget the file handle; the PDF itself is not kept
+    }
+
+    function mount() {
+        if (mounted) return; mounted = true;
+        render();
+        var lb = document.getElementById('langBtn');
+        if (lb) lb.addEventListener('click', function () { setTimeout(render, 30); });
+        document.addEventListener('qcrp-lang', function () { setTimeout(render, 0); });
+        var cm = document.getElementById('calcMode');
+        if (cm) cm.addEventListener('change', function () { renderResult(); });
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
+
+    window.QCRP_STMT = { parseQpp: parseQpp, parsePublic: parsePublic, tokenize: tokenize, parseAmount: parseAmount, render: render };
+})();

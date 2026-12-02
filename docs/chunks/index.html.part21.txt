@@ -1,0 +1,283 @@
+[index.html lines 6728-7009; generated piece, edit index.html itself]
+    function expDefFreq() { const e = document.getElementById('expAllFreq'); return e ? e.value : 'monthly'; }
+    function expSetAllFreq() { const f = expDefFreq(); expDraft.items.forEach(i => { i.freq = f; }); expRender(); }
+    function expSetAll() {
+        const v = parseFloat(document.getElementById('expAllPct').value);
+        if (!isFinite(v) || v < 0 || v > 100) { document.getElementById('expShareMsg').textContent = 'Enter a percent from 0 to 100.'; return; }
+        expDraft.items.forEach(i => { i.pct = (v === 100 && !hhIsCouple()) ? '' : String(v); });
+        document.getElementById('expShareMsg').textContent = ''; expRender();
+    }
+    function expMoney(n) { return '$' + n.toLocaleString('en-CA', { maximumFractionDigits: 2 }); }
+    function expLoad(p) {   // called by populateForm
+        const items = expClean(p && p.expenseItems, p && p.expenseFreq);
+        EXP = { on: !!(p && p.expenseOn) && items.length > 0, freq: (p && p.expenseFreq === 'weekly') ? 'weekly' : 'monthly', items: items };
+        expDraft = null;
+        expSync();
+    }
+    function expSync() {
+        const s = expState(); if (s.on && !s.items.length) s.on = false;
+        const amt = document.getElementById('spendAmount'), fr = document.getElementById('spendFrequency');
+        if (!amt || !fr) return;
+        if (s.on) { fr.value = s.freq; amt.value = expSpend(s.items, s.freq); }
+        amt.disabled = s.on; fr.disabled = s.on;
+        const box = document.getElementById('expLockBox'), link = document.getElementById('expLinkRow');
+        if (box) box.hidden = !s.on;
+        if (link) link.style.display = s.on ? 'none' : '';
+        if (s.on) document.getElementById('expLockText').textContent = (expShareMode() ? 'Your share of the expenses adds up to ' : 'Your expenses add up to ') + expMoney(expSpend(s.items, s.freq)) + ' a ' + freqWord(s.freq) + '.';
+        if (typeof updateSpendFrequencyLabel === 'function') updateSpendFrequencyLabel();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    (function () { const la = document.getElementById('livesAlone'); if (la) la.addEventListener('change', function () { expSync(); if (typeof hhUi === 'function') hhUi(); }); })();
+    function expStop() {
+        const s = expState(); s.on = false; expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function buildExpSheet() {
+        let sh = document.getElementById('expSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'expSheet';
+        sh.innerHTML = '<div class="bd" onclick="closeExp()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Your expenses</h3>'
+            + '<span class="exp-note">Enter regular recurring expenses only (groceries, utilities, insurance, subscriptions). Do not add one-time or specific-year costs here: add those in Life events instead.</span>'
+            + '<button type="button" class="link-btn" onclick="expToEvents()">Go to Life events →</button>'
+            + '<span class="exp-note">Enter today\'s money. These costs are raised for inflation each year as the plan moves forward.</span>'
+            + '<span class="exp-note">Each expense has its own frequency (some bills are weekly, monthly or yearly). Enter the amount as you are billed.</span>'
+            + '<label for="expAllFreq">Set all rows to</label><div class="exp-btns"><select id="expAllFreq"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option></select><button type="button" class="secondary" onclick="expSetAllFreq()">Set all rows</button></div>'
+            + '<div id="expHhBox" hidden>'
+            + '<button type="button" class="secondary" onclick="hhRecommendSplit()">Recommend an optimized split</button><div class="exp-rec" id="expRec"></div></div>'
+            + '<div id="expShareBox" hidden><span class="exp-note" id="expCoupleNote" hidden>Each row has two boxes, one for each of you. Change either one and the other adjusts so they always add up to 100%. Leave both blank to use the automatic split. Your spouse can change these too: tap their name, then "Household expenses".</span><span class="exp-note" id="expShareNote">You live with others, so enter the % of each expense that you pay. The other box shows the rest (spouse or others) and adjusts with it. Blank means you pay 100%. Only your share goes into the plan.</span>'
+            + '<label for="expAllPct" id="expAllPctLbl">My share of all expenses (%)</label><div class="exp-btns"><input type="number" id="expAllPct" min="0" max="100" step="any" inputmode="decimal" placeholder="100" style="max-width:110px"><button type="button" class="secondary" onclick="expSetAll()">Apply to all rows</button></div><div class="exp-rec" id="expShareMsg"></div></div>'
+            + '<div id="expList"></div>'
+            + '<button type="button" class="secondary" onclick="expAddRow()">+ Add an expense</button>'
+            + '<details class="more"><summary>Paste a list</summary><textarea id="expPaste" rows="6" placeholder="One expense per line, name then amount"></textarea><button type="button" class="secondary" onclick="expPasteRows()">Add pasted rows</button><div class="exp-rec" id="expPasteMsg"></div></details>'
+            + '<div class="exp-tot" id="expAllRow" hidden><span id="expAllLbl">Household total per month</span><b id="expAll">$0</b></div>'
+            + '<div class="exp-tot" id="expSplitRow" hidden><span id="expSplitMe"></span><span id="expSplitSp"></span></div>'
+            + '<div class="exp-tot"><span id="expTotLbl">Total per month</span><b id="expTotal">$0</b></div>'
+            + '<div class="exp-err" id="expErr" hidden>Add at least one expense with an amount, or tap Cancel.</div>'
+            + '<div class="exp-btns"><button type="button" class="link-btn" id="expStopBtn" onclick="expStop()">Stop using the list</button></div>'
+            + '<div class="exp-save"><button type="button" class="secondary" onclick="expCancel()">Cancel</button><button type="button" onclick="expCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }
+    function openExpenses() {
+        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct })) }; }
+        while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
+        const sh = buildExpSheet();
+        document.getElementById('expErr').hidden = true;
+        { const sb = document.getElementById('expShareBox'); if (sb) { sb.hidden = !(expShareMode() || hhIsCouple()); document.getElementById('expShareMsg').textContent = ''; const cp = hhIsCouple(); document.getElementById('expShareNote').hidden = cp; document.getElementById('expCoupleNote').hidden = !cp; document.getElementById('expAllPctLbl').textContent = cp ? 'My share of all expenses (%), the rest is my spouse\'s' : 'My share of all expenses (%)'; } }
+        { const hb = document.getElementById('expHhBox'); if (hb) { hb.hidden = !hhIsCouple(); document.getElementById('expRec').textContent = ''; } }
+        document.getElementById('expStopBtn').style.display = expState().on ? '' : 'none';
+        expRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeExp() { const sh = document.getElementById('expSheet'); if (sh) sh.classList.remove('open'); }
+    function expCancel() { expDraft = null; closeExp(); }
+    function expToEvents() { closeExp(); showStep(7); }   // the draft is kept, so reopening the list shows it again
+    // Paste a list (one "name amount" per line, e.g. copied from a spreadsheet): adds a row per line with a positive amount.
+    function expPasteRows() {
+        const box = document.getElementById('expPaste'), msg = document.getElementById('expPasteMsg'); let added = 0, skipped = 0;
+        String(box.value || '').split(/\r?\n/).forEach(line => {
+            const t = line.replace(/CA\$|\$/g, '').replace(/\u00a0/g, ' ').trim(); if (!t) return;
+            const m = t.match(/^(.*?)[\s]+(\d[\d,]*(?:\.\d+)?)$/);
+            const amt = m ? parseFloat(m[2].replace(/,/g, '')) : NaN, name = m ? m[1].trim() : '';
+            if (!name || !(amt > 0)) { skipped++; return; }
+            expDraft.items.push({ name: name.charAt(0).toUpperCase() + name.slice(1), amount: String(amt), freq: expDefFreq() }); added++;
+        });
+        expDraft.items = expDraft.items.filter(i => String(i.name).trim() || parseFloat(i.amount) > 0);
+        box.value = ''; expRender(); expUpdateTotal();
+        msg.textContent = added ? 'Added ' + added + ' expense' + (added === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' line' + (skipped === 1 ? '' : 's') + ' skipped: no name or a zero amount).' : '.') : 'Nothing added. Use one line per expense: the name, then the amount.';
+    }
+    function expAddRow() { expDraft.items.push({ name: '', amount: '', freq: expDefFreq() }); expRender(); const r = document.querySelectorAll('#expList .en'); if (r.length) r[r.length - 1].focus(); }
+    function expRender() {
+        const list = document.getElementById('expList'); list.innerHTML = '';
+        expDraft.items.forEach((it, idx) => {
+            const row = document.createElement('div'); row.className = 'exp-row';
+            const n = document.createElement('input'); n.type = 'text'; n.className = 'en'; n.maxLength = 60; n.value = it.name; n.placeholder = 'Expense (e.g. Groceries)';
+            n.oninput = () => { it.name = n.value; };
+            const a = document.createElement('input'); a.type = 'number'; a.className = 'ea'; a.min = '0'; a.step = 'any'; a.inputMode = 'decimal'; a.value = it.amount; a.placeholder = 'Amount ($)';
+            a.oninput = () => { it.amount = a.value; expUpdateTotal(); };
+            const fq = document.createElement('select'); fq.className = 'ef'; fq.setAttribute('aria-label', 'How often this is billed');
+            [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['yearly', 'Yearly']].forEach(o => { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fq.appendChild(op); });
+            fq.value = expFreqOf(it, 'monthly'); fq.onchange = () => { it.freq = fq.value; expUpdateTotal(); };
+            const x = document.createElement('button'); x.type = 'button'; x.className = 'secondary'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove');
+            x.onclick = () => { expDraft.items.splice(idx, 1); expRender(); };
+            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw); row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
+        });
+        expUpdateTotal();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function expUpdateTotal() {
+        const sm = expShareMode(), cp = hhIsCouple(), u = expDraft.freq, w = freqWord(u), all = expTotal(expDraft.items, u), mine = expSpend(expDraft.items, u);
+        let showAll = sm && Math.abs(all - mine) > 0.004;
+        const sr = document.getElementById('expSplitRow');
+        if (cp) {
+            const auto = HH.shareAuto || 50; let m = 0; expDraft.items.forEach(i => { const pc = hhPctClamp(i.pct); m += Math.max(0, parseFloat(i.amount) || 0) * expMult(expFreqOf(i, u)) * (pc === null ? auto : pc) / 100; });
+            m = Math.round(m / expMult(u) * 100) / 100;
+            sr.hidden = false; document.getElementById('expSplitMe').textContent = hhLabel('me') + ': ' + expMoney(m); document.getElementById('expSplitSp').textContent = hhLabel('sp') + ': ' + expMoney(Math.round((all - m) * 100) / 100);
+        } else if (sr) sr.hidden = true;
+        document.getElementById('expAllRow').hidden = !showAll;
+        document.getElementById('expAllLbl').textContent = 'Household total per ' + w;
+        document.getElementById('expAll').textContent = expMoney(all);
+        document.getElementById('expTotLbl').textContent = (showAll ? 'Your share per ' : cp ? 'Household total per ' : 'Total per ') + w;
+        document.getElementById('expTotal').textContent = expMoney(mine);
+        document.getElementById('expErr').hidden = true;
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function expCommit() {
+        const items = expClean(expDraft.items, expDraft.freq);
+        if (!items.length) { document.getElementById('expErr').hidden = false; return; }
+        EXP = { on: true, freq: expDraft.freq, items: items };
+        expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }
+
+    // ---- Optional other income in retirement (work, rental, business): one yearly amount or a year-by-year list ----
+    // Saved with the plan as otherIncOn / otherIncAmt / otherIncBasis / otherIncListOn / otherIncList ({age: amount}).
+    // runSimulation adds it to taxable income every year (row field otherInc); it is NOT pension income.
+    var OI = { on: false, list: {} }, oiDraft = null;
+    (function () {
+        const st = document.createElement('style');
+        st.textContent = '#otherIncAmt:disabled{opacity:.55;background:#eef1f5;color:#64748b;cursor:not-allowed}'
+            + '.oi-linkrow{margin:-0.3rem 0 0.9rem}.oi-lock{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:0.7rem 0.8rem;margin:-0.3rem 0 0.9rem;font-size:0.82rem;line-height:1.45;color:#334155}.oi-lock[hidden]{display:none}.oi-lock strong{display:block;color:#0f172a}.oi-lock-t{display:block}.oi-lock-b{display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.3rem}'
+            + '#oiSheet{position:fixed;inset:0;z-index:9998;display:none}#oiSheet.open{display:block}#oiSheet .bd{position:absolute;inset:0;background:rgba(15,23,42,.5)}'
+            + '#oiSheet .sh{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.25)}'
+            + '#oiSheet h3{margin:0 0 8px}#oiSheet .oi-note{display:block;font-size:13px;line-height:1.45;color:#475569;margin:0 0 8px}'
+            + '#oiSheet .oi-row{display:flex;gap:8px;align-items:center;margin:0 0 6px}#oiSheet .oi-a{flex:0 0 66px;font-weight:700}#oiSheet .oi-y{flex:0 0 52px;color:#64748b}#oiSheet .oi-row input{margin:0;min-width:0;flex:1 1 auto;width:auto}'
+            + '#oiSheet .oi-head{font-size:12px;color:#64748b;font-weight:700}#oiSheet .oi-head span:last-child{flex:1 1 auto}'
+            + '#oiSheet .oi-tot{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:10px 12px;border-radius:12px;background:#eff6ff;font-weight:700;color:#1e3a8a}'
+            + '#oiSheet .oi-err{color:#b91c1c;font-size:13px;margin:6px 0}#oiSheet .oi-err[hidden]{display:none}#oiSheet .oi-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}'
+            + '#oiSheet .oi-save{display:flex;gap:8px;margin-top:12px}#oiSheet .oi-save button{flex:1}';
+        document.head.appendChild(st);
+    })();
+    function oiRange() {   // first and last year of the list, from the ages in Steps 1 and 3
+        const cur = parseInt(document.getElementById('currentAge').value, 10);
+        const ret = document.getElementById('alreadyRetired').checked ? cur : parseInt(document.getElementById('targetAge').value, 10);
+        const end = parseInt(document.getElementById('lifeExpectancy').value, 10);
+        if (!(cur > 0) || !(ret >= cur) || !(end >= ret) || end - ret > 80) return null;
+        return { cur: cur, start: ret, end: end, year: new Date().getFullYear() };
+    }
+    function oiClean(list) {
+        const o = {};
+        if (list && typeof list === 'object') Object.keys(list).forEach(k => {
+            const a = parseInt(k, 10), v = Math.round((parseFloat(list[k]) || 0) * 100) / 100;
+            if (a >= 0 && a <= 130 && v > 0) o[a] = v;
+        });
+        return o;
+    }
+    function oiMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
+    function oiDeclared() { const d = document.getElementById('otherIncDecl'); return !!d && d.value === 'yes'; }
+    function oiTotal(list, r) {
+        let t = 0, n = 0;
+        if (r) for (let a = r.start; a <= r.end; a++) { const v = parseFloat(list[a]) || 0; if (v > 0) { t += v; n++; } }
+        return { total: t, years: n };
+    }
+    function oiSummary() {
+        if (!oiDeclared()) return '';
+        if (OI.on) return 'Year by year';
+        const v = parseFloat(document.getElementById('otherIncAmt').value) || 0;
+        return v > 0 ? oiMoney(v) + ' a year' : 'Not used';
+    }
+    function oiLoad(p) {   // called by populateFormRaw
+        const d = document.getElementById('otherIncDecl'); if (!d) return;
+        d.value = (p && p.otherIncOn) ? 'yes' : 'no';
+        document.getElementById('otherIncAmt').value = Math.max(0, parseFloat(p && p.otherIncAmt) || 0);
+        document.getElementById('otherIncBasis').value = (p && p.otherIncBasis === 'year') ? 'year' : 'today';
+        const list = oiClean(p && p.otherIncList);
+        OI = { on: !!(p && p.otherIncListOn) && Object.keys(list).length > 0, list: list };
+        oiDraft = null;
+        oiUi();
+    }
+    function oiUi(opened) {
+        const card = document.getElementById('otherIncCard'); if (!card) return;
+        const yes = oiDeclared();
+        card.style.display = yes ? '' : 'none';
+        if (yes && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
+        document.getElementById('otherIncAmt').disabled = OI.on;
+        document.getElementById('oiLinkRow').style.display = OI.on ? 'none' : '';
+        document.getElementById('oiLockBox').hidden = !OI.on;
+        if (OI.on) {
+            const t = oiTotal(OI.list, oiRange());
+            document.getElementById('oiLockText').textContent = 'Your year-by-year list adds up to ' + oiMoney(t.total) + ' over ' + t.years + (t.years === 1 ? ' year.' : ' years.');
+        }
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    ['currentAge', 'targetAge', 'lifeExpectancy', 'alreadyRetired'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('change', () => { if (OI.on) oiUi(); }); } });
+    function oiStop() {
+        OI.on = false; oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); } catch (e) { /* ignore */ }
+    }
+    function buildOiSheet() {
+        let sh = document.getElementById('oiSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'oiSheet';
+        sh.innerHTML = '<div class="bd" onclick="oiCancel()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Other income, year by year</h3>'
+            + '<span class="oi-note" id="oiRangeNote"></span>'
+            + '<span class="oi-note">Enter what you expect to receive each year, before tax. Leave a year blank if you expect nothing. Work, rental and business income are taxed like any other income.</span>'
+            + '<span class="oi-note" id="oiBasisNote"></span>'
+            + '<label for="oiFillVal">Fill every year with the same amount (optional)</label>'
+            + '<div class="oi-btns"><input type="number" id="oiFillVal" min="0" step="any" inputmode="decimal" placeholder="Amount ($)" style="max-width:150px"><button type="button" class="secondary" onclick="oiFill()">Fill every year</button></div>'
+            + '<div class="oi-row oi-head"><span class="oi-a">Age</span><span class="oi-y">Year</span><span>Income expected ($)</span></div>'
+            + '<div id="oiList"></div>'
+            + '<div class="oi-tot"><span>Total over these years</span><b id="oiTotal">$0</b></div>'
+            + '<div class="oi-err" id="oiErr" hidden>Enter an amount for at least one year, or tap Cancel.</div>'
+            + '<div class="oi-btns"><button type="button" class="link-btn" id="oiStopBtn" onclick="oiStop()">Stop using the list</button></div>'
+            + '<div class="oi-save"><button type="button" class="secondary" onclick="oiCancel()">Cancel</button><button type="button" onclick="oiCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }
+    function openOtherIncome() {
+        if (!oiDraft) oiDraft = Object.assign({}, OI.list);
+        const sh = buildOiSheet();
+        document.getElementById('oiErr').hidden = true;
+        document.getElementById('oiStopBtn').style.display = OI.on ? '' : 'none';
+        oiRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeOi() { const sh = document.getElementById('oiSheet'); if (sh) sh.classList.remove('open'); }
+    function oiCancel() { oiDraft = null; closeOi(); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOi(); });
+    function oiFill() {
+        const v = parseFloat(document.getElementById('oiFillVal').value), r = oiRange();
+        if (!r || !isFinite(v) || v < 0) return;
+        for (let a = r.start; a <= r.end; a++) oiDraft[a] = v;
+        oiRender();
+    }
+    function oiRender() {
+        const r = oiRange(), list = document.getElementById('oiList'); list.innerHTML = '';
+        document.getElementById('oiRangeNote').textContent = r
+            ? 'Ages ' + r.start + ' to ' + r.end + ', from the ages you entered in Steps 1 and 3 (you are ' + r.cur + ' today). Change them there to change this list.'
+            : 'First enter your age today and the age you retire in Step 1, and the age to plan until in Step 3. The list is built from them.';
+        document.getElementById('oiBasisNote').textContent = document.getElementById('otherIncBasis').value === 'year'
+            ? 'Amounts are in the dollars of each year: they are not raised for inflation.'
+            : 'Amounts are in today\'s dollars: the plan raises them for inflation each year. You can change this on the card.';
+        if (!r) { oiUpdateTotal(); return; }
+        for (let a = r.start; a <= r.end; a++) {
+            const row = document.createElement('div'); row.className = 'oi-row';
+            const ag = document.createElement('span'); ag.className = 'oi-a'; ag.textContent = 'Age ' + a;
+            const yr = document.createElement('span'); yr.className = 'oi-y'; yr.textContent = String(r.year + (a - r.cur));
+            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
+            inp.setAttribute('aria-label', 'Income expected at age ' + a);
+            const cur = parseFloat(oiDraft[a]); inp.value = cur > 0 ? cur : '';
+            inp.oninput = () => { oiDraft[a] = inp.value; oiUpdateTotal(); };
+            row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
+        }
+        oiUpdateTotal();
+    }
+    function oiUpdateTotal() {
+        const t = oiTotal(oiDraft || {}, oiRange());
+        document.getElementById('oiTotal').textContent = oiMoney(t.total);
+        document.getElementById('oiErr').hidden = true;
+    }
+    function oiCommit() {
+        const r = oiRange(), list = oiClean(oiDraft);
+        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
+        OI = { on: true, list: list };
+        oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }

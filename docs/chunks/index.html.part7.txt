@@ -1,0 +1,379 @@
+[index.html lines 2123-2500; generated piece, edit index.html itself]
+
+
+            <div class="btn-group step-nav" id="evBar">
+                <button type="button" class="secondary" onclick="evCancel()">Cancel</button>
+                <button type="button" class="save-btn" onclick="evSave()">Save for this scenario</button>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script>
+    let currentStep = 1;
+    const totalSteps = 3;
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v33 (compare and stress-test tools, one-page summary, text size, life-event presets; v32: optional other income in retirement; plain-language phone redesign, yearly action plan; couple-mode Quebec credit fix; imetrobert.com branding, mobile-first layout, results summary + year cards; v28 calculation fixes)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+    // from profile data so they persist across all saved profiles.
+    // ============================================================
+    function getDefaultTaxRules() {
+        return {
+            verifiedDate: "2026-09-07",
+            fedBpaFull: 16452,
+            fedBpaReduced: 14829,
+            fedBpaPhaseStart: 181440,
+            fedBpaPhaseEnd: 258482,
+            fedBrackets: [
+                { upTo: 58523, rate: 0.14 },
+                { upTo: 117045, rate: 0.205 },
+                { upTo: 181440, rate: 0.26 },
+                { upTo: 258482, rate: 0.29 },
+                { upTo: Infinity, rate: 0.33 }
+            ],
+            fedCreditRate: 0.14,
+            fedAgeAmountMax: 9208,
+            fedAgeAmountThreshold: 46432,
+            fedAgeAmountReductionRate: 0.15,
+            fedPensionAmountMax: 2000,
+            qcAbatementRate: 0.165,
+            qcBpa: 18952,
+            qcBrackets: [
+                { upTo: 54345, rate: 0.14 },
+                { upTo: 108680, rate: 0.19 },
+                { upTo: 132245, rate: 0.24 },
+                { upTo: Infinity, rate: 0.2575 }
+            ],
+            qcCreditRate: 0.14,
+            qcExtraCreditsAnnual: 0,
+            oasClawbackThreshold: 95323,
+            oasClawbackRate: 0.15,
+            // Quebec senior credits (line 361): age 65+, retirement income, living alone
+            qcAgeAmount: 3986,
+            qcRetirementIncomeAmount: 3541,
+            qcAloneAmount: 2172,
+            qcSeniorReductionThreshold: 42955,
+            qcSeniorReductionRate: 0.1875,
+            // RRIF/LIF minimum withdrawal factors (CRA, % of Jan 1 balance).
+            // Under 71 the legislated formula 1 / (90 - age) is used instead.
+            rrifMinRates: {
+                "71": 0.0528, "72": 0.0540, "73": 0.0553, "74": 0.0567, "75": 0.0582, "76": 0.0598,
+                "77": 0.0617, "78": 0.0636, "79": 0.0658, "80": 0.0682, "81": 0.0708, "82": 0.0738,
+                "83": 0.0771, "84": 0.0808, "85": 0.0851, "86": 0.0899, "87": 0.0955, "88": 0.1021,
+                "89": 0.1099, "90": 0.1192, "91": 0.1306, "92": 0.1449, "93": 0.1634, "94": 0.1879
+            },
+            rrifMinRate95Plus: 0.20,
+            // OSFI reference rate (first 15 years) for the federal LIF maximum
+            fedLifReferenceRate: 0.0349,
+            // Lump-sum withholding on registered withdrawals (RRSP/LIF above the
+            // minimum, FTQ) for Quebec residents. Combined rate = federal tier
+            // rate (reduced for Quebec) + flat Quebec rate, applied to the WHOLE
+            // payment per account.
+            withholdingTier1Max: 5000,
+            withholdingTier2Max: 15000,
+            withholdingFedRate1: 0.05,
+            withholdingFedRate2: 0.10,
+            withholdingFedRate3: 0.15,
+            withholdingQcRate: 0.14,
+            // Inflation (Bank of Canada 2% target; CPP actuaries' ultimate rate) and the
+            // government actuaries' near-term CPI path (next year first, then the long-run rate)
+            inflationLongRunRate: 0.02,
+            inflationNearTermPath: [0.021]
+        };
+    }
+
+    function getTaxRules() {
+        const saved = localStorage.getItem('csl_tax_rules_custom_v1');
+        if (saved) {
+            try { return Object.assign(getDefaultTaxRules(), JSON.parse(saved)); } catch (e) { console.error(e); }
+        }
+        return getDefaultTaxRules();
+    }
+
+    function saveTaxRules(rules) {
+        localStorage.setItem('csl_tax_rules_custom_v1', JSON.stringify(rules));
+    }
+
+    // A fully self-contained prompt the person can hand to ANY AI (not just
+    // Claude) to get back JSON in exactly the shape this tool needs. Written
+    // so their only effort is copy → paste → copy the reply → paste back
+    // here — no editing of the prompt or the AI's output required.
+    function buildUpdatePrompt() {
+        const todayStr = new Date().toISOString().slice(0, 10);
+        return `I need you to look up current Canadian tax figures and return them to me as a single JSON object, in the exact format specified below, for a personal retirement-planning tool.
+
+Context: I am a Quebec, Canada resident. Today's date is ${todayStr}. Use official government sources — canada.ca (federal figures, OAS) and revenuquebec.ca (Quebec figures) — for the tax year that is currently in effect as of today. If you can browse the web, verify every figure against those official sources before answering. If you cannot browse, use the most recent figures you have, and note your confidence level in a short sentence AFTER the code block (not inside it).
+
+Look up and return these exact figures:
+- Federal Basic Personal Amount: the full amount, the reduced amount for high earners, and the two net-income thresholds where it phases down between the full and reduced amounts.
+- The 5 federal income tax bracket thresholds and rates (as decimals, e.g. 0.205 for 20.5%).
+- The federal non-refundable credit rate (the lowest federal bracket rate, used to convert credits like the Basic Personal Amount into actual tax savings).
+- The federal Age Amount credit (for age 65+): the maximum amount, the net-income threshold where it starts being reduced, and the reduction rate applied above that threshold.
+- The federal Pension Income Amount credit maximum.
+- The Quebec abatement rate (the standard reduction of federal tax payable for Quebec residents — this is normally 0.165 and rarely changes, but confirm it).
+- The Quebec Basic Personal Amount.
+- The 4 Quebec income tax bracket thresholds and rates (as decimals).
+- The Quebec non-refundable credit rate (the lowest Quebec bracket rate).
+- The OAS pension recovery tax ("clawback") minimum net-income threshold and the recovery rate (normally 0.15, but confirm the threshold, which changes yearly).
+- The Quebec (Revenu Québec, line 361) senior credit amounts for this tax year: the age amount (65+), the amount for retirement income (maximum), the amount for a person living alone, the family-income reduction threshold they share, and the reduction rate (normally 0.1875).
+- The CRA prescribed minimum withdrawal percentages for a RRIF/LIF for each age from 71 to 94 (percentage of the January 1 balance, as decimals — e.g. 0.0528 for age 71), plus the single rate that applies at age 95 and over (0.20). These have been fixed in law since 2015, but confirm them against canada.ca. (Under 71 the formula 1 ÷ (90 − age) is used and does not need to be returned.)
+- Lump-sum withholding tax on RRSP/RRIF/LIF withdrawals above the minimum, for Quebec residents, per Revenu Québec and CRA: the two dollar thresholds that separate the tiers (normally 5000 and 15000), the federal withholding rate for each of the three tiers as it applies to Quebec residents (the reduced rates — normally 0.05, 0.10 and 0.15), and the flat Quebec provincial withholding rate (normally 0.14). Return the federal and Quebec rates separately; they are added together and applied to the whole payment.
+- Canadian inflation assumptions: the Bank of Canada's inflation target / the long-run (ultimate) price-increase assumption in the most recent Canada Pension Plan actuarial report (normally 0.02), and the government actuaries' CPI projections for the next one to three years, as a list of decimals in order starting with NEXT year (for example [0.021]; leave the list empty if the near-term projections equal the long-run rate).
+- The interest rate OSFI uses for the first 15 years of its federal LIF/RLIF maximum-withdrawal formula for this year (published in OSFI's annual LIF maximum guidance; it was 0.0349 for 2026). As a check, OSFI's published maximum for a person aged 65 on December 31 of the prior year should be about 6.03% for 2026.
+
+Return ONLY a single JSON object inside one fenced code block, formatted exactly like this, with no other text, comments, or explanation inside the code block:
+
+\`\`\`json
+{
+  "verifiedDate": "${todayStr}",
+  "fedBpaFull": 16452,
+  "fedBpaReduced": 14829,
+  "fedBpaPhaseStart": 181440,
+  "fedBpaPhaseEnd": 258482,
+  "fedBrackets": [
+    {"upTo": 58523, "rate": 0.14},
+    {"upTo": 117045, "rate": 0.205},
+    {"upTo": 181440, "rate": 0.26},
+    {"upTo": 258482, "rate": 0.29},
+    {"upTo": null, "rate": 0.33}
+  ],
+  "fedCreditRate": 0.14,
+  "fedAgeAmountMax": 9208,
+  "fedAgeAmountThreshold": 46432,
+  "fedAgeAmountReductionRate": 0.15,
+  "fedPensionAmountMax": 2000,
+  "qcAbatementRate": 0.165,
+  "qcBpa": 18952,
+  "qcBrackets": [
+    {"upTo": 54345, "rate": 0.14},
+    {"upTo": 108680, "rate": 0.19},
+    {"upTo": 132245, "rate": 0.24},
+    {"upTo": null, "rate": 0.2575}
+  ],
+  "qcCreditRate": 0.14,
+  "qcExtraCreditsAnnual": 0,
+  "oasClawbackThreshold": 95323,
+  "oasClawbackRate": 0.15,
+  "qcAgeAmount": 3986,
+  "qcRetirementIncomeAmount": 3541,
+  "qcAloneAmount": 2172,
+  "qcSeniorReductionThreshold": 42955,
+  "qcSeniorReductionRate": 0.1875,
+  "fedLifReferenceRate": 0.0349,
+  "withholdingTier1Max": 5000,
+  "withholdingTier2Max": 15000,
+  "withholdingFedRate1": 0.05,
+  "withholdingFedRate2": 0.10,
+  "withholdingFedRate3": 0.15,
+  "withholdingQcRate": 0.14,
+  "inflationLongRunRate": 0.02,
+  "inflationNearTermPath": [0.021],
+  "rrifMinRate95Plus": 0.20,
+  "rrifMinRates": {
+    "71": 0.0528, "72": 0.0540, "73": 0.0553, "74": 0.0567, "75": 0.0582, "76": 0.0598,
+    "77": 0.0617, "78": 0.0636, "79": 0.0658, "80": 0.0682, "81": 0.0708, "82": 0.0738,
+    "83": 0.0771, "84": 0.0808, "85": 0.0851, "86": 0.0899, "87": 0.0955, "88": 0.1021,
+    "89": 0.1099, "90": 0.1192, "91": 0.1306, "92": 0.1449, "93": 0.1634, "94": 0.1879
+  }
+}
+\`\`\`
+
+The numbers in that example are placeholders from a prior year — replace every one of them with the actual current figures you look up. Formatting rules you must follow exactly:
+1. Every number is a plain JSON number — no $ signs, no commas, no quotes around it, no percentage signs.
+2. Every rate is a decimal fraction (0.205, not 20.5 or "20.5%").
+3. The last entry in "fedBrackets" and the last entry in "qcBrackets" must have "upTo" set to the literal JSON value null — do not write Infinity (invalid JSON) and do not omit the field.
+4. Keep "qcExtraCreditsAnnual" at 0 exactly as shown — don't look anything up for it. "rrifMinRates" must contain every age from "71" through "94" as a string key with a decimal value.
+5. Output nothing before or after the single fenced code block except, if you couldn't verify something, one short sentence after it.`;
+    }
+
+    function copyUpdatePrompt() {
+        const text = document.getElementById('updatePromptText').value;
+        const statusEl = document.getElementById('copyPromptStatusMsg');
+        const box = document.getElementById('updatePromptText');
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, text.length);
+        let copied = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(text);
+                copied = true;
+            }
+        } catch (e) { /* fall through to manual-select fallback below */ }
+        if (!copied) {
+            try { copied = document.execCommand('copy'); } catch (e) { /* iOS Safari may block this outside a direct tap in some versions */ }
+        }
+        statusEl.innerText = copied ? '✓ Copied — now paste it into any AI chat' : 'Selected — tap and hold the box → Copy';
+    }
+
+    function populateTaxRulesForm() {
+        const r = getTaxRules();
+        const vdl = document.getElementById('rulesVerifiedDateLabel'); if (vdl) vdl.innerText = r.verifiedDate;
+        document.getElementById('updatePromptText').value = buildUpdatePrompt();
+        document.getElementById('ruleFedBpaFull').value = r.fedBpaFull;
+        document.getElementById('ruleFedBpaReduced').value = r.fedBpaReduced;
+        document.getElementById('ruleFedBpaPhaseStart').value = r.fedBpaPhaseStart;
+        document.getElementById('ruleFedBpaPhaseEnd').value = r.fedBpaPhaseEnd;
+        document.getElementById('ruleFedT1').value = r.fedBrackets[0].upTo;
+        document.getElementById('ruleFedR1').value = r.fedBrackets[0].rate;
+        document.getElementById('ruleFedT2').value = r.fedBrackets[1].upTo;
+        document.getElementById('ruleFedR2').value = r.fedBrackets[1].rate;
+        document.getElementById('ruleFedT3').value = r.fedBrackets[2].upTo;
+        document.getElementById('ruleFedR3').value = r.fedBrackets[2].rate;
+        document.getElementById('ruleFedT4').value = r.fedBrackets[3].upTo;
+        document.getElementById('ruleFedR4').value = r.fedBrackets[3].rate;
+        document.getElementById('ruleFedR5').value = r.fedBrackets[4].rate;
+        document.getElementById('ruleFedCreditRate').value = r.fedCreditRate;
+        document.getElementById('ruleFedAgeMax').value = r.fedAgeAmountMax;
+        document.getElementById('ruleFedAgeThreshold').value = r.fedAgeAmountThreshold;
+        document.getElementById('ruleFedAgeReduction').value = r.fedAgeAmountReductionRate;
+        document.getElementById('ruleFedPensionMax').value = r.fedPensionAmountMax;
+        document.getElementById('ruleQcAbatement').value = r.qcAbatementRate;
+        document.getElementById('ruleQcBpa').value = r.qcBpa;
+        document.getElementById('ruleQcT1').value = r.qcBrackets[0].upTo;
+        document.getElementById('ruleQcR1').value = r.qcBrackets[0].rate;
+        document.getElementById('ruleQcT2').value = r.qcBrackets[1].upTo;
+        document.getElementById('ruleQcR2').value = r.qcBrackets[1].rate;
+        document.getElementById('ruleQcT3').value = r.qcBrackets[2].upTo;
+        document.getElementById('ruleQcR3').value = r.qcBrackets[2].rate;
+        document.getElementById('ruleQcR4').value = r.qcBrackets[3].rate;
+        document.getElementById('ruleQcCreditRate').value = r.qcCreditRate;
+        document.getElementById('ruleQcExtra').value = r.qcExtraCreditsAnnual;
+        document.getElementById('ruleOasThreshold').value = r.oasClawbackThreshold;
+        document.getElementById('ruleOasRate').value = r.oasClawbackRate;
+        document.getElementById('ruleQcAgeAmt').value = r.qcAgeAmount;
+        document.getElementById('ruleQcRetAmt').value = r.qcRetirementIncomeAmount;
+        document.getElementById('ruleQcAloneAmt').value = r.qcAloneAmount;
+        document.getElementById('ruleQcSeniorThreshold').value = r.qcSeniorReductionThreshold;
+        document.getElementById('ruleQcSeniorRate').value = r.qcSeniorReductionRate;
+        document.getElementById('ruleRrifMin95').value = r.rrifMinRate95Plus;
+        document.getElementById('ruleFedLifRefRate').value = r.fedLifReferenceRate;
+        document.getElementById('ruleWhTier1').value = r.withholdingTier1Max;
+        document.getElementById('ruleWhTier2').value = r.withholdingTier2Max;
+        document.getElementById('ruleWhFed1').value = r.withholdingFedRate1;
+        document.getElementById('ruleWhFed2').value = r.withholdingFedRate2;
+        document.getElementById('ruleWhFed3').value = r.withholdingFedRate3;
+        document.getElementById('ruleWhQc').value = r.withholdingQcRate;
+        document.getElementById('ruleInflLong').value = r.inflationLongRunRate;
+        document.getElementById('ruleInflNear').value = (r.inflationNearTermPath || []).join(', ');
+        let gridHtml = '';
+        for (let a = 71; a <= 94; a++) {
+            const v = (r.rrifMinRates && r.rrifMinRates[String(a)] !== undefined) ? r.rrifMinRates[String(a)] : '';
+            gridHtml += '<div><label style="font-size:11px; margin:0;">Age ' + a + '</label><input type="number" id="ruleRrifMin_' + a + '" step="0.0001" value="' + v + '" style="padding:6px; font-size:13px;"></div>';
+        }
+        document.getElementById('rrifMinGrid').innerHTML = gridHtml;
+    }
+
+    function saveTaxRulesFromForm() {
+        const num = (id, fallback) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; };
+        const def = getDefaultTaxRules();
+        const rules = {
+            verifiedDate: "Custom (edited " + new Date().toLocaleDateString() + ")",
+            fedBpaFull: num('ruleFedBpaFull', def.fedBpaFull),
+            fedBpaReduced: num('ruleFedBpaReduced', def.fedBpaReduced),
+            fedBpaPhaseStart: num('ruleFedBpaPhaseStart', def.fedBpaPhaseStart),
+            fedBpaPhaseEnd: num('ruleFedBpaPhaseEnd', def.fedBpaPhaseEnd),
+            fedBrackets: [
+                { upTo: num('ruleFedT1', 58523), rate: num('ruleFedR1', 0.14) },
+                { upTo: num('ruleFedT2', 117045), rate: num('ruleFedR2', 0.205) },
+                { upTo: num('ruleFedT3', 181440), rate: num('ruleFedR3', 0.26) },
+                { upTo: num('ruleFedT4', 258482), rate: num('ruleFedR4', 0.29) },
+                { upTo: Infinity, rate: num('ruleFedR5', 0.33) }
+            ],
+            fedCreditRate: num('ruleFedCreditRate', def.fedCreditRate),
+            fedAgeAmountMax: num('ruleFedAgeMax', def.fedAgeAmountMax),
+            fedAgeAmountThreshold: num('ruleFedAgeThreshold', def.fedAgeAmountThreshold),
+            fedAgeAmountReductionRate: num('ruleFedAgeReduction', def.fedAgeAmountReductionRate),
+            fedPensionAmountMax: num('ruleFedPensionMax', def.fedPensionAmountMax),
+            qcAbatementRate: num('ruleQcAbatement', def.qcAbatementRate),
+            qcBpa: num('ruleQcBpa', def.qcBpa),
+            qcBrackets: [
+                { upTo: num('ruleQcT1', 54345), rate: num('ruleQcR1', 0.14) },
+                { upTo: num('ruleQcT2', 108680), rate: num('ruleQcR2', 0.19) },
+                { upTo: num('ruleQcT3', 132245), rate: num('ruleQcR3', 0.24) },
+                { upTo: Infinity, rate: num('ruleQcR4', 0.2575) }
+            ],
+            qcCreditRate: num('ruleQcCreditRate', def.qcCreditRate),
+            qcExtraCreditsAnnual: num('ruleQcExtra', 0),
+            oasClawbackThreshold: num('ruleOasThreshold', def.oasClawbackThreshold),
+            oasClawbackRate: num('ruleOasRate', def.oasClawbackRate),
+            qcAgeAmount: num('ruleQcAgeAmt', def.qcAgeAmount),
+            qcRetirementIncomeAmount: num('ruleQcRetAmt', def.qcRetirementIncomeAmount),
+            qcAloneAmount: num('ruleQcAloneAmt', def.qcAloneAmount),
+            qcSeniorReductionThreshold: num('ruleQcSeniorThreshold', def.qcSeniorReductionThreshold),
+            qcSeniorReductionRate: num('ruleQcSeniorRate', def.qcSeniorReductionRate),
+            rrifMinRates: {},
+            rrifMinRate95Plus: num('ruleRrifMin95', def.rrifMinRate95Plus),
+            fedLifReferenceRate: num('ruleFedLifRefRate', def.fedLifReferenceRate),
+            withholdingTier1Max: num('ruleWhTier1', def.withholdingTier1Max),
+            withholdingTier2Max: num('ruleWhTier2', def.withholdingTier2Max),
+            withholdingFedRate1: num('ruleWhFed1', def.withholdingFedRate1),
+            withholdingFedRate2: num('ruleWhFed2', def.withholdingFedRate2),
+            withholdingFedRate3: num('ruleWhFed3', def.withholdingFedRate3),
+            withholdingQcRate: num('ruleWhQc', def.withholdingQcRate),
+            inflationLongRunRate: num('ruleInflLong', def.inflationLongRunRate),
+            inflationNearTermPath: (document.getElementById('ruleInflNear').value || '').split(',').map(x => parseFloat(x)).filter(x => !isNaN(x))
+        };
+        for (let a = 71; a <= 94; a++) rules.rrifMinRates[String(a)] = num('ruleRrifMin_' + a, def.rrifMinRates[String(a)]);
+        saveTaxRules(rules);
+        updateMainRulesDateLabel();
+        showSaveBadge("Tax rules saved!");
+    }
+
+    function resetTaxRulesToDefault() {
+        localStorage.removeItem('csl_tax_rules_custom_v1');
+        populateTaxRulesForm();
+        updateMainRulesDateLabel();
+        showSaveBadge("Reset to verified defaults!");
+    }
+
+    function showTaxRulesPanel() {
+        populateTaxRulesForm();
+        showStep(6);
+    }
+
+    function updateMainRulesDateLabel() {
+        const el = document.getElementById('mainRulesDateLabel');
+        if (el) el.innerText = '(rates verified: ' + getTaxRules().verifiedDate + ')';
+    }
+
+    // Validates the shape of a pasted rules object before accepting it, so a
+    // malformed or incomplete paste can't silently corrupt the tax engine.
+    function validateTaxRulesShape(r) {
+        const errors = [];
+        const numFields = ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedCreditRate',
+            'fedAgeAmountMax', 'fedAgeAmountThreshold', 'fedAgeAmountReductionRate', 'fedPensionAmountMax',
+            'qcAbatementRate', 'qcBpa', 'qcCreditRate', 'oasClawbackThreshold', 'oasClawbackRate'];
+        numFields.forEach(f => { if (typeof r[f] !== 'number' || isNaN(r[f])) errors.push('missing/invalid "' + f + '"'); });
+        if (!Array.isArray(r.fedBrackets) || r.fedBrackets.length !== 5) errors.push('"fedBrackets" must be an array of 5 {upTo, rate} entries');
+        else r.fedBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 4 && typeof b.upTo !== 'number')) errors.push('fedBrackets[' + i + '] malformed'); });
+        if (!Array.isArray(r.qcBrackets) || r.qcBrackets.length !== 4) errors.push('"qcBrackets" must be an array of 4 {upTo, rate} entries');
+        else r.qcBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 3 && typeof b.upTo !== 'number')) errors.push('qcBrackets[' + i + '] malformed'); });
+        // Newer fields are optional (older prompts won't return them) but must be valid when present.
+        ['qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold', 'qcSeniorReductionRate', 'rrifMinRate95Plus', 'fedLifReferenceRate'].forEach(f => {
+            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
+        });
+        ['withholdingTier1Max', 'withholdingTier2Max', 'withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
+            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
+        });
+        ['withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
+            if (typeof r[f] === 'number' && (r[f] < 0 || r[f] > 0.5)) errors.push('"' + f + '" must be a decimal like 0.15');
+        });
+        if (typeof r.withholdingTier1Max === 'number' && typeof r.withholdingTier2Max === 'number' && r.withholdingTier1Max >= r.withholdingTier2Max) errors.push('"withholdingTier1Max" must be smaller than "withholdingTier2Max"');
+        if (r.inflationLongRunRate !== undefined && (typeof r.inflationLongRunRate !== 'number' || isNaN(r.inflationLongRunRate) || r.inflationLongRunRate < 0 || r.inflationLongRunRate > 0.2)) errors.push('"inflationLongRunRate" must be a decimal like 0.02');
+        if (r.inflationNearTermPath !== undefined && (!Array.isArray(r.inflationNearTermPath) || r.inflationNearTermPath.some(x => typeof x !== 'number' || isNaN(x) || x < 0 || x > 0.2))) errors.push('"inflationNearTermPath" must be a list of decimals like [0.021]');
+        if (r.rrifMinRates !== undefined) {
+            if (typeof r.rrifMinRates !== 'object' || r.rrifMinRates === null) errors.push('"rrifMinRates" must be an object keyed by age 71-94');
+            else for (let a = 71; a <= 94; a++) {
+                const v = r.rrifMinRates[String(a)];
+                if (typeof v !== 'number' || isNaN(v) || v <= 0 || v > 1) errors.push('rrifMinRates["' + a + '"] must be a decimal between 0 and 1');
+            }
+        }
+        if (typeof r.rrifMinRate95Plus === 'number' && (r.rrifMinRate95Plus <= 0 || r.rrifMinRate95Plus > 1)) errors.push('"rrifMinRate95Plus" must be a decimal between 0 and 1');
+        if (typeof r.fedLifReferenceRate === 'number' && (r.fedLifReferenceRate <= 0 || r.fedLifReferenceRate > 0.2)) errors.push('"fedLifReferenceRate" must be a decimal like 0.0349');
+        return errors;
+    }

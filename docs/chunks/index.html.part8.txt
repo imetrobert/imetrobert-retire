@@ -1,0 +1,434 @@
+[index.html lines 2501-2933; generated piece, edit index.html itself]
+
+    function importTaxRulesFromJson() {
+        const statusEl = document.getElementById('importStatusMsg');
+        const raw = document.getElementById('importRulesJson').value.trim();
+        if (!raw) {
+            statusEl.innerHTML = '<span style="color:#dc2626;">Paste the JSON block first.</span>';
+            return;
+        }
+        let parsed;
+        try {
+            parsed = JSON.parse(raw);
+        } catch (e) {
+            statusEl.innerHTML = '<span style="color:#dc2626;">That doesn\'t look like valid JSON (' + e.message + '). Make sure you copied the whole block, including the { and } at the start and end.</span>';
+            return;
+        }
+        const errors = validateTaxRulesShape(parsed);
+        if (errors.length > 0) {
+            statusEl.innerHTML = '<span style="color:#dc2626;">This JSON is missing or has invalid fields, so nothing was imported: ' + errors.join('; ') + '.</span>';
+            return;
+        }
+        if (!parsed.verifiedDate) parsed.verifiedDate = new Date().toISOString().slice(0, 10) + ' (imported, no date given)';
+        if (typeof parsed.qcExtraCreditsAnnual !== 'number') parsed.qcExtraCreditsAnnual = 0;
+        parsed = Object.assign(getDefaultTaxRules(), parsed); // any field the paste omitted keeps its verified default
+        saveTaxRules(parsed);
+        populateTaxRulesForm();
+        updateMainRulesDateLabel();
+        statusEl.innerHTML = '<span style="color:#166534;">✓ Imported. Rates now dated ' + parsed.verifiedDate + '.</span>';
+        document.getElementById('importRulesJson').value = '';
+        showSaveBadge('Tax rules updated!');
+    }
+
+    function copyTaxRulesAsJson() {
+        const json = JSON.stringify(getTaxRules(), null, 2);
+        const box = document.getElementById('exportRulesJson');
+        box.value = json;
+        const statusEl = document.getElementById('copyStatusMsg');
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, json.length);
+        let copied = false;
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(json);
+                copied = true;
+            }
+        } catch (e) { /* fall through to manual-select fallback below */ }
+        if (!copied) {
+            try { copied = document.execCommand('copy'); } catch (e) { /* iOS Safari may block this outside a direct tap in some versions */ }
+        }
+        statusEl.innerText = copied ? '✓ Copied to clipboard' : 'Selected — tap and hold the box → Copy';
+    }
+
+    // ============================================================
+    // TAX CALCULATION ENGINE
+    // Correct method: compute progressive tax on FULL taxable income,
+    // then subtract non-refundable credits (BPA, age amount, pension
+    // amount) — NOT subtract BPA from income before applying brackets.
+    // Also applies the 16.5% Quebec federal abatement.
+    // ============================================================
+    // Brackets are stored with upTo:Infinity for the top (no-ceiling) tier —
+    // but JSON.stringify silently turns Infinity into null, and every save
+    // path (manual edit, paste-import) round-trips rules through JSON via
+    // localStorage. Without this normalization, the top bracket's cap would
+    // silently become 0 after any save, making all income in the top
+    // bracket compute as $0 tax. Treat null/undefined/non-finite as "no
+    // ceiling" wherever a bracket cap is read.
+    function bracketTax(taxableIncome, brackets) {
+        let tax = 0, lastCap = 0;
+        for (const b of brackets) {
+            const cap = (b.upTo === null || b.upTo === undefined || !isFinite(b.upTo)) ? Infinity : b.upTo;
+            if (taxableIncome > lastCap) {
+                tax += (Math.min(taxableIncome, cap) - lastCap) * b.rate;
+                lastCap = cap;
+            } else break;
+        }
+        return tax;
+    }
+
+    function fedBpaCredit(taxableIncome, r) {
+        let bpa;
+        if (taxableIncome <= r.fedBpaPhaseStart) bpa = r.fedBpaFull;
+        else if (taxableIncome >= r.fedBpaPhaseEnd) bpa = r.fedBpaReduced;
+        else {
+            const frac = (taxableIncome - r.fedBpaPhaseStart) / (r.fedBpaPhaseEnd - r.fedBpaPhaseStart);
+            bpa = r.fedBpaFull - frac * (r.fedBpaFull - r.fedBpaReduced);
+        }
+        return bpa * r.fedCreditRate;
+    }
+
+    function fedAgeCredit(taxableIncome, age, r) {
+        if (age < 65) return 0;
+        let amt = r.fedAgeAmountMax;
+        if (taxableIncome > r.fedAgeAmountThreshold) {
+            amt = Math.max(0, amt - (taxableIncome - r.fedAgeAmountThreshold) * r.fedAgeAmountReductionRate);
+        }
+        return amt * r.fedCreditRate;
+    }
+
+    function fedPensionCredit(pensionEligibleIncome, r) {
+        return Math.min(r.fedPensionAmountMax, Math.max(0, pensionEligibleIncome)) * r.fedCreditRate;
+    }
+
+    // Quebec non-refundable credits for seniors (Revenu Québec, line 361):
+    // age amount (65+), retirement income amount, and amount for a person
+    // living alone, together reduced by 18.75% of net family income above
+    // the threshold. Credit rate 14%. 2026 figures used as fallbacks so
+    // previously-saved custom rules keep working.
+    function qcSeniorCredits(taxableIncome, age, pensionEligibleIncome, rules, alone, familyIncome, famShare) {
+        const ageAmt = rules.qcAgeAmount ?? 3986;
+        const retAmt = rules.qcRetirementIncomeAmount ?? 3541;
+        const aloneAmt = rules.qcAloneAmount ?? 2172;
+        const threshold = rules.qcSeniorReductionThreshold ?? 42955;
+        const redRate = rules.qcSeniorReductionRate ?? 0.1875;
+        let base = 0;
+        if (age >= 65) base += ageAmt + Math.min(retAmt, Math.max(0, pensionEligibleIncome));
+        if (alone) base += aloneAmt;
+        const famInc = (typeof familyIncome === 'number') ? familyIncome : taxableIncome;
+        // Couples: the family-income reduction applies ONCE to the two spouses' combined amounts, so each spouse carries half of it.
+        const reduction = Math.max(0, famInc - threshold) * redRate * (typeof famShare === 'number' ? famShare : 1);
+        return Math.max(0, base - reduction) * rules.qcCreditRate;
+    }
+
+    function calculateTax(taxableIncome, age, pensionEligibleIncome, rules, opts) {
+        taxableIncome = Math.max(0, taxableIncome);
+        let fedTaxGross = bracketTax(taxableIncome, rules.fedBrackets);
+        let fedCredits = fedBpaCredit(taxableIncome, rules) + fedAgeCredit(taxableIncome, age, rules) + fedPensionCredit(pensionEligibleIncome, rules);
+        let fedTaxNet = Math.max(0, fedTaxGross - fedCredits);
+        let fedTaxAfterAbatement = fedTaxNet * (1 - rules.qcAbatementRate);
+
+        let qcTaxGross = bracketTax(taxableIncome, rules.qcBrackets);
+        let qcBpaCr = rules.qcBpa * rules.qcCreditRate;
+        let qcSenior = qcSeniorCredits(taxableIncome, age, pensionEligibleIncome, rules, !!(opts && opts.alone), opts ? opts.familyIncome : undefined, opts ? opts.famShare : undefined);
+        let qcTaxNet = Math.max(0, qcTaxGross - qcBpaCr - qcSenior - (rules.qcExtraCreditsAnnual || 0));
+
+        return { fedTax: fedTaxAfterAbatement, qcTax: qcTaxNet, totalTax: fedTaxAfterAbatement + qcTaxNet };
+    }
+
+    // Approximates the household's marginal tax rate at a given income level
+    // by comparing tax on that income vs. $1,000 more. Used only to gross up
+    // a top-up withdrawal (see the "second-pass top-up" below) so the tax
+    // the top-up itself generates doesn't reopen the gap it's meant to close.
+    function estimateMarginalRate(taxableIncome, age, rules) {
+        const t1 = calculateTax(taxableIncome, age, 0, rules).totalTax;
+        const t2 = calculateTax(taxableIncome + 1000, age, 0, rules).totalTax;
+        return Math.max(0, Math.min(0.60, (t2 - t1) / 1000));
+    }
+
+    // OSFI maximum annual LIF/RLIF withdrawal, as a fraction of the January 1
+    // balance, for federally regulated (PBSA) plans. Annuity-due factor to
+    // age 90: first 15 years discounted at the published reference rate,
+    // remaining years at 6%; maximum = 1 / factor, 100% at age 89+.
+    // Reproduces OSFI's published 2026 figures exactly (age 55 = 5.2096%,
+    // 60 = 5.5304%, 65 = 6.0272%, 70 = 6.8508%). The reference rate is reset
+    // each year (2026 = 3.49%) — editable under Tax & Benefit Rules.
+    function federalLifMaxPct(age, refRate) {
+        const n = 90 - Math.floor(age);
+        if (n <= 1) return 1;
+        const r1 = (typeof refRate === 'number') ? refRate : 0.0349, r2 = 0.06;
+        let pv = 0;
+        for (let t = 0; t < n; t++) {
+            pv += t <= 15 ? Math.pow(1 + r1, -t) : Math.pow(1 + r1, -15) * Math.pow(1 + r2, -(t - 15));
+        }
+        return 1 / pv;
+    }
+
+    function rrifMinFactor(age, rules) {
+        if (age < 71) return 1 / (90 - age);
+        const r = rules || getDefaultTaxRules();
+        const a = Math.floor(age);
+        if (a >= 95) return (typeof r.rrifMinRate95Plus === 'number') ? r.rrifMinRate95Plus : 0.20;
+        const t = r.rrifMinRates || {};
+        const v = (t[a] !== undefined) ? t[a] : t[String(a)];
+        if (typeof v === 'number') return v;
+        return getDefaultTaxRules().rrifMinRates[String(a)] ?? 0.20;
+    }
+
+    // Withholding tax: what your financial institution deducts IMMEDIATELY
+    // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
+    // withdrawal (RRSP/RRIF/LIF above its minimum, or FTQ). It's a
+    // prepayment credited against the year's real tax bill (already in
+    // "Est. Tax" below) — it doesn't add to what you owe, but it does mean
+    // less cash lands in your account the moment you withdraw. Combined
+    // Quebec rates (reduced federal + flat 14% Quebec provincial, per
+    // Revenu Québec): 19% up to $5,000, 24% from $5,001–$15,000, 29% above
+    // $15,000, applied to the WHOLE payment (not marginally). Applied per
+    // account/institution, since different accounts (LIRA, personal RRSP,
+    // FTQ) are usually held separately and each institution withholds based
+    // only on what IT is paying out.
+    function calcWithholdingTax(amount, rules) {
+        if (amount <= 0) return 0;
+        const r = rules || getDefaultTaxRules();
+        const fed = amount <= r.withholdingTier1Max ? r.withholdingFedRate1
+                  : amount <= r.withholdingTier2Max ? r.withholdingFedRate2
+                  : r.withholdingFedRate3;
+        return amount * (fed + r.withholdingQcRate);
+    }
+
+    function randomNormal(mean, stdDev) {
+        let u = 0, v = 0;
+        while (u === 0) u = Math.random();
+        while (v === 0) v = Math.random();
+        return mean + Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v) * stdDev;
+    }
+
+    window.onload = function() {
+        toggleRlifBlock();
+        updateSpendFrequencyLabel();
+        updateMainRulesDateLabel();
+        // Always start a genuinely fresh session: clear the pointer to
+        // whatever was last calculated so a new scenario gets its own id
+        // instead of silently overwriting last session's save when it's
+        // eventually calculated. Archived scenarios in "Manage Saved
+        // Profiles" are untouched — this only clears the "what am I
+        // currently editing" pointer.
+        localStorage.removeItem('csl_retire_profile_v2026');
+    };
+
+    // The one-time unlock cannot come before retirement: keep the field at or above the retirement age.
+    function syncUnlockMin(fromChange) {
+        const u = document.getElementById('rlifUnlockAge'); if (!u) return;
+        const ar = document.getElementById('alreadyRetired');
+        const ra = (ar && ar.checked) ? parseFloat(document.getElementById('currentAge').value) : parseFloat(document.getElementById('targetAge').value);
+        const min = Math.max(55, ra || 0);
+        u.min = min;
+        let note = document.getElementById('rlifUnlockMinNote');
+        if (!note) { note = document.createElement('span'); note.id = 'rlifUnlockMinNote'; note.className = 'note-text'; u.insertAdjacentElement('afterend', note); }
+        const v = parseFloat(u.value);
+        if (v < min) { u.value = min; note.textContent = 'Moved up to ' + min + ': unlocking cannot happen before you retire.'; }
+        else if (fromChange !== true) { note.textContent = ''; }
+        else note.textContent = '';
+    }
+    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    function populateFormRaw(p) {
+        setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
+        document.getElementById('profileName').value = p.name || '';
+        document.getElementById('calcMode').value = p.calcMode || 'single';
+        document.getElementById('currentAge').value = p.currentAge ?? 55;
+        document.getElementById('targetAge').value = p.targetAge ?? 65;
+        document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
+        toggleAlreadyRetired();
+        document.getElementById('spouseAge').value = p.spouseAge ?? 55;
+        document.getElementById('spendFrequency').value = p.spendFrequency ?? 'monthly';
+        document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
+        updateSpendFrequencyLabel();
+        expLoad(p);
+        oiLoad(p);
+        hsLoad(p);
+
+        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
+        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
+        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
+        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
+        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
+        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
+        document.getElementById('contribLira').value = p.contribLira ?? 0;
+        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
+        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
+        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
+        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
+        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
+        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
+        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
+        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
+        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
+        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
+        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
+        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
+        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
+        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
+        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
+        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
+        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
+        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
+        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
+        document.getElementById('inflationMode').value = p.inflationMode || 'none';
+        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
+        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
+        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
+        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
+        toggleInflationFields();
+        setTimeout(updateEventFutureHints, 0);
+        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
+        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
+        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';
+
+        document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
+        document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
+        document.getElementById('optimizerMode').value = p.optimizerMode ?? 'auto'; if (window.syncStartAgeFields) window.syncStartAgeFields();
+        document.getElementById('qppStartAge').value = p.qppStartAge ?? 65;
+        document.getElementById('oasStartAge').value = p.oasStartAge ?? 65;
+
+        document.getElementById('spouseQppMonthlyAmt').value = p.spouseQppMonthlyAmt ?? 1000;
+        document.getElementById('spouseOasMonthlyAmt').value = p.spouseOasMonthlyAmt ?? 762.50;
+        document.getElementById('spouseQppStartAge').value = p.spouseQppStartAge ?? 65;
+        document.getElementById('spouseOasStartAge').value = p.spouseOasStartAge ?? 65;
+        document.getElementById('spouseRregopSalary').value = p.spouseRregopSalary ?? 0;
+        document.getElementById('spouseRetirementAge').value = p.spouseRetirementAge ?? 65;
+        document.getElementById('spouseRregopStartYear').value = p.spouseRregopStartYear ?? 2010;
+        document.getElementById('spouseTfsa').value = p.spouseTfsa ?? 0;
+        document.getElementById('spouseContribTfsa').value = p.spouseContribTfsa ?? 0;
+
+        document.getElementById('returnPre').value = p.returnPre ?? 6.0;
+        document.getElementById('returnModel').value = p.returnModel ?? 'flat';
+        document.getElementById('returnPost').value = p.returnPost ?? 4.5;
+        document.getElementById('mcAvgReturn').value = p.mcAvgReturn ?? 4.5;
+        document.getElementById('mcVolatility').value = p.mcVolatility ?? 10.0;
+        portfolioStats = validatePortfolioStats(p.portfolioStats);
+        updateMcVolAvailability();
+        document.getElementById('mcVolBasis').value = p.mcVolBasis || 'recent';
+        document.getElementById('mcVolSource').value = p.mcVolSource || 'manual';
+        document.getElementById('mcRepeatable').checked = !!p.mcRepeatable;
+        applyMcVolSource();
+        document.getElementById('customSeqType').value = p.customSeqType ?? 'bear_early';
+        document.getElementById('customFallbackReturn').value = p.customFallbackReturn ?? 4.5;
+
+        document.getElementById('lifeExpectancy').value = p.lifeExpectancy ?? 90;
+        toggleSpouseMode();
+        toggleReturnSubConfigs();
+        toggleRlifBlock();
+        toggleRlifFields();
+        populateEvents(p.events || []);
+        populateRecurringEvents(p.recurringEvents || []);
+    }
+
+    // Life events: up to 10 fixed slots. populateEvents fills them from a
+    // saved profile; collectEvents reads them back for getProfileData().
+    function populateEvents(events) {
+        for (let n = 1; n <= 10; n++) {
+            const e = events[n - 1] || {};
+            document.getElementById('event' + n + 'Name').value = e.name || '';
+            document.getElementById('event' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('event' + n + 'Age').value = e.age || '';
+            document.getElementById('event' + n + 'Month').value = e.month || 1;
+            hhSetPct('event' + n + 'Pct', e.pct);
+        }
+    }
+
+    function collectEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            events.push({
+                name: document.getElementById('event' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('event' + n + 'Amount').value) || 0,
+                age: parseFloat(document.getElementById('event' + n + 'Age').value) || 0,
+                month: parseFloat(document.getElementById('event' + n + 'Month').value) || 1,
+                pct: hhPctVal('event' + n + 'Pct')
+            });
+        }
+        return events;
+    }
+
+    function clearEvent(n) {
+        document.getElementById('event' + n + 'Name').value = '';
+        document.getElementById('event' + n + 'Amount').value = 0;
+        document.getElementById('event' + n + 'Age').value = '';
+        document.getElementById('event' + n + 'Month').value = 1;
+        hhSetPct('event' + n + 'Pct', null);
+    }
+
+    // Recurring events: same idea as one-time events, but active for every
+    // year from startAge through endAge (inclusive) instead of a single age.
+    function populateRecurringEvents(recurringEvents) {
+        for (let n = 1; n <= 10; n++) {
+            const e = recurringEvents[n - 1] || {};
+            document.getElementById('recur' + n + 'Name').value = e.name || '';
+            document.getElementById('recur' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('recur' + n + 'StartAge').value = e.startAge || '';
+            document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
+            document.getElementById('recur' + n + 'Month').value = e.month || 1;
+            hhSetPct('recur' + n + 'Pct', e.pct);
+        }
+    }
+
+    function collectRecurringEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            const startAge = parseFloat(document.getElementById('recur' + n + 'StartAge').value) || 0;
+            let endAge = parseFloat(document.getElementById('recur' + n + 'EndAge').value) || 0;
+            // A mistakenly lower end age becomes a single-year event at
+            // startAge rather than silently matching no year at all.
+            if (endAge < startAge) endAge = startAge;
+            events.push({
+                name: document.getElementById('recur' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
+                startAge, endAge,
+                month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
+                pct: hhPctVal('recur' + n + 'Pct')
+            });
+        }
+        return events;
+    }
+
+    function clearRecurringEvent(n) {
+        document.getElementById('recur' + n + 'Name').value = '';
+        document.getElementById('recur' + n + 'Amount').value = 0;
+        document.getElementById('recur' + n + 'StartAge').value = '';
+        document.getElementById('recur' + n + 'EndAge').value = '';
+        document.getElementById('recur' + n + 'Month').value = 1;
+        hhSetPct('recur' + n + 'Pct', null);
+    }
+
+    function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
+        document.getElementById('spouseBlock').style.display = 'none';
+        document.getElementById('spouseAssetBlock').style.display = 'none';
+        if (typeof hhOnMode === 'function') hhOnMode();
+    }
+
+    function toggleReturnSubConfigs() {
+        const model = document.getElementById('returnModel').value;
+        document.getElementById('flatConfigBox').style.display = model === 'flat' ? 'block' : 'none';
+        document.getElementById('mcConfigBox').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('mcImportHint').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('customConfigBox').style.display = model === 'custom' ? 'block' : 'none';
+    }
+
+    function updateSpendFrequencyLabel() {
+        const freq = document.getElementById('spendFrequency').value;
+        document.getElementById('spendAmountLabel').innerText = 'Everyday spending you want each ' + freqWord(freq) + ', after tax ($)';
+        document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
+    }
+
+    function toggleRlifBlock() {
+        const jurisdiction = document.getElementById('liraJurisdiction').value;
+        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
+        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
+        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
+        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
+        if (!federalMoney) {
+            document.getElementById('rlifUnlockEnabled').checked = false;
+            toggleRlifFields();
+        }
+    }
