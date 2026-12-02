@@ -1,4 +1,4 @@
-[index.html lines 6005-6262; generated piece, edit index.html itself]
+[index.html lines 6005-6215; generated piece, edit index.html itself]
                     const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
                     const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
                     evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
@@ -126,6 +126,60 @@
     }
 
     // Plain-words summary of the plan at the top of the results (accounts used by age range, TFSA, government pensions).
+    // ---- Your retirement calendar (2026-12-01): dated reminders built from this plan, plus a .ics file that adds
+    // them to the phone's calendar. Years come from today's age (the plan has no birth date), so each reminder is
+    // placed early in the right year. Reminders already in the past are left out.
+    function retCalendarItems(p, govAge, oasAge) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const T = (en, f) => fr ? f : en;
+        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? T('QPP', 'RRQ') : 'CPP', OAS = T('OAS', 'PSV');
+        const now = new Date().getFullYear(), born = now - (parseInt(p.currentAge, 10) || 0), out = [];
+        const add = (year, month, title, text) => { if (year >= now) out.push({ year: year, month: month, title: title, text: text }); };
+        const govSite = qc ? T('Retraite Québec, My Account', 'Retraite Québec, Mon dossier') : 'My Service Canada Account';
+        if (!p.alreadyRetired && p.targetAge) add(born + (+p.targetAge), 1, T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
+            T('About 3 months before you retire at ' + p.targetAge + ': ask for your pension options and the forms.', 'Environ 3 mois avant votre retraite à ' + p.targetAge + ' ans : demandez vos options de rente et les formulaires.'));
+        add(born + govAge - 1, 6, T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
+            T('Apply 6 to 12 months before it starts at age ' + govAge + ' (' + govSite + ').', 'Faites la demande 6 à 12 mois avant le début à ' + govAge + ' ans (' + govSite + ').'));
+        add(born + 64, 6, T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
+            T('Service Canada usually enrols you automatically and writes the month after you turn 64. No letter? Apply online.', 'Service Canada vous inscrit habituellement d’office et vous écrit le mois suivant vos 64 ans. Pas de lettre? Faites la demande en ligne.') +
+            (oasAge > 65 ? T(' Your plan starts ' + OAS + ' at ' + oasAge + ': tell them you want to defer it.', ' Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans : indiquez que vous voulez la reporter.') : ''));
+        if (oasAge > 65) add(born + oasAge - 1, 6, T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
+        add(born + 65, 2, T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
+            T('If your income is low, GIS is paid with ' + OAS + '. File your tax return every year by April 30 so it is calculated.', 'Si votre revenu est faible, le SRG est versé avec la ' + OAS + '. Produisez votre déclaration chaque année avant le 30 avril pour qu’il soit calculé.'));
+        if (p.calcMode === 'couple' && p.spouseAge) {
+            const sb = now - (parseInt(p.spouseAge, 10) || 0), sg = parseInt(p.spouseQppStartAge || p.spouseCppStartAge, 10) || 65;
+            add(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
+            add(sb + 71, 9, T('Your spouse converts their RRSP to a RRIF', 'Votre conjoint(e) convertit son REER en FERR'), T('Deadline: December 31 of the year they turn 71.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
+        }
+        add(born + 71, 9, T('Convert your RRSP to a RRIF', 'Convertissez votre REER en FERR'), T('Deadline: December 31 of the year you turn 71. Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
+        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) add(born + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
+        out.sort((a, b) => a.year - b.year || a.month - b.month);
+        return out;
+    }
+    function retCalendarHtml(p, govAge, oasAge) {
+        const items = retCalendarItems(p, +govAge || 65, +oasAge || 65);
+        if (!items.length) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const mon = fr ? ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        window._retCal = items;
+        return '<div class="chart-card" id="retCalendar"><h3>' + (fr ? 'Votre calendrier de retraite' : 'Your retirement calendar') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont approximatives (le mois exact dépend de votre date de naissance).' : 'The steps not to miss, taken from this plan. Dates are approximate (the exact month depends on your birthday).') + '</p>' +
+            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + mon[i.month - 1] + ' ' + i.year + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
+            '<button type="button" class="save-btn" onclick="retCalendarIcs()">' + (fr ? '📅 Ajouter à mon calendrier' : '📅 Add these to my calendar') + '</button></div>';
+    }
+    function retCalendarIcs() {
+        const items = window._retCal || [];
+        const esc = t => String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n');
+        const pad = n => String(n).padStart(2, '0'), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
+            'DTSTART;VALUE=DATE:' + i.year + pad(i.month) + '01', 'DTEND;VALUE=DATE:' + i.year + pad(i.month) + '02',
+            'SUMMARY:' + esc(i.title), 'DESCRIPTION:' + esc(i.text), 'END:VEVENT'].join('\r\n'));
+        const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI with Robert//Retirement planner//EN', 'CALSCALE:GREGORIAN'].concat(ev, ['END:VCALENDAR']).join('\r\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+        a.download = 'retirement-calendar.ics';
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
     function planSummaryHtml(rows, p, PA, OA, shortAge) {
         const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
         const has = v => Math.round(v || 0) !== 0;
@@ -156,104 +210,3 @@
         if (!hsActive(p) || age < hsAgeEff(p)) return 0;
         return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
     }
-    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
-    function hsProfile() {
-        const g = id => document.getElementById(id);
-        if (!g('homeSaleDecl')) return {};
-        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
-            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
-            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa' };
-    }
-    function hsLoad(p) {   // called by populateFormRaw
-        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
-        p = p || {};
-        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
-        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
-        set('homeSaleAge', 'homeSaleAge', 75); set('homeSalePrice', 'homeSalePrice', 700000); set('homeSaleCostPct', 'homeSaleCostPct', 5);
-        set('homeSaleOwing', 'homeSaleOwing', 0); set('homeSaleNewPrice', 'homeSaleNewPrice', 450000); set('homeSaleBuyPct', 'homeSaleBuyPct', 3);
-        set('homeSaleSaved', 'homeSaleSaved', 0); set('homeSaleNewCost', 'homeSaleNewCost', 0);
-        g('homeSaleDest').value = p.homeSaleDest === 'nonreg' ? 'nonreg' : 'tfsa';
-        hsUi();
-    }
-    function hsMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
-    function hsSummary() {
-        const m = hsMode(); if (m === 'no') return '';
-        const p = hsProfile(); return 'Age ' + hsAgeEff(Object.assign({ targetAge: 0 }, p)) + ' · ' + hsMoney(hsNetProceeds(p, 1)) + ' to invest';
-    }
-    function hsUi(opened) {
-        const card = document.getElementById('homeSaleCard'); if (!card) return;
-        const m = hsMode();
-        card.style.display = m === 'no' ? 'none' : '';
-        if (m !== 'no' && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
-        document.getElementById('hsDownRows').style.display = m === 'downsize' ? '' : 'none';
-        const pv = document.getElementById('hsPreview');
-        if (m !== 'no') {
-            const p = hsProfile(), net = hsNetProceeds(p, 1), d = hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved);
-            pv.innerHTML = '<span>Left to invest after the sale (today\'s dollars):</span> <b>' + hsMoney(net) + '</b><br><span>Change in your yearly spending (today\'s dollars):</span> <b>' + (d < 0 ? '−' : '+') + hsMoney(Math.abs(d)) + '</b>';
-        } else pv.innerHTML = '';
-        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function hsCardNote(r, summary) {
-        if (!r || !(r.homeSaleNet > 0)) return '';
-        const body = '<span>Home sale at age ' + r.age + ':</span> <b>' + fmtNum(r.homeSaleNet) + '</b> <span>is invested.</span>' +
-            (r.homeSaleTfsa > 0 ? ' <span>TFSA</span> <b>' + fmtNum(r.homeSaleTfsa) + '</b>' : '') +
-            (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
-        return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
-    }
-
-    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
-    let mcJudge = 'run', lastResultsArgs = null;
-    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
-    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
-
-        const hero = document.getElementById('heroSummary');
-        if (!hero) return;
-        const infl = (p.inflationMode || 'none') !== 'none';
-        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
-        const annualTarget = getAnnualNetNeed(p);
-        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
-            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
-        const short = !!shortfall;
-        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
-        const sumRows = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
-        const te = finalRun.taxAtDeath;
-        const estate = (infl && p.showRealDollars) ? te.afterTaxEstateToday : te.afterTaxEstate;
-        const endBal = (infl && p.showRealDollars) ? te.portfolioAtEndToday : te.portfolioAtEnd;
-        const dollars = infl ? (p.showRealDollars ? "today's dollars" : 'future dollars') : "today's dollars";
-        const perN = ({ weekly: 52, yearly: 1 })[p.spendFrequency] || 12;
-        const lastRow = rows.filter(r => r.age <= p.lifeExpectancy).slice(-1)[0];
-        const todayNote = (infl && !p.showRealDollars && !short && rows.length && lastRow)
-            ? '<p class="hero-note">In future dollars that is ' + fmtNum(rows[0].actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + rows[0].age + ' and ' + fmtNum(lastRow.actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + lastRow.age + ': the same buying power as ' + spendTxt + ' today.</p>' : '';
-        const mc = (p.returnModel === 'montecarlo' && lastAuditMeta && lastAuditMeta.monteCarlo) ? lastAuditMeta.monteCarlo : null;
-        lastResultsArgs = [finalRun, p, taxRules, qppAge, oasAge];
-        const judgeOn = !!mc && !p.hhRole;
-        const byAll = judgeOn && mcJudge === 'all';
-        const pctAll = mc ? Math.round(mc.successRate * 100) : 0;
-        const level = byAll ? 'all' : (short ? 'short' : 'ok');
-        const badgeTxt = level === 'ok' ? 'You are on track' : (level === 'risk' ? 'Some risk' : 'Needs a change');
-        // All-markets view is neutral on purpose: no verdict, tick or X; the person judges it against their own risk tolerance.
-        const judgeHtml = judgeOn ? '<div class="mc-judge"><span>Judge the plan by</span>' +
-            '<button type="button" class="' + (byAll ? '' : 'on') + '" onclick="mcSetJudge(\'run\')">This run</button>' +
-            '<button type="button" class="' + (byAll ? 'on' : '') + '" onclick="mcSetJudge(\'all\')">All markets</button></div>' : '';
-        hero.innerHTML =
-            '<div class="hero' + (level !== 'ok' && level !== 'all' ? ' short' : '') + '">' +
-            (byAll ? '' : '<span class="hero-badge">' + badgeTxt + '</span>') +
-            '<h2 class="hero-h ' + level + '">' + heroIcon(level) + '<span>' + (byAll ? 'Your plan works in ' + pctAll + '% of markets' : short ? 'Money runs out at age ' + shortfall.age : 'Your money lasts to age ' + p.lifeExpectancy) + '</span></h2>' +
-            '<p>' + (byAll ? 'Judged across all ' + mc.trials + ' simulated markets, not just this run.</p><p class="hero-advice">As a guide, under 70% is high risk and 90% or more is comfortable. What is right for you depends on how much risk you are comfortable with.' : short
-                ? 'Your ' + spendTxt + ' target can’t be fully met from age ' + shortfall.age + ' (take-home drops to ' + fmtNum(shortfall.actualNetTakeHome) + ' a year). You could spend a little less, retire later, or save more.'
-                : 'You can spend ' + spendTxt + ' every year' + (infl ? ', rising with inflation' : '') + '.') + '</p>' +
-            (byAll ? '' : todayNote) +
-            (mc ? '<p class="hero-mc">🎲 <strong>' + Math.round(mc.successRate * 100) + '%</strong> of ' + mc.trials + ' simulated markets fund the plan.</p>' : '') +
-            judgeHtml +
-            '<div class="stat-grid">' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(sumRows('taxPaid')) + '</span><div class="stat-label">Total income tax</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + (sumRows('clawback') > 0 ? fmtCompact(sumRows('clawback')) : 'None') + '</span><div class="stat-label">OAS paid back</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(endBal) + '</span><div class="stat-label">Savings left at age ' + te.age + '</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(estate) + '</span><div class="stat-label">Left to family after tax</div></div>' +
-            '</div>' +
-            '<p class="hero-foot">Retire at ' + p.targetAge + ' · QPP at ' + qppAge + ' · OAS at ' + oasAge + ' · amounts in ' + dollars + '</p>' +
-            '</div>' +
-            planSummaryHtml(rows, p, qppAge, oasAge, short ? shortfall.age : 0) +
-            '<div class="chart-card"><h3>Your savings over time</h3>' + balanceChartSvg(rows, short ? shortfall.age : null) +
-            '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>';
