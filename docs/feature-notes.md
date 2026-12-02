@@ -17,3 +17,21 @@ Detail on each optional feature of this planner: what it does, where it sits in 
 - Tax check: `python3 scripts/test_tax.py` compares the tax engine and yearly plan with an independent calculation (own copy of the 2026 numbers at the top of the script). Update that copy whenever the tax numbers change (common-edits recipe on the tax check).
 - Test the gate: `python3 scripts/test_account.py` (stubbed server, needs `pip install playwright`). CI runs it.
 - Saved plans table: `migration/planner_profiles.sql` (run once via the Supabase AI prompt in the README).
+
+## 20. Yearly tax-rules draft (January and December)
+Workflow "Tax rules draft" (`tax-rules-draft.yml`, `scripts/draft_tax_rules.py`) asks Gemini, with Google Search, for next year's figures, checks them (rates 0 to 1, dollar amounts within -10%/+20%, same number of brackets), patches `getDefaultTaxRules()` and `scripts/test_tax.py`, runs the tax test and opens a PR with `tax-rules-draft.md` listing sources. Needs the repo secret `GEMINI_API_KEY`. Always compare the PR against the official tables before merging. A banner (`rulesStaleCheck`) asks the user to update the rules from January 15 when the rules year is behind.
+
+## 21. Guaranteed Income Supplement 
+`gisAnnual()` in `runSimulation`: based on last year's income without OAS, single or both-OAS couple only (skipped in household mode). Tax-free, so it is added to cash and not to taxable income. Figures in the tax rules (`gisSingleMaxMonthly`, `gisCoupleMaxMonthly`, top-up cut-offs). Test `scripts/test_gis.py`.
+
+## 22. Results cards: calendar, income split, Ask an AI, estate
+`retCalendarHtml` (key dates, .ics download), `incomeMixHtml` (paid for life vs savings vs other), `askAiHtml` (rounded anonymous summary to paste into any chatbot; nothing is sent), `estateCardHtml` (tax at death and what is left). Test `scripts/test_results_extras.py`, `scripts/test_calendar.py`.
+
+## 23. Survivor pension in household mode
+On the first death `hhRollover` adds the QPP survivor pension: 60% of the deceased's pension, capped by the survivor maximum and the combined maximum (`govSurvivorMaxMonthly`, `govCombinedMaxMonthly`). A before/after table shows the survivor's year. Test `scripts/test_household.py`.
+
+## 24. Health and care card (display only)
+`careCardHtml` / `careCredit` with figures in `CARE`: RAMQ drug premium maximum and pharmacy maximum (July 2026), home-support credit rate 39%, $19,500 of costs ($39,000 couple), reduced 3% of family income over $71,010 (Revenu Québec line 458). A calculator estimates the home-care credit from 70 using the plan's income at 70. It does not change the plan's spending. Test `scripts/test_care.py`.
+
+## 25. OAS from years in Canada
+Optional field `oasYearsCanada` under OAS: `oasPartial()` = `OAS_FULL_MONTHLY` x years/40 (40+ = full, under 10 = none) and fills `oasMonthlyAmt`. Test `scripts/test_oas_years.py`.

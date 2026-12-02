@@ -208,3 +208,8 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Where the words live (grep them): the label `spendAmountLabel` in the HTML and again in the JS that rewrites it when the frequency changes ("Everyday spending you want each month, after tax ($)"); the `note-text` just under the field (it becomes the blue "Why this matters" button; its text is the definition); the year-card lines `R('Everyday spending', ...)` and "Goes to everyday spending" (also used for pension income that pays everyday spending); the Step 2 heading sentence "Everyday spending, accounts and pensions."; the audit text "pension income above everyday spending".
 - Change it in all of those places in all three planners, plus the guide (Step 2 chapter and the glossary row) and, in Quebec, the French entries. This planner has no French layer.
 - Test: `python3 scripts/test_home_sale.py` ends with a check that the Step 2 label says Everyday spending and the year cards no longer say living costs.
+
+## Yearly figures to refresh (December to January)
+1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
+2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.
+3. GIS and survivor figures are in the tax rules: `gisSingleMaxMonthly`, `gisCoupleMaxMonthly`, `gisSingleTopupCutoff`, `gisCoupleTopupCutoff`, `govSurvivorMaxMonthly`, `govCombinedMaxMonthly`.
