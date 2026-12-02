@@ -1,4 +1,56 @@
-[index.html lines 5698-5988; generated piece, edit index.html itself]
+[index.html lines 5686-6004; generated piece, edit index.html itself]
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
+            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
+        }
+        if (/^(eventCard|recurCard)/.test(idm)) {
+            const nm = card.querySelector('input[type="text"]');
+            const am = card.querySelector('input[type="number"]');
+            const amt = am ? parseFloat(am.value) : 0;
+            const name = nm ? nm.value.trim() : '';
+            if (!(amt > 0) && !name) return 'Not used';
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
+            return nums.length ? 'Not used' : '';
+        }
+        let s = fmtInputMoney(first.id, first.value);
+        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
+        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
+        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
+        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
+        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
+        return s;
+    }
+    function refreshCardSummary(card) {
+        const el = card.querySelector(':scope > h4 .ch-sum');
+        if (el) el.textContent = cardSummary(card);
+    }
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // One plain sentence under each account name: what it is and where to find the number.
+    const ACCT_HELP = [
+            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
+            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
+            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
+            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
+            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
+            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
+            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
+            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
+            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
+            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
+    ];
+    function updateReturnPresets() {
+        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
+        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
+    }
     function applyReturnPreset(pre, post) {
         [['returnPre', pre], ['returnPost', post]].forEach(x => { const e = document.getElementById(x[0]); if (e) { e.value = x[1]; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
         updateReturnPresets();
@@ -125,7 +177,7 @@
             const evt = r.eventTotalThisYear || 0;
             const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
             const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0);
+            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
             const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
             const withdrawn = draws.reduce((t, x) => t + x[1], 0);
             const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
@@ -249,7 +301,7 @@
             const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
             if (has(pens)) {
                 acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
+                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
                     (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
                     (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
                     (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
@@ -266,27 +318,3 @@
                 if (has(x.evt)) {
                     acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
                     // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
-                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
-                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
-                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
-                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
-                            const whoTxt = who;
-                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
-                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
-                        }
-                    });
-                }
-                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
-                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
-                if (has(x.tr)) {
-                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
-                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
-                }
-                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
-                if (has(x.recv) && trDen > 0) {
-                    const dd = dest.find(d => d[0] === lbl);
-                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
-                }
-                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });

@@ -1,4 +1,126 @@
-[index.html lines 4460-4818; generated piece, edit index.html itself]
+[index.html lines 4375-4724; generated piece, edit index.html itself]
+
+            let yearRate = p.returnPost / 100;
+            if (p.returnModel === 'montecarlo') {
+                yearRate = randomNormal(p.mcAvgReturn / 100, p.mcVolatility / 100);
+            } else if (p.returnModel === 'custom') {
+                if (p.customSeqType === 'bear_early') {
+                    if (yr === 0) yearRate = -0.10;
+                    else if (yr === 1) yearRate = -0.05;
+                    else if (yr === 2) yearRate = 0.02;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'bear_severe') {
+                    if (yr === 0) yearRate = -0.20;
+                    else if (yr === 1) yearRate = -0.10;
+                    else if (yr === 2) yearRate = 0.0;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'bull_early') {
+                    if (yr === 0 || yr === 1) yearRate = 0.12;
+                    else if (yr === 2 || yr === 3) yearRate = 0.08;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'stagnant') {
+                    yearRate = yr < 10 ? 0.015 : p.customFallbackReturn / 100;
+                } else {
+                    yearRate = p.customFallbackReturn / 100;
+                }
+            }
+
+            yearReturns.push({ age: currentAgeSim, r: yearRate });
+            if (realBasis) yearRate = (1 + yearRate) * (1 + infY) - 1;
+
+            let qppInc = pensionAmt(p.qppMonthlyAmt, qppAge, currentAgeSim) * idxY;
+            let oasIncGross = oasAmt(p.oasMonthlyAmt, oasAge, currentAgeSim) * idxY;
+            if (p.calcMode === 'couple') {
+                qppInc += pensionAmt(p.spouseQppMonthlyAmt, p.spouseQppStartAge, spouseAgeSim) * idxY;
+                oasIncGross += oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) * idxY;
+            }
+
+            // Other income the user expects (work, rental, business): taxed as ordinary income, not pension income.
+            let otherIncY = 0;
+            if (p.otherIncOn) {
+                const oiBase = p.otherIncListOn ? (parseFloat((p.otherIncList || {})[Math.floor(currentAgeSim)]) || 0) : (parseFloat(p.otherIncAmt) || 0);
+                otherIncY = Math.max(0, oiBase) * (p.otherIncBasis === 'year' ? 1 : idxY);
+            }
+            let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY;
+
+            // Guaranteed Income Supplement (tax-free): see gisAnnual. The first year uses this
+            // year's pensions as the income estimate; later years use last year's income without OAS.
+            let gisIncY = 0;
+            if (!p.hhRole && (p.gisOn || 'on') === 'on' && currentAgeSim >= 65 && oasIncGross > 0) {
+                const gisInc0 = gisPrevInc === null ? Math.max(0, totalPublicPens - oasIncGross) : gisPrevInc;
+                const gisCouple = p.calcMode === 'couple';
+                const spouseOas = gisCouple && spouseAgeSim >= 65 && oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) > 0;
+                if (!gisCouple) gisIncY = gisAnnual(gisInc0, 'single', taxRules, idxY);
+                else if (spouseOas) gisIncY = 2 * (gisAnnual(gisInc0, 'couple', taxRules, idxY));
+            }
+
+            // LUMP-SUM LIFE EVENTS (wedding, health crisis, etc.): funded in
+            // the most tax-efficient order — TFSA first (tax-free, no income
+            // or clawback impact), then Non-Registered (only the gain portion
+            // is taxable), and only then registered accounts as a last
+            // resort, folded into this year's regular withdrawal waterfall
+            // below so RRIF minimums and LIF caps still apply correctly.
+            // Snapshot balances BEFORE the event's pre-draw touches them —
+            // needed so the year-end growth calculation (below) compounds
+            // against the true start-of-year balance and total annual draw,
+            // rather than double-subtracting the event's portion.
+            let tfsaBalanceAtStartOfYear = simTfsa;
+            let nonRegBalanceAtStartOfYear = simNonReg;
+            const nonRegGainFrac = cgTracked
+                ? (nonRegBalanceAtStartOfYear > 0 ? Math.min(1, Math.max(0, 1 - nonRegACB / nonRegBalanceAtStartOfYear)) : 0)
+                : (p.nonRegCapitalGainsPct / 100);
+            cgRatio = nonRegGainFrac * 0.50;
+
+            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0);
+            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge);
+            let eventsThisYear = oneTimeEventsThisYear.concat(recurringEventsThisYear);
+            let eventTotalThisYear = eventsThisYear.reduce((sum, e) => sum + e.amount * idxY, 0);
+            let eventNamesThisYear = eventsThisYear.map(e => e.name || 'Unnamed event');
+            let eventDetailsThisYear = eventsThisYear.map(e => ({ name: e.name || 'Unnamed event', today: e.amount, future: e.amount * idxY, rec: recurringEventsThisYear.indexOf(e) >= 0, share: (e._share === undefined ? null : e._share), full: (e._full === undefined ? null : e._full * idxY) }));
+            let eventTfsaDraw = 0, eventNonRegDraw = 0, eventRegisteredNeed = 0;
+            if (eventTotalThisYear > 0) {
+                let remaining = eventTotalThisYear;
+                eventTfsaDraw = Math.min(simTfsa, remaining);
+                simTfsa -= eventTfsaDraw;
+                remaining -= eventTfsaDraw;
+                eventNonRegDraw = Math.min(simNonReg, remaining);
+                simNonReg -= eventNonRegDraw;
+                remaining -= eventNonRegDraw;
+                eventRegisteredNeed = remaining;
+                if (eventNamesThisYear.length) eventLog.push({ age: currentAgeSim, names: eventNamesThisYear, amount: eventTotalThisYear, viaTfsa: eventTfsaDraw, viaNonReg: eventNonRegDraw, viaRegistered: eventRegisteredNeed });
+            }
+
+            let taxableNeeded = Math.max(0, annualNetNeedY - totalPublicPens - gisIncY) + eventRegisteredNeed;
+
+            // LIRA/LIF access is jurisdiction-driven. A LIF can only be opened
+            // from the earliest age below (55 for both Quebec and federal
+            // plans), so before that age NO LIRA money is drawn — the
+            // shortfall flows on to non-registered / FTQ / TFSA instead.
+            // Quebec LIFs also have no legislated maximum from 55 (since
+            // Jan 1, 2025), so any "LIF max %" entered is ignored for
+            // Quebec; federal LIFs keep the OSFI cap entered by the user.
+            const LIF_OPEN_AGE = { quebec: 55, federal: 55 };
+            const lifJurisdiction = (p.liraJurisdiction === 'quebec') ? 'quebec' : 'federal';
+            const lifOpen = currentAgeSim >= LIF_OPEN_AGE[lifJurisdiction];
+            let forcedRrsp = simRrsp * rrifMinFactor(currentAgeSim, taxRules);
+            let forcedRlifUnlocked = simRlifUnlocked * rrifMinFactor(currentAgeSim, taxRules);
+            // A LIF opened during the simulation (retirement before 55) has no minimum in its first year.
+            const lifFirstYear = (currentAgeSim === LIF_OPEN_AGE[lifJurisdiction]) && (p.targetAge < LIF_OPEN_AGE[lifJurisdiction]);
+            let forcedLira = (lifOpen && !lifFirstYear) ? simLira * rrifMinFactor(currentAgeSim, taxRules) : 0;
+
+            let clawbackHeuristicCap = Math.max(0, taxRules.oasClawbackThreshold - totalPublicPens);
+            let rrspDraw = Math.min(simRrsp, Math.max(forcedRrsp, Math.min(taxableNeeded, clawbackHeuristicCap)));
+            // Sweep leftover dust: if a tiny balance (< $250) would remain, take it now.
+            if (simRrsp - rrspDraw > 0 && simRrsp - rrspDraw < 250) rrspDraw = simRrsp;
+            const rrspNeedBase = Math.min(simRrsp, Math.min(taxableNeeded, clawbackHeuristicCap)); // purposes only
+            let remainingTaxableNeeded = Math.max(0, taxableNeeded - rrspDraw);
+
+            // Unlocked-via-RLIF pool: same rules as regular RRSP/RRIF (CRA
+            // minimum only, no LIF maximum, freely drawable in a lump sum) —
+            // tracked separately from the original RRSP purely for reporting.
+            let rlifUnlockedDraw = Math.min(simRlifUnlocked, Math.max(forcedRlifUnlocked, remainingTaxableNeeded));
+            const rlifNeedBase = Math.min(simRlifUnlocked, remainingTaxableNeeded); // purposes only
+            let remainingAfterRlif = Math.max(0, remainingTaxableNeeded - rlifUnlockedDraw);
 
             // Two locked-in pools with different rules: the Bell DC pension is always
             // federal (OSFI maximum applies); the rest follows the chosen jurisdiction
@@ -153,7 +275,7 @@
             // Cash actually in the household's hands differs from standardTaxable
             // only for the non-reg draw: the FULL nonRegDraw is real cash received
             // (principal + gain), even though only the gain portion was taxable.
-            let totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens;
+            let totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
             let netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
             // eventTfsaDraw was already received (tax-free) and counts toward
             // meeting this year's combined target before the regular TFSA
@@ -180,7 +302,7 @@
                     const nd = nonRegDraw + extra;
                     const std = rrspDraw + rlifUnlockedDraw + liraDraw + nd * cgRatio + ftqDraw + totalPublicPens + nonRegYieldIncome;
                     const tc = taxAndClawback(std);
-                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens;
+                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens + gisIncY;
                     return { nd, std, tc, net: (cash - tc.tax.totalTax) - tc.clawback };
                 };
                 let extra;
@@ -205,7 +327,7 @@
                     taxPaid = taxResult.totalTax;
                     yearClawback = tcResult.clawback;
                     oasIncNet = oasIncGross - yearClawback;
-                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens;
+                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
                     netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
                 }
             };
@@ -227,134 +349,3 @@
             // exactly so the AFTER-TAX proceeds equal the room; the surplus is then put
             // into the TFSA by the normal surplus logic below.
             let refillR = 0, refillU = 0, refillL = 0; // purposes only: extra registered money drawn to refill the TFSA
-            const topUpFromRegistered = (gapNet, maxExtraTaxable) => {
-                if (gapNet <= 1) return;
-                const aR = Math.max(0, simRrsp - rrspDraw);
-                const aU = Math.max(0, simRlifUnlocked - rlifUnlockedDraw);
-                const aL = Math.max(0, liraCap - liraDraw);
-                let avail = aR + aU + aL;
-                if (maxExtraTaxable !== undefined && isFinite(maxExtraTaxable)) avail = Math.min(avail, maxExtraTaxable);
-                if (avail <= 0) return;
-                const baseNet = netCashFromTaxableSources;
-                const evalG = (g) => {
-                    const std = standardTaxable + g;
-                    const tc = taxAndClawback(std);
-                    return { std, tc, net: ((totalCashReceived + g) - tc.tax.totalTax) - tc.clawback };
-                };
-                let g;
-                if (evalG(avail).net - baseNet < gapNet) g = avail;
-                else {
-                    let lo = 0, hi = avail;
-                    for (let iter = 0; iter < 50; iter++) {
-                        const mid = (lo + hi) / 2;
-                        if (evalG(mid).net - baseNet < gapNet) lo = mid; else hi = mid;
-                    }
-                    g = hi;
-                }
-                if (g > 0) {
-                    const xR = Math.min(g, aR); rrspDraw += xR;
-                    const xU = Math.min(g - xR, aU); rlifUnlockedDraw += xU;
-                    const xL = g - xR - xU; liraDraw += xL;
-                    refillR += xR; refillU += xU; refillL += xL;
-                    pensionEligibleIncome = annualRregop + (currentAgeSim >= 65 ? (liraDraw + rrspDraw + rlifUnlockedDraw) : 0);
-                    const r = evalG(g);
-                    standardTaxable = r.std;
-                    tcResult = r.tc; taxResult = tcResult.tax; taxPaid = taxResult.totalTax;
-                    yearClawback = tcResult.clawback; oasIncNet = oasIncGross - yearClawback;
-                    totalCashReceived += g;
-                    netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
-                }
-            };
-            // Optional rule: no TFSA contributions in a year when the market return is zero or negative.
-            // The unused room carries forward, so the next up-year can use it.
-            const tfsaSkipThisYear = (p.tfsaSkipLossYears === 'on') && (yearRate <= 0);
-            if (p.tfsaMaxMode && p.tfsaMaxMode !== 'off' && !tfsaSkipThisYear && tfsaRoom > 1 && regularTfsaDraw === 0
-                && (netCashFromTaxableSources + tfsaDraw) >= combinedTargetThisYear - 1) {
-                const room = tfsaRoom;
-                const surplusNow = () => Math.max(0, netCashFromTaxableSources + tfsaDraw - combinedTargetThisYear);
-                // Guard: while OAS is being received, never let the TFSA refill lift taxable income
-                // past the (indexed) OAS recovery threshold. Unused room simply carries to next year,
-                // so a big refill is spread over several years.
-                const guardOn = (p.tfsaClawbackGuard || 'on') === 'on' && oasIncGross > 0;
-                const headroom = () => guardOn ? Math.max(0, personCount * taxRules.oasClawbackThreshold - standardTaxable) : undefined;
-                tuPurpose = 'refill';
-                if (p.tfsaMaxMode === 'nonreg' || p.tfsaMaxMode === 'both') topUpFromNonReg(Math.max(0, room - surplusNow()), headroom());
-                if (p.tfsaMaxMode === 'registered' || p.tfsaMaxMode === 'both') topUpFromRegistered(Math.max(0, room - surplusNow()), headroom());
-            }
-            withholdingTax = whtNow();
-            whtP = whtParts();
-            totalWithholdingTax += withholdingTax;
-            totalTaxesPaid += taxPaid;
-            totalTaxesPaidToday += taxPaid / idxY;
-            lastStandardTaxable = standardTaxable; lastOasGross = oasIncGross;
-            totalClawback += yearClawback;
-
-            let actualNetTakeHome = netCashFromTaxableSources + tfsaDraw;
-            let reinvested = 0;
-            if (actualNetTakeHome > combinedTargetThisYear + 0.01) {
-                reinvested = actualNetTakeHome - combinedTargetThisYear;
-                actualNetTakeHome = combinedTargetThisYear;
-            }
-
-            totalPortfolioRemaining = simRrsp + simRlifUnlocked + simLira + simNonReg + simFtq + simTfsa;
-            // First year spending can't be fully funded (more than 5% short) = the plan has run out.
-            // (Checked on the shortfall itself, not on the start-of-year balance, so a plan that
-            // runs dry in its final year or mid-year is caught in that year.)
-            if (actualNetTakeHome < combinedTargetThisYear * 0.98 && depletionAge === null) {
-                depletionAge = currentAgeSim;
-            }
-
-            simRrsp = growWithPeriodicWithdrawals(simRrsp, rrspDraw, yearRate, periodsPerYear);
-            simRlifUnlocked = growWithPeriodicWithdrawals(simRlifUnlocked, rlifUnlockedDraw, yearRate, periodsPerYear);
-            // Take the year's LIF draw from the unrestricted money first and only as much
-            // from the Bell pool as it has to give (its own minimum at least), never more
-            // than its maximum.
-            const otherDraw = Math.min(capOther, Math.max(0, liraDraw - forcedBell));
-            const bellDraw = Math.min(bellBal, Math.max(0, liraDraw - otherDraw));
-            simBell = growWithPeriodicWithdrawals(bellBal, bellDraw, yearRate, periodsPerYear);
-            simLira = growWithPeriodicWithdrawals(simLira, liraDraw, yearRate, periodsPerYear);
-            simBell = Math.min(simBell, simLira);
-            const reinvestToTfsa = tfsaSkipThisYear ? 0 : Math.min(reinvested, tfsaRoom);
-            const reinvestToNonReg = reinvested - reinvestToTfsa;
-            tfsaRoom -= reinvestToTfsa;
-            lastTfsaDraw = tfsaDraw;
-            simNonReg = nonRegBalanceAtStartOfYear > 0
-                ? growWithPeriodicWithdrawals(nonRegBalanceAtStartOfYear, nonRegDraw - reinvestToNonReg, yearRate, periodsPerYear)
-                : reinvestToNonReg;
-            // Cost base: shrinks in proportion to what was sold, grows by taxed income that was
-            // reinvested and by any money added; it can never exceed market value.
-            if (nonRegBalanceAtStartOfYear > 0) {
-                const acbSold = nonRegACB * Math.min(1, nonRegDraw / nonRegBalanceAtStartOfYear);
-                nonRegACB = Math.max(0, nonRegACB - acbSold) + nonRegYieldIncome + reinvestToNonReg;
-            } else {
-                nonRegACB = reinvestToNonReg;
-            }
-            nonRegACB = Math.min(nonRegACB, simNonReg);
-            simFtq = growWithPeriodicWithdrawals(simFtq, ftqDraw, yearRate, periodsPerYear);
-            simTfsa = growWithPeriodicWithdrawals(tfsaBalanceAtStartOfYear, tfsaDraw - reinvestToTfsa, yearRate, periodsPerYear);
-
-            // What each account's withdrawal was FOR. Attribution only: it re-labels the
-            // amounts above and never feeds back into any of them.
-            // Only the run that is shown needs this; the Monte Carlo trials and optimizer passes skip it.
-            const purposes = !wantPurposes ? null : attributeWithdrawalPurposes({
-                draws: { rrsp: rrspDraw, rlif: rlifUnlockedDraw, lira: liraDraw, nonReg: nonRegDraw, ftq: ftqDraw, tfsa: tfsaDraw },
-                need: { rrsp: rrspNeedBase, rlif: rlifNeedBase, lira: liraNeedBase },
-                melt: { rrsp: meltR, rlif: meltU, lira: meltL },
-                refill: { rrsp: refillR, rlif: refillU, lira: refillL },
-                eventNonReg: eventNonRegDraw, eventTfsa: eventTfsaDraw, eventRegisteredNeed: eventRegisteredNeed,
-                gapNonReg: nonRegGapExtra, refillNonReg: nonRegRefillExtra,
-                tax: taxPaid + yearClawback, pensionExcess: Math.max(0, totalPublicPens - annualNetNeedY),
-                rlifUnlock: rlifTransferThisYear, reinvestToTfsa: reinvestToTfsa, reinvestToNonReg: reinvestToNonReg,
-                eventNames: eventNamesThisYear, eventDetails: eventDetailsThisYear
-            });
-            scheduleRows.push({
-                age: currentAgeSim, rate: yearRate, homeSaleNet: hsNet, homeSaleTfsa: hsTfsa, homeSaleNon: hsNon,
-                rrspDraw, simRrsp, liraDraw, simLira, nonRegDraw, simNonReg,
-                ftqDraw, simFtq, tfsaDraw, simTfsa,
-                rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
-                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
-                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
-                splitBase: standardTaxable, splitElig: pensionEligibleIncome, splitAdj,
-                eventTotalThisYear, eventNamesThisYear, eventDetailsThisYear, purposes
-            });
-        }

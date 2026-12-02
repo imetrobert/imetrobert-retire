@@ -1,4 +1,76 @@
-[index.html lines 3332-3692; generated piece, edit index.html itself]
+[index.html lines 3271-3609; generated piece, edit index.html itself]
+
+    function applyTrackerImport() {
+        const box = document.getElementById('trackerImportPreview');
+        if (!pendingTrackerImport) { previewTrackerImport(); return; }
+        const applied = [], appliedKeys = [];
+        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
+            if (!tick.checked) return;
+            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
+            const v = pendingTrackerImport.values[f.key];
+            if (!f || v === null || v === undefined) return;
+            const el = document.getElementById(f.id);
+            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            applied.push(f.label);
+            appliedKeys.push(f.key);
+        });
+        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
+        let lockedVol = false;
+        if (appliedKeys.indexOf('mcVolatility') >= 0) {
+            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
+            if (ps) {
+                portfolioStats = ps;
+                updateMcVolAvailability();
+                document.getElementById('mcVolBasis').value = 'recent';
+                document.getElementById('mcVolSource').value = 'portfolio';
+                applyMcVolSource();
+                lockedVol = true;
+            }
+        }
+        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
+        box.innerHTML = applied.length
+            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
+            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
+        document.getElementById('trackerApplyBtn').style.display = 'none';
+        pendingTrackerImport = null;
+        document.getElementById('trackerImportJson').value = '';
+    }
+
+    function editProfile() { showStep(1); }
+
+    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
+    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
+
+    function getFormProfile() {
+        // Reuse the id of whatever profile is currently loaded so repeated
+        // "Save" clicks while working through the wizard update the SAME
+        // archived entry instead of creating a pile of partial in-progress
+        // saves. A new id is only minted the first time this browser saves,
+        // or after "New Scenario" is used to intentionally start a fresh one.
+        let existingId = null;
+        try {
+            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (existing && existing.id) existingId = existing.id;
+        } catch (e) { /* fall through to minting a new id */ }
+
+        return {
+            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+            timestamp: new Date().toLocaleString(),
+            timestampMs: Date.now(),
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            alreadyRetired: document.getElementById('alreadyRetired').checked,
+            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
+            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
+            spendFrequency: document.getElementById('spendFrequency').value,
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct) })),
 
             currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
             contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
@@ -266,97 +338,3 @@
         } catch (e) { /* the status line below still tells the truth about what is stored */ }
         updateSaveStatus();
     }
-
-    function updateSaveStatus() {
-        const el = document.getElementById('saveResultsStatus');
-        if (!el) return;
-        updateCloudNote();
-        const nameBox = document.getElementById('resultsProfileName');
-        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
-        let cur = null;
-        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
-        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
-        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
-        if (cur.savedExplicitly && cur.dirty) {
-            el.style.color = '#a16207';
-            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
-            return;
-        }
-        if (cur.savedExplicitly) {
-            el.style.color = '#166534';
-            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
-                '. Your profile setup and these results are under "Manage Saved Profiles".';
-        } else {
-            el.style.color = '#a16207';
-            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
-        }
-    }
-
-    function showSaveBadge(msg) {
-        const badge = document.getElementById('saveBadge');
-        badge.innerText = "✓ " + msg;
-        badge.style.display = 'block';
-        setTimeout(() => { badge.style.display = 'none'; }, 3000);
-    }
-
-    // ---- Saved Profiles Manager: names, rename, delete -------------------
-    // Delete uses an inline two-tap confirmation (not window.confirm, which
-    // some iPhone browsers/web views silently block). Deleting also clears
-    // the "currently loaded" pointer if it was that profile, so the next
-    // Calculate can't quietly re-create it.
-    let pendingDeleteId = null;
-    let renamingId = null;
-
-    function escHtml(t) {
-        return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-    function getAllProfiles() {
-        try { return JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}'); } catch (e) { return {}; }
-    }
-    function putAllProfiles(all) {
-        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(all));
-    }
-
-    // ---- Device vs cloud status per scenario --------------------------------
-    // The cloud copy is encrypted, so this page cannot read it. Instead it remembers a fingerprint of
-    // each scenario at the moment it was last saved to the cloud FROM THIS DEVICE and compares it.
-    let justSavedId = null;
-    const SYNC_KEY = 'csl_all_profiles_v2026_cloudsync';
-    function planSig(p) {
-        const c = Object.assign({}, p);
-        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty'].forEach(k => delete c[k]);
-        const norm = v => Array.isArray(v) ? v.map(norm) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => (o[k] = norm(v[k]), o), {}) : v;
-        const str = JSON.stringify(norm(c));
-        let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
-        return String(h) + ':' + str.length;
-    }
-    function getSyncMap() { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } }
-    window.planCloudMark = function (p) {
-        try { const m = getSyncMap(); m[p.id] = planSig(p); localStorage.setItem(SYNC_KEY, JSON.stringify(m)); } catch (e) { /* status just stays unknown */ }
-    };
-    // For the cloud list: how does this device's copy of the same scenario compare with the cloud one?
-    window.planDeviceState = function (cloudP) {
-        const dv = cloudP && getAllProfiles()[cloudP.id];
-        if (!dv) return 'none';
-        return planSig(dv) === planSig(cloudP) ? 'same' : 'diff';
-    };
-
-    function renderProfileManager() {
-        renderCloudBox();
-        const container = document.getElementById('profileListContainer');
-        const allProfiles = getAllProfiles();
-        const keys = Object.keys(allProfiles).sort((a, b) => (allProfiles[b].timestampMs || 0) - (allProfiles[a].timestampMs || 0));
-
-        if (keys.length === 0) {
-            container.innerHTML = '<p>No saved profiles archived yet.</p>';
-            return;
-        }
-        let html = '';
-        const syncMap = getSyncMap();
-        let latestId = null, latestMs = 0;
-        keys.forEach(k => { const p = allProfiles[k]; if (p.savedExplicitly && (p.explicitSavedMs || 0) > latestMs) { latestMs = p.explicitSavedMs; latestId = k; } });
-        keys.forEach((k, i) => {
-            const p = allProfiles[k];
-            const isJust = justSavedId === k, isLatest = isJust || (k === latestId && Date.now() - latestMs < 24 * 3600 * 1000);
-            const sync = !syncMap[k] ? 'none' : (syncMap[k] === planSig(p) ? 'same' : 'diff');
-            const btn = 'padding:6px 12px; font-size:12px;';

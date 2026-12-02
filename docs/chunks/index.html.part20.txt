@@ -1,4 +1,21 @@
-[index.html lines 6528-6764; generated piece, edit index.html itself]
+[index.html lines 6551-6792; generated piece, edit index.html itself]
+    function hhRollover(rules) {
+        const A = HH.plans.me, B = HH.plans.sp, nA = A.run.scheduleRows.length, nB = B.run.scheduleRows.length;
+        if (nA === nB || !nA || !nB) return;
+        const dead = nA < nB ? 'me' : 'sp', live = dead === 'me' ? 'sp' : 'me', d = Math.min(nA, nB);
+        const D = hhRerun(HH.plans[dead], rules, { hhRollover: true }), e = D.run.endState;
+        const pct = Math.min(100, Math.max(40, parseFloat(HH.survPct) || 75));
+        const sv = { yr: d, need: getAnnualNetNeed(HH.me) * pct / 100, idx: e.idx, rrsp: e.rrsp, rlif: e.rlif, lira: e.lira, pool: e.pool, non: e.non, acb: e.acb, ftq: e.ftq, tfsa: e.tfsa };
+        const S = hhRerun(HH.plans[live], rules, { hhSurv: sv });
+        HH.plans[dead] = D; HH.plans[live] = S; HH.prof.me = HH.plans.me.p; HH.prof.sp = HH.plans.sp.p;
+        HH.rollInfo = { dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+    }
+    function hhSetRoll() {
+        HH.roll = document.getElementById('hhRollChk').checked ? 'on' : 'off';
+        const v = parseFloat(document.getElementById('hhSurvIn').value);
+        HH.survPct = isNaN(v) ? 75 : Math.min(100, Math.max(40, Math.round(v)));
+        hhCalculate('house');
+    }
     function hhRollBlock(fmt) {
         const on = HH.roll !== 'off', inf = HH.rollInfo;
         let h = '<div class="hh-split"><label class="hh-pis"><input type="checkbox" id="hhRollChk"' + (on ? ' checked' : '') + ' onchange="hhSetRoll()"> Model spousal rollover when the first spouse dies</label>'
@@ -224,15 +241,3 @@
     function expMult(f) { return f === 'weekly' ? 52 : f === 'yearly' ? 1 : 12; }
     function expFreqOf(i, fallback) { return (i && (i.freq === 'weekly' || i.freq === 'monthly' || i.freq === 'yearly')) ? i.freq : (fallback === 'weekly' || fallback === 'yearly' ? fallback : 'monthly'); }
     // total of the list in the unit 'unit' (monthly/weekly/yearly): every row is converted from its own frequency
-    function expTotal(items, unit) { let t = 0; (items || []).forEach(i => { t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)); }); return Math.round(t / expMult(unit) * 100) / 100; }
-    function expClean(items, fallback) {
-        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null }))
-            .filter(i => i.amount > 0).slice(0, 60);
-    }
-    // "Just me" but living with a spouse/others: each expense has a "Your %" (blank = 100%); only your share drives spending.
-    function expShareMode() { const la = document.getElementById('livesAlone'); return !hhIsCouple() && !!la && la.value === 'no'; }
-    function expSpend(items, unit) {
-        if (!expShareMode()) return expTotal(items, unit);
-        let t = 0; (items || []).forEach(i => { const pc = (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100; t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)) * pc / 100; });
-        return Math.round(t / expMult(unit) * 100) / 100;
-    }

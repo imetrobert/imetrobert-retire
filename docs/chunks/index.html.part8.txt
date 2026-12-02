@@ -1,4 +1,41 @@
-[index.html lines 2538-2970; generated piece, edit index.html itself]
+[index.html lines 2512-2899; generated piece, edit index.html itself]
+
+    // Validates the shape of a pasted rules object before accepting it, so a
+    // malformed or incomplete paste can't silently corrupt the tax engine.
+    function validateTaxRulesShape(r) {
+        const errors = [];
+        const numFields = ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedCreditRate',
+            'fedAgeAmountMax', 'fedAgeAmountThreshold', 'fedAgeAmountReductionRate', 'fedPensionAmountMax',
+            'qcAbatementRate', 'qcBpa', 'qcCreditRate', 'oasClawbackThreshold', 'oasClawbackRate'];
+        numFields.forEach(f => { if (typeof r[f] !== 'number' || isNaN(r[f])) errors.push('missing/invalid "' + f + '"'); });
+        if (!Array.isArray(r.fedBrackets) || r.fedBrackets.length !== 5) errors.push('"fedBrackets" must be an array of 5 {upTo, rate} entries');
+        else r.fedBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 4 && typeof b.upTo !== 'number')) errors.push('fedBrackets[' + i + '] malformed'); });
+        if (!Array.isArray(r.qcBrackets) || r.qcBrackets.length !== 4) errors.push('"qcBrackets" must be an array of 4 {upTo, rate} entries');
+        else r.qcBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 3 && typeof b.upTo !== 'number')) errors.push('qcBrackets[' + i + '] malformed'); });
+        // Newer fields are optional (older prompts won't return them) but must be valid when present.
+        ['qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold', 'qcSeniorReductionRate', 'rrifMinRate95Plus', 'fedLifReferenceRate'].forEach(f => {
+            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
+        });
+        ['withholdingTier1Max', 'withholdingTier2Max', 'withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
+            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
+        });
+        ['withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
+            if (typeof r[f] === 'number' && (r[f] < 0 || r[f] > 0.5)) errors.push('"' + f + '" must be a decimal like 0.15');
+        });
+        if (typeof r.withholdingTier1Max === 'number' && typeof r.withholdingTier2Max === 'number' && r.withholdingTier1Max >= r.withholdingTier2Max) errors.push('"withholdingTier1Max" must be smaller than "withholdingTier2Max"');
+        if (r.inflationLongRunRate !== undefined && (typeof r.inflationLongRunRate !== 'number' || isNaN(r.inflationLongRunRate) || r.inflationLongRunRate < 0 || r.inflationLongRunRate > 0.2)) errors.push('"inflationLongRunRate" must be a decimal like 0.02');
+        if (r.inflationNearTermPath !== undefined && (!Array.isArray(r.inflationNearTermPath) || r.inflationNearTermPath.some(x => typeof x !== 'number' || isNaN(x) || x < 0 || x > 0.2))) errors.push('"inflationNearTermPath" must be a list of decimals like [0.021]');
+        if (r.rrifMinRates !== undefined) {
+            if (typeof r.rrifMinRates !== 'object' || r.rrifMinRates === null) errors.push('"rrifMinRates" must be an object keyed by age 71-94');
+            else for (let a = 71; a <= 94; a++) {
+                const v = r.rrifMinRates[String(a)];
+                if (typeof v !== 'number' || isNaN(v) || v <= 0 || v > 1) errors.push('rrifMinRates["' + a + '"] must be a decimal between 0 and 1');
+            }
+        }
+        if (typeof r.rrifMinRate95Plus === 'number' && (r.rrifMinRate95Plus <= 0 || r.rrifMinRate95Plus > 1)) errors.push('"rrifMinRate95Plus" must be a decimal between 0 and 1');
+        if (typeof r.fedLifReferenceRate === 'number' && (r.fedLifReferenceRate <= 0 || r.fedLifReferenceRate > 0.2)) errors.push('"fedLifReferenceRate" must be a decimal like 0.0349');
+        return errors;
+    }
 
     function importTaxRulesFromJson() {
         const statusEl = document.getElementById('importStatusMsg');
@@ -349,86 +386,4 @@
             });
         }
         return events;
-    }
-
-    function clearEvent(n) {
-        document.getElementById('event' + n + 'Name').value = '';
-        document.getElementById('event' + n + 'Amount').value = 0;
-        document.getElementById('event' + n + 'Age').value = '';
-        document.getElementById('event' + n + 'Month').value = 1;
-        hhSetPct('event' + n + 'Pct', null);
-    }
-
-    // Recurring events: same idea as one-time events, but active for every
-    // year from startAge through endAge (inclusive) instead of a single age.
-    function populateRecurringEvents(recurringEvents) {
-        for (let n = 1; n <= 10; n++) {
-            const e = recurringEvents[n - 1] || {};
-            document.getElementById('recur' + n + 'Name').value = e.name || '';
-            document.getElementById('recur' + n + 'Amount').value = e.amount || 0;
-            document.getElementById('recur' + n + 'StartAge').value = e.startAge || '';
-            document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
-            document.getElementById('recur' + n + 'Month').value = e.month || 1;
-            hhSetPct('recur' + n + 'Pct', e.pct);
-        }
-    }
-
-    function collectRecurringEvents() {
-        const events = [];
-        for (let n = 1; n <= 10; n++) {
-            const startAge = parseFloat(document.getElementById('recur' + n + 'StartAge').value) || 0;
-            let endAge = parseFloat(document.getElementById('recur' + n + 'EndAge').value) || 0;
-            // A mistakenly lower end age becomes a single-year event at
-            // startAge rather than silently matching no year at all.
-            if (endAge < startAge) endAge = startAge;
-            events.push({
-                name: document.getElementById('recur' + n + 'Name').value.trim(),
-                amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
-                startAge, endAge,
-                month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
-                pct: hhPctVal('recur' + n + 'Pct')
-            });
-        }
-        return events;
-    }
-
-    function clearRecurringEvent(n) {
-        document.getElementById('recur' + n + 'Name').value = '';
-        document.getElementById('recur' + n + 'Amount').value = 0;
-        document.getElementById('recur' + n + 'StartAge').value = '';
-        document.getElementById('recur' + n + 'EndAge').value = '';
-        document.getElementById('recur' + n + 'Month').value = 1;
-        hhSetPct('recur' + n + 'Pct', null);
-    }
-
-    function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
-        document.getElementById('spouseBlock').style.display = 'none';
-        document.getElementById('spouseAssetBlock').style.display = 'none';
-        if (typeof hhOnMode === 'function') hhOnMode();
-    }
-
-    function toggleReturnSubConfigs() {
-        const model = document.getElementById('returnModel').value;
-        document.getElementById('flatConfigBox').style.display = model === 'flat' ? 'block' : 'none';
-        document.getElementById('mcConfigBox').style.display = model === 'montecarlo' ? 'block' : 'none';
-        document.getElementById('mcImportHint').style.display = model === 'montecarlo' ? 'block' : 'none';
-        document.getElementById('customConfigBox').style.display = model === 'custom' ? 'block' : 'none';
-    }
-
-    function updateSpendFrequencyLabel() {
-        const freq = document.getElementById('spendFrequency').value;
-        document.getElementById('spendAmountLabel').innerText = 'Everyday spending you want each ' + freqWord(freq) + ', after tax ($)';
-        document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
-    }
-
-    function toggleRlifBlock() {
-        const jurisdiction = document.getElementById('liraJurisdiction').value;
-        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
-        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
-        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
-        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
-        if (!federalMoney) {
-            document.getElementById('rlifUnlockEnabled').checked = false;
-            toggleRlifFields();
-        }
     }

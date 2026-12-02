@@ -1,4 +1,98 @@
-[index.html lines 3693-4101; generated piece, edit index.html itself]
+[index.html lines 3610-4002; generated piece, edit index.html itself]
+
+    function updateSaveStatus() {
+        const el = document.getElementById('saveResultsStatus');
+        if (!el) return;
+        updateCloudNote();
+        const nameBox = document.getElementById('resultsProfileName');
+        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
+        let cur = null;
+        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
+        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
+        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
+        if (cur.savedExplicitly && cur.dirty) {
+            el.style.color = '#a16207';
+            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
+            return;
+        }
+        if (cur.savedExplicitly) {
+            el.style.color = '#166534';
+            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
+                '. Your profile setup and these results are under "Manage Saved Profiles".';
+        } else {
+            el.style.color = '#a16207';
+            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
+        }
+    }
+
+    function showSaveBadge(msg) {
+        const badge = document.getElementById('saveBadge');
+        badge.innerText = "✓ " + msg;
+        badge.style.display = 'block';
+        setTimeout(() => { badge.style.display = 'none'; }, 3000);
+    }
+
+    // ---- Saved Profiles Manager: names, rename, delete -------------------
+    // Delete uses an inline two-tap confirmation (not window.confirm, which
+    // some iPhone browsers/web views silently block). Deleting also clears
+    // the "currently loaded" pointer if it was that profile, so the next
+    // Calculate can't quietly re-create it.
+    let pendingDeleteId = null;
+    let renamingId = null;
+
+    function escHtml(t) {
+        return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function getAllProfiles() {
+        try { return JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}'); } catch (e) { return {}; }
+    }
+    function putAllProfiles(all) {
+        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(all));
+    }
+
+    // ---- Device vs cloud status per scenario --------------------------------
+    // The cloud copy is encrypted, so this page cannot read it. Instead it remembers a fingerprint of
+    // each scenario at the moment it was last saved to the cloud FROM THIS DEVICE and compares it.
+    let justSavedId = null;
+    const SYNC_KEY = 'csl_all_profiles_v2026_cloudsync';
+    function planSig(p) {
+        const c = Object.assign({}, p);
+        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty'].forEach(k => delete c[k]);
+        const norm = v => Array.isArray(v) ? v.map(norm) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => (o[k] = norm(v[k]), o), {}) : v;
+        const str = JSON.stringify(norm(c));
+        let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+        return String(h) + ':' + str.length;
+    }
+    function getSyncMap() { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } }
+    window.planCloudMark = function (p) {
+        try { const m = getSyncMap(); m[p.id] = planSig(p); localStorage.setItem(SYNC_KEY, JSON.stringify(m)); } catch (e) { /* status just stays unknown */ }
+    };
+    // For the cloud list: how does this device's copy of the same scenario compare with the cloud one?
+    window.planDeviceState = function (cloudP) {
+        const dv = cloudP && getAllProfiles()[cloudP.id];
+        if (!dv) return 'none';
+        return planSig(dv) === planSig(cloudP) ? 'same' : 'diff';
+    };
+
+    function renderProfileManager() {
+        renderCloudBox();
+        const container = document.getElementById('profileListContainer');
+        const allProfiles = getAllProfiles();
+        const keys = Object.keys(allProfiles).sort((a, b) => (allProfiles[b].timestampMs || 0) - (allProfiles[a].timestampMs || 0));
+
+        if (keys.length === 0) {
+            container.innerHTML = '<p>No saved profiles archived yet.</p>';
+            return;
+        }
+        let html = '';
+        const syncMap = getSyncMap();
+        let latestId = null, latestMs = 0;
+        keys.forEach(k => { const p = allProfiles[k]; if (p.savedExplicitly && (p.explicitSavedMs || 0) > latestMs) { latestMs = p.explicitSavedMs; latestId = k; } });
+        keys.forEach((k, i) => {
+            const p = allProfiles[k];
+            const isJust = justSavedId === k, isLatest = isJust || (k === latestId && Date.now() - latestMs < 24 * 3600 * 1000);
+            const sync = !syncMap[k] ? 'none' : (syncMap[k] === planSig(p) ? 'same' : 'diff');
+            const btn = 'padding:6px 12px; font-size:12px;';
             const syncBtn = (sync === 'same' || !cloudOn()) ? '' : `<button type="button" style="${btn}" data-act="sync" data-id="${escHtml(k)}">Sync to cloud</button>`;
             const syncHtml = !cloudOn() ? '' : sync === 'same' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#dcfce7; color:#166534; font-size:12px; font-weight:600;">☁ Same on this device and in the cloud</span>'
                 : sync === 'diff' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#ffedd5; color:#9a3412; font-size:12px; font-weight:600;">⚠ Newer on this device than in the cloud</span>'
@@ -298,113 +392,3 @@
         const acct = {};
         PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
         const draw = k => Math.max(0, c.draws[k] || 0);
-
-        // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
-        // the draw that was sized to meet spending, and whatever the minimum forced on top.
-        ['rrsp', 'rlif', 'lira'].forEach(k => {
-            const a = acct[k], d = draw(k);
-            a.refill = Math.min(d, c.refill[k] || 0);
-            a.melt = Math.min(d - a.refill, c.melt[k] || 0);
-            const base = d - a.refill - a.melt;
-            a.need = Math.min(base, c.need[k] || 0);
-            a.forced = base - a.need;
-        });
-        acct.ftq.need = draw('ftq');
-        {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
-            const a = acct.nonReg, d = draw('nonReg');
-            a.event = Math.min(d, c.eventNonReg || 0);
-            a.refill = Math.min(d - a.event, c.refillNonReg || 0);
-            a.gap = Math.min(d - a.event - a.refill, c.gapNonReg || 0);
-            a.need = d - a.event - a.refill - a.gap;
-        }
-        {   // TFSA: the event draw, then the after-tax gap-fill.
-            const a = acct.tfsa, d = draw('tfsa');
-            a.event = Math.min(d, c.eventTfsa || 0);
-            a.gap = d - a.event;
-        }
-
-        // Spending-sized draws: living costs first, the registered part of an event after.
-        const order = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
-        const needTotal = order.reduce((t, k) => t + acct[k].need, 0);
-        const eventFromNeed = Math.min(needTotal, Math.max(0, c.eventRegisteredNeed || 0));
-        let incomeLeft = needTotal - eventFromNeed;
-        order.forEach(k => {
-            const inc = Math.min(acct[k].need, incomeLeft);
-            incomeLeft -= inc;
-            acct[k].income = inc;
-            acct[k].eventNeed = acct[k].need - inc;
-        });
-
-        // The tax bill is paid from cash beyond spending, so cash beyond spending is "tax" until
-        // the bill is covered, in this order: pension income above everyday spending, the gap-fill
-        // draws, forced minimums, the planned melt-down, then TFSA top-ups. Only what is left
-        // after the tax bill genuinely left the account without being spent — that is the
-        // transfer. A gap-fill draw larger than the tax went to living costs (an account ran
-        // short), so that remainder is income, not tax.
-        const taxBill = Math.max(0, c.tax || 0);
-        let taxLeft = Math.max(0, taxBill - Math.max(0, c.pensionExcess || 0));
-        const sumOf = f => PURPOSE_ACCOUNTS.reduce((t, k) => t + acct[k][f], 0);
-        const gapTotal = acct.nonReg.gap + acct.tfsa.gap;
-        const gapToTax = Math.min(gapTotal, taxLeft);
-        taxLeft -= gapToTax;
-        const forcedTotal = sumOf('forced');
-        const forcedToTax = Math.min(forcedTotal, taxLeft);
-        taxLeft -= forcedToTax;
-        const meltTotal = sumOf('melt');
-        const meltToTax = Math.min(meltTotal, taxLeft);
-        taxLeft -= meltToTax;
-        const refillTotal = sumOf('refill');
-        const refillToTax = Math.min(refillTotal, taxLeft);
-
-        const dest = [];
-        if ((c.reinvestToTfsa || 0) > 0.5) dest.push('TFSA');
-        if ((c.reinvestToNonReg || 0) > 0.5) dest.push('Non-reg');
-        const out = {};
-        PURPOSE_ACCOUNTS.forEach(k => {
-            const a = acct[k];
-            const share = (mine, total, used) => (total > 0 ? mine * used / total : 0);
-            const gapTax = share(a.gap, gapTotal, gapToTax);
-            const forcedTax = share(a.forced, forcedTotal, forcedToTax);
-            const meltTax = share(a.melt, meltTotal, meltToTax);
-            const refillTax = share(a.refill, refillTotal, refillToTax);
-            const forcedSurplus = a.forced - forcedTax, meltLeft = a.melt - meltTax, refillLeft = a.refill - refillTax;
-            const o = {
-                income: a.income + (a.gap - gapTax),
-                event: a.event + a.eventNeed,
-                tax: gapTax + forcedTax + meltTax + refillTax,
-                transfer: forcedSurplus + meltLeft + refillLeft,
-                tags: [],
-                taxTags: []
-            };
-            if (meltLeft > 0.5) o.tags.push('melt-down');
-            if (refillLeft > 0.5) o.tags.push('→ TFSA');
-            if (forcedSurplus > 0.5) o.tags.push(dest.length ? 'surplus → ' + dest.join(' / ') : 'above spending need');
-            if (meltTax > 0.5) o.taxTags.push('tax on melt-down');
-            // Guard: whatever float dust is left goes where it belongs by construction, and the
-            // four always add back to the draw.
-            Object.keys(o).forEach(f => { if (typeof o[f] === 'number' && o[f] < 0 && o[f] > -1e-6) o[f] = 0; });
-            const sum = o.income + o.event + o.tax + o.transfer, d = draw(k);
-            if (Math.abs(sum - d) > 1e-6) o.income += d - sum;
-            out[k] = o;
-        });
-        const eventTotal = PURPOSE_ACCOUNTS.reduce((t, k) => t + out[k].event, 0);
-        out.eventNames = eventTotal > 0.5 ? (c.eventNames || []).slice() : [];
-        out.rlifUnlock = c.rlifUnlock || 0;
-        out.reinvestToTfsa = c.reinvestToTfsa || 0;
-        out.reinvestToNonReg = c.reinvestToNonReg || 0;
-        return out;
-    }
-
-    // Round parts to whole dollars so they add to the (rounded) total shown for the cell.
-    function roundToTotal(values, total) {
-        const target = Math.round(total);
-        const out = values.map(v => Math.floor(Math.max(0, v) + 1e-9));
-        let diff = target - out.reduce((a, b) => a + b, 0);
-        const byFraction = values.map((v, i) => ({ i, f: Math.max(0, v) - out[i] })).sort((a, b) => b.f - a.f);
-        for (let k = 0; diff > 0 && byFraction.length; k++, diff--) out[byFraction[k % byFraction.length].i]++;
-        for (let k = 0; diff < 0 && k < 1000; k++, diff++) {
-            let big = 0; out.forEach((v, i) => { if (v > out[big]) big = i; });
-            if (out[big] > 0) out[big]--;
-        }
-        return out;
-    }

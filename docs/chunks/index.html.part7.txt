@@ -1,4 +1,4 @@
-[index.html lines 2123-2537; generated piece, edit index.html itself]
+[index.html lines 2123-2511; generated piece, edit index.html itself]
 
 
             <div class="btn-group step-nav" id="evBar">
@@ -58,6 +58,12 @@
             qcAloneAmount: 2172,
             qcSeniorReductionThreshold: 42955,
             qcSeniorReductionRate: 0.1875,
+            // Guaranteed Income Supplement (canada.ca, ESDC table 5, October to December 2026; indexed quarterly).
+            // Maximum monthly amounts include the top-up; top-up cut-offs are the incomes where the top-up ends.
+            gisSingleMaxMonthly: 1138.90,
+            gisSingleTopupCutoff: 10496,
+            gisCoupleMaxMonthly: 685.56,
+            gisCoupleTopupCutoff: 8800,
             // RRIF/LIF minimum withdrawal factors (CRA, % of Jan 1 balance).
             // Under 71 the legislated formula 1 / (90 - age) is used instead.
             rrifMinRates: {
@@ -126,6 +132,7 @@ Look up and return these exact figures:
 - The interest rate OSFI uses for the first 15 years of its federal LIF/RLIF maximum-withdrawal formula for this year (published in OSFI's annual LIF maximum guidance; it was 0.0349 for 2026). As a check, OSFI's published maximum for a person aged 65 on December 31 of the prior year should be about 6.03% for 2026.
 
 Set "taxYear" to the tax year these figures are for (for example 2027).
+Also return the Guaranteed Income Supplement figures from canada.ca (Old Age Security payment amounts, most recent quarter): the maximum monthly GIS for a single person who receives OAS (gisSingleMaxMonthly) and its annual income cut-off for top-ups (gisSingleTopupCutoff), and the maximum monthly GIS for a person whose spouse also receives OAS (gisCoupleMaxMonthly) and its top-up cut-off (gisCoupleTopupCutoff).
 
 Return ONLY a single JSON object inside one fenced code block, formatted exactly like this, with no other text, comments, or explanation inside the code block:
 
@@ -133,6 +140,10 @@ Return ONLY a single JSON object inside one fenced code block, formatted exactly
 {
   "verifiedDate": "${todayStr}",
   "taxYear": 2026,
+  "gisSingleMaxMonthly": 1138.90,
+  "gisSingleTopupCutoff": 10496,
+  "gisCoupleMaxMonthly": 685.56,
+  "gisCoupleTopupCutoff": 8800,
   "fedBpaFull": 16452,
   "fedBpaReduced": 14829,
   "fedBpaPhaseStart": 181440,
@@ -377,40 +388,3 @@ The numbers in that example are placeholders from a prior year — replace every
     }
     document.addEventListener('DOMContentLoaded', () => setTimeout(rulesStaleCheck, 0));
     new MutationObserver(() => { if (document.getElementById('rulesStaleBanner')) rulesStaleCheck(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['lang'] });  // redraw in the new language
-
-    // Validates the shape of a pasted rules object before accepting it, so a
-    // malformed or incomplete paste can't silently corrupt the tax engine.
-    function validateTaxRulesShape(r) {
-        const errors = [];
-        const numFields = ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedCreditRate',
-            'fedAgeAmountMax', 'fedAgeAmountThreshold', 'fedAgeAmountReductionRate', 'fedPensionAmountMax',
-            'qcAbatementRate', 'qcBpa', 'qcCreditRate', 'oasClawbackThreshold', 'oasClawbackRate'];
-        numFields.forEach(f => { if (typeof r[f] !== 'number' || isNaN(r[f])) errors.push('missing/invalid "' + f + '"'); });
-        if (!Array.isArray(r.fedBrackets) || r.fedBrackets.length !== 5) errors.push('"fedBrackets" must be an array of 5 {upTo, rate} entries');
-        else r.fedBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 4 && typeof b.upTo !== 'number')) errors.push('fedBrackets[' + i + '] malformed'); });
-        if (!Array.isArray(r.qcBrackets) || r.qcBrackets.length !== 4) errors.push('"qcBrackets" must be an array of 4 {upTo, rate} entries');
-        else r.qcBrackets.forEach((b, i) => { if (typeof b.rate !== 'number' || (i < 3 && typeof b.upTo !== 'number')) errors.push('qcBrackets[' + i + '] malformed'); });
-        // Newer fields are optional (older prompts won't return them) but must be valid when present.
-        ['qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold', 'qcSeniorReductionRate', 'rrifMinRate95Plus', 'fedLifReferenceRate'].forEach(f => {
-            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
-        });
-        ['withholdingTier1Max', 'withholdingTier2Max', 'withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
-            if (r[f] !== undefined && (typeof r[f] !== 'number' || isNaN(r[f]))) errors.push('invalid "' + f + '"');
-        });
-        ['withholdingFedRate1', 'withholdingFedRate2', 'withholdingFedRate3', 'withholdingQcRate'].forEach(f => {
-            if (typeof r[f] === 'number' && (r[f] < 0 || r[f] > 0.5)) errors.push('"' + f + '" must be a decimal like 0.15');
-        });
-        if (typeof r.withholdingTier1Max === 'number' && typeof r.withholdingTier2Max === 'number' && r.withholdingTier1Max >= r.withholdingTier2Max) errors.push('"withholdingTier1Max" must be smaller than "withholdingTier2Max"');
-        if (r.inflationLongRunRate !== undefined && (typeof r.inflationLongRunRate !== 'number' || isNaN(r.inflationLongRunRate) || r.inflationLongRunRate < 0 || r.inflationLongRunRate > 0.2)) errors.push('"inflationLongRunRate" must be a decimal like 0.02');
-        if (r.inflationNearTermPath !== undefined && (!Array.isArray(r.inflationNearTermPath) || r.inflationNearTermPath.some(x => typeof x !== 'number' || isNaN(x) || x < 0 || x > 0.2))) errors.push('"inflationNearTermPath" must be a list of decimals like [0.021]');
-        if (r.rrifMinRates !== undefined) {
-            if (typeof r.rrifMinRates !== 'object' || r.rrifMinRates === null) errors.push('"rrifMinRates" must be an object keyed by age 71-94');
-            else for (let a = 71; a <= 94; a++) {
-                const v = r.rrifMinRates[String(a)];
-                if (typeof v !== 'number' || isNaN(v) || v <= 0 || v > 1) errors.push('rrifMinRates["' + a + '"] must be a decimal between 0 and 1');
-            }
-        }
-        if (typeof r.rrifMinRate95Plus === 'number' && (r.rrifMinRate95Plus <= 0 || r.rrifMinRate95Plus > 1)) errors.push('"rrifMinRate95Plus" must be a decimal between 0 and 1');
-        if (typeof r.fedLifReferenceRate === 'number' && (r.fedLifReferenceRate <= 0 || r.fedLifReferenceRate > 0.2)) errors.push('"fedLifReferenceRate" must be a decimal like 0.0349');
-        return errors;
-    }

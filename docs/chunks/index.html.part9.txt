@@ -1,4 +1,86 @@
-[index.html lines 2971-3331; generated piece, edit index.html itself]
+[index.html lines 2900-3270; generated piece, edit index.html itself]
+
+    function clearEvent(n) {
+        document.getElementById('event' + n + 'Name').value = '';
+        document.getElementById('event' + n + 'Amount').value = 0;
+        document.getElementById('event' + n + 'Age').value = '';
+        document.getElementById('event' + n + 'Month').value = 1;
+        hhSetPct('event' + n + 'Pct', null);
+    }
+
+    // Recurring events: same idea as one-time events, but active for every
+    // year from startAge through endAge (inclusive) instead of a single age.
+    function populateRecurringEvents(recurringEvents) {
+        for (let n = 1; n <= 10; n++) {
+            const e = recurringEvents[n - 1] || {};
+            document.getElementById('recur' + n + 'Name').value = e.name || '';
+            document.getElementById('recur' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('recur' + n + 'StartAge').value = e.startAge || '';
+            document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
+            document.getElementById('recur' + n + 'Month').value = e.month || 1;
+            hhSetPct('recur' + n + 'Pct', e.pct);
+        }
+    }
+
+    function collectRecurringEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            const startAge = parseFloat(document.getElementById('recur' + n + 'StartAge').value) || 0;
+            let endAge = parseFloat(document.getElementById('recur' + n + 'EndAge').value) || 0;
+            // A mistakenly lower end age becomes a single-year event at
+            // startAge rather than silently matching no year at all.
+            if (endAge < startAge) endAge = startAge;
+            events.push({
+                name: document.getElementById('recur' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
+                startAge, endAge,
+                month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
+                pct: hhPctVal('recur' + n + 'Pct')
+            });
+        }
+        return events;
+    }
+
+    function clearRecurringEvent(n) {
+        document.getElementById('recur' + n + 'Name').value = '';
+        document.getElementById('recur' + n + 'Amount').value = 0;
+        document.getElementById('recur' + n + 'StartAge').value = '';
+        document.getElementById('recur' + n + 'EndAge').value = '';
+        document.getElementById('recur' + n + 'Month').value = 1;
+        hhSetPct('recur' + n + 'Pct', null);
+    }
+
+    function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
+        document.getElementById('spouseBlock').style.display = 'none';
+        document.getElementById('spouseAssetBlock').style.display = 'none';
+        if (typeof hhOnMode === 'function') hhOnMode();
+    }
+
+    function toggleReturnSubConfigs() {
+        const model = document.getElementById('returnModel').value;
+        document.getElementById('flatConfigBox').style.display = model === 'flat' ? 'block' : 'none';
+        document.getElementById('mcConfigBox').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('mcImportHint').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('customConfigBox').style.display = model === 'custom' ? 'block' : 'none';
+    }
+
+    function updateSpendFrequencyLabel() {
+        const freq = document.getElementById('spendFrequency').value;
+        document.getElementById('spendAmountLabel').innerText = 'Everyday spending you want each ' + freqWord(freq) + ', after tax ($)';
+        document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
+    }
+
+    function toggleRlifBlock() {
+        const jurisdiction = document.getElementById('liraJurisdiction').value;
+        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
+        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
+        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
+        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
+        if (!federalMoney) {
+            document.getElementById('rlifUnlockEnabled').checked = false;
+            toggleRlifFields();
+        }
+    }
 
     function toggleRlifFields() {
         const enabled = document.getElementById('rlifUnlockEnabled').checked;
@@ -288,75 +370,3 @@
         pendingTrackerImport = { obj: obj, values: check.values };
         applyBtn.style.display = 'inline-block';
     }
-
-    function applyTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        if (!pendingTrackerImport) { previewTrackerImport(); return; }
-        const applied = [], appliedKeys = [];
-        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
-            if (!tick.checked) return;
-            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
-            const v = pendingTrackerImport.values[f.key];
-            if (!f || v === null || v === undefined) return;
-            const el = document.getElementById(f.id);
-            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            applied.push(f.label);
-            appliedKeys.push(f.key);
-        });
-        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
-        let lockedVol = false;
-        if (appliedKeys.indexOf('mcVolatility') >= 0) {
-            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
-            if (ps) {
-                portfolioStats = ps;
-                updateMcVolAvailability();
-                document.getElementById('mcVolBasis').value = 'recent';
-                document.getElementById('mcVolSource').value = 'portfolio';
-                applyMcVolSource();
-                lockedVol = true;
-            }
-        }
-        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
-        box.innerHTML = applied.length
-            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
-            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
-        document.getElementById('trackerApplyBtn').style.display = 'none';
-        pendingTrackerImport = null;
-        document.getElementById('trackerImportJson').value = '';
-    }
-
-    function editProfile() { showStep(1); }
-
-    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
-    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
-
-    function getFormProfile() {
-        // Reuse the id of whatever profile is currently loaded so repeated
-        // "Save" clicks while working through the wizard update the SAME
-        // archived entry instead of creating a pile of partial in-progress
-        // saves. A new id is only minted the first time this browser saves,
-        // or after "New Scenario" is used to intentionally start a fresh one.
-        let existingId = null;
-        try {
-            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            if (existing && existing.id) existingId = existing.id;
-        } catch (e) { /* fall through to minting a new id */ }
-
-        return {
-            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
-            timestamp: new Date().toLocaleString(),
-            timestampMs: Date.now(),
-            name: (document.getElementById('profileName').value || '').trim(),
-            calcMode: document.getElementById('calcMode').value,
-            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
-            alreadyRetired: document.getElementById('alreadyRetired').checked,
-            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
-            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
-            spendFrequency: document.getElementById('spendFrequency').value,
-            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
-            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
-            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
-            ...hsProfile(),
-            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct) })),

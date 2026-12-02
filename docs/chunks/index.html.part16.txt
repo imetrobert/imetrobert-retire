@@ -1,4 +1,37 @@
-[index.html lines 5340-5697; generated piece, edit index.html itself]
+[index.html lines 5347-5685; generated piece, edit index.html itself]
+                'If returnModel is montecarlo, the table is ONE random trial (not reproducible); the per-year "rate" field shows the return that trial used.'
+            ],
+            results: {
+                depletionAge: run.depletionAge,
+                totalTaxesPaid: r2(run.totalTaxesPaid),
+                totalOasClawback: r2(run.totalClawback),
+                totalWithholdingTax: r2(run.totalWithholdingTax),
+                finalPortfolio: r2(run.finalPortfolio),
+                totalTaxesPaidTodaysDollars: r2(run.totalTaxesPaidToday),
+                estateAtDeath: { afterTaxEstateTodaysDollars: r2(run.taxAtDeath.afterTaxEstateToday), age: run.taxAtDeath.age, registeredBalances: r2(run.taxAtDeath.registeredBalances), nonRegGainIncluded: r2(run.taxAtDeath.nonRegGainIncluded), deemedIncome: r2(run.taxAtDeath.deemedIncome), taxAtDeath: r2(run.taxAtDeath.taxAtDeath), effectiveRate: Math.round(run.taxAtDeath.effectiveRate * 10000) / 10000, afterTaxEstate: r2(run.taxAtDeath.afterTaxEstate) },
+                rlifTransfer: { done: run.rlifTransferDone, age: run.rlifTransferAge, amount: r2(run.rlifTransferAmount) },
+                eventLog: run.eventLog,
+                monteCarlo: meta.monteCarlo ? Object.assign({}, meta.monteCarlo, { portfolioPercentilesTodaysDollars: { p10: r2(meta.monteCarlo.p10Portfolio / run.taxAtDeath.inflationIndexAtEnd), p50: r2(meta.monteCarlo.p50Portfolio / run.taxAtDeath.inflationIndexAtEnd), p90: r2(meta.monteCarlo.p90Portfolio / run.taxAtDeath.inflationIndexAtEnd) } }) : null
+            },
+            columnGuide: {
+                rate: 'Post-retirement return used that year (decimal)',
+                rrspDraw: 'RRSP/RRIF withdrawal', simRrsp: 'RRSP/RRIF year-end balance',
+                liraDraw: 'LIRA/LIF withdrawal', simLira: 'LIRA/LIF year-end balance',
+                nonRegDraw: 'Non-registered withdrawal', simNonReg: 'Non-registered year-end balance',
+                ftqDraw: 'FTQ withdrawal', simFtq: 'FTQ year-end balance',
+                tfsaDraw: 'TFSA withdrawal', simTfsa: 'TFSA year-end balance',
+                purposes: 'Per account: that year\'s withdrawal split into income / event / tax / transfer (adds to the draw), with tags; plus eventNames, rlifUnlock (not a withdrawal), reinvestToTfsa and reinvestToNonReg',
+                rlifTransferThisYear: 'Amount moved from LIRA/LIF into unlocked RLIF pool', rlifUnlockedDraw: 'Unlocked RLIF withdrawal', simRlifUnlocked: 'Unlocked RLIF year-end balance',
+                qppInc: 'QPP income', oasIncGross: 'OAS before clawback', oasIncNet: 'OAS after clawback', otherInc: 'Other income you entered (work, rental, business), before tax', clawback: 'OAS clawback',
+                taxPaid: 'Estimated combined federal+Quebec tax', withholdingTax: 'Withholding at source (information only, inside taxPaid)',
+                actualNetTakeHome: 'Net spendable cash that year', reinvested: 'Surplus reinvested', targetSpend: 'Spending target that year, in that year\'s dollars', inflationIndex: 'Price level vs today (1.00 = today)', extraRegWithdrawal: 'Extra RRSP/LIF withdrawal beyond spending needs (estate melt-down), already included in the draw fields above', nonRegYieldIncome: 'Taxable income thrown off by the non-registered account that year', eventTotalThisYear: 'Life-event lump sum that year, in that year\'s dollars', tfsaContribution: 'Money put into the TFSA that year', tfsaSkippedLossYear: 'True if the TFSA contribution was skipped because that year\'s return was zero or negative', tfsaAnnualLimit: 'Estimated new TFSA room that year', tfsaRoomLeft: 'Unused TFSA room after this year\'s contribution', nonRegGainFraction: 'Share of the non-registered balance that was unrealized gain at the start of the year', nonRegCostBase: 'Non-registered cost base (ACB) at year end', eventDetailsThisYear: 'Each event that year: amount in today\'s dollars and in that year\'s dollars'
+            },
+            scheduleRows: '__ROWS__'
+        };
+        let text = JSON.stringify(out, null, 1);
+        text = text.replace('"__ROWS__"', '[\n' + rows.map(r => ' ' + JSON.stringify(r)).join(',\n') + '\n ]');
+        return text;
+    }
 
     function copyAuditExport() {
         const statusEl = document.getElementById('auditExportStatus');
@@ -305,55 +338,3 @@
         const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
         if (gq) {
             const sp = gq.id.indexOf('spouse') === 0;
-            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
-            const mode = document.getElementById('optimizerMode');
-            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
-            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
-        }
-        if (/^(eventCard|recurCard)/.test(idm)) {
-            const nm = card.querySelector('input[type="text"]');
-            const am = card.querySelector('input[type="number"]');
-            const amt = am ? parseFloat(am.value) : 0;
-            const name = nm ? nm.value.trim() : '';
-            if (!(amt > 0) && !name) return 'Not used';
-            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
-        }
-        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
-        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
-        if (!first) {
-            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
-            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
-            return nums.length ? 'Not used' : '';
-        }
-        let s = fmtInputMoney(first.id, first.value);
-        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
-        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
-        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
-        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
-        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
-        return s;
-    }
-    function refreshCardSummary(card) {
-        const el = card.querySelector(':scope > h4 .ch-sum');
-        if (el) el.textContent = cardSummary(card);
-    }
-    function refreshCollapsibleSummaries() {
-        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
-    }
-    // One plain sentence under each account name: what it is and where to find the number.
-    const ACCT_HELP = [
-            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
-            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
-            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
-            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
-            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
-            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
-            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
-            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
-            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
-            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
-    ];
-    function updateReturnPresets() {
-        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
-        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
-    }
