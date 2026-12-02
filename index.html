@@ -2179,6 +2179,12 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
             qcAloneAmount: 2172,
             qcSeniorReductionThreshold: 42955,
             qcSeniorReductionRate: 0.1875,
+            // Guaranteed Income Supplement (canada.ca, ESDC table 5, October to December 2026; indexed quarterly).
+            // Maximum monthly amounts include the top-up; top-up cut-offs are the incomes where the top-up ends.
+            gisSingleMaxMonthly: 1138.90,
+            gisSingleTopupCutoff: 10496,
+            gisCoupleMaxMonthly: 685.56,
+            gisCoupleTopupCutoff: 8800,
             // RRIF/LIF minimum withdrawal factors (CRA, % of Jan 1 balance).
             // Under 71 the legislated formula 1 / (90 - age) is used instead.
             rrifMinRates: {
@@ -2247,6 +2253,7 @@ Look up and return these exact figures:
 - The interest rate OSFI uses for the first 15 years of its federal LIF/RLIF maximum-withdrawal formula for this year (published in OSFI's annual LIF maximum guidance; it was 0.0349 for 2026). As a check, OSFI's published maximum for a person aged 65 on December 31 of the prior year should be about 6.03% for 2026.
 
 Set "taxYear" to the tax year these figures are for (for example 2027).
+Also return the Guaranteed Income Supplement figures from canada.ca (Old Age Security payment amounts, most recent quarter): the maximum monthly GIS for a single person who receives OAS (gisSingleMaxMonthly) and its annual income cut-off for top-ups (gisSingleTopupCutoff), and the maximum monthly GIS for a person whose spouse also receives OAS (gisCoupleMaxMonthly) and its top-up cut-off (gisCoupleTopupCutoff).
 
 Return ONLY a single JSON object inside one fenced code block, formatted exactly like this, with no other text, comments, or explanation inside the code block:
 
@@ -2254,6 +2261,10 @@ Return ONLY a single JSON object inside one fenced code block, formatted exactly
 {
   "verifiedDate": "${todayStr}",
   "taxYear": 2026,
+  "gisSingleMaxMonthly": 1138.90,
+  "gisSingleTopupCutoff": 10496,
+  "gisCoupleMaxMonthly": 685.56,
+  "gisCoupleTopupCutoff": 8800,
   "fedBpaFull": 16452,
   "fedBpaReduced": 14829,
   "fedBpaPhaseStart": 181440,
@@ -4206,6 +4217,20 @@ The numbers in that example are placeholders from a prior year — replace every
         });
     }
 
+    // ---- Guaranteed Income Supplement (2026-12-01). Tax-free, paid from 65 with OAS, based on LAST year's income
+    // without OAS. The basic part falls by 50% of income (single) or 25% of the couple's combined income (each, when
+    // both get OAS); the top-up part falls by 25% of income above $2,000 (single) or 12.5% of combined income above
+    // $4,000 (each). With the October-December 2026 amounts this reproduces canada.ca's income cut-offs within ~$30.
+    // Not estimated: a spouse who gets no OAS or the Allowance, household mode, residence under 10 years.
+    function gisAnnual(incomeExOas, cat, rules, idx) {
+        const single = cat === 'single';
+        const max = (single ? rules.gisSingleMaxMonthly : rules.gisCoupleMaxMonthly) * 12 * idx;
+        const topCut = (single ? rules.gisSingleTopupCutoff : rules.gisCoupleTopupCutoff) * idx;
+        const topFree = (single ? 2000 : 4000) * idx, topRate = single ? 0.25 : 0.125, baseRate = single ? 0.5 : 0.25;
+        if (!(max > 0)) return 0;
+        const top = Math.max(0, topRate * (topCut - topFree)), base = Math.max(0, max - top), inc = Math.max(0, incomeExOas);
+        return Math.max(0, base - baseRate * inc) + Math.max(0, top - topRate * Math.max(0, inc - topFree));
+    }
     function runSimulation(p, qppAge, oasAge, taxRulesBase, wantPurposes) {
         const currentYear = new Date().getFullYear();
         const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
@@ -4272,6 +4297,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const tfsaPersons = p.calcMode === 'couple' ? 2 : 1;
         const tfsaLimitAtAge = (age) => (inflOn ? Math.round(TFSA_ANNUAL_LIMIT * idxAtAge(age) / 500) * 500 : TFSA_ANNUAL_LIMIT) * tfsaPersons;
         let tfsaRoom = Math.max(0, p.tfsaRoomNow || 0), lastTfsaDraw = 0;
+        let gisPrevInc = null; // last year's income without OAS (GIS test)
         let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
         let scheduleRows = [];
         const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
@@ -4390,6 +4416,17 @@ The numbers in that example are placeholders from a prior year — replace every
             }
             let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY;
 
+            // Guaranteed Income Supplement (tax-free): see gisAnnual. The first year uses this
+            // year's pensions as the income estimate; later years use last year's income without OAS.
+            let gisIncY = 0;
+            if (!p.hhRole && (p.gisOn || 'on') === 'on' && currentAgeSim >= 65 && oasIncGross > 0) {
+                const gisInc0 = gisPrevInc === null ? Math.max(0, totalPublicPens - oasIncGross) : gisPrevInc;
+                const gisCouple = p.calcMode === 'couple';
+                const spouseOas = gisCouple && spouseAgeSim >= 65 && oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) > 0;
+                if (!gisCouple) gisIncY = gisAnnual(gisInc0, 'single', taxRules, idxY);
+                else if (spouseOas) gisIncY = 2 * (gisAnnual(gisInc0, 'couple', taxRules, idxY));
+            }
+
             // LUMP-SUM LIFE EVENTS (wedding, health crisis, etc.): funded in
             // the most tax-efficient order — TFSA first (tax-free, no income
             // or clawback impact), then Non-Registered (only the gain portion
@@ -4426,7 +4463,7 @@ The numbers in that example are placeholders from a prior year — replace every
                 if (eventNamesThisYear.length) eventLog.push({ age: currentAgeSim, names: eventNamesThisYear, amount: eventTotalThisYear, viaTfsa: eventTfsaDraw, viaNonReg: eventNonRegDraw, viaRegistered: eventRegisteredNeed });
             }
 
-            let taxableNeeded = Math.max(0, annualNetNeedY - totalPublicPens) + eventRegisteredNeed;
+            let taxableNeeded = Math.max(0, annualNetNeedY - totalPublicPens - gisIncY) + eventRegisteredNeed;
 
             // LIRA/LIF access is jurisdiction-driven. A LIF can only be opened
             // from the earliest age below (55 for both Quebec and federal
@@ -4611,7 +4648,7 @@ The numbers in that example are placeholders from a prior year — replace every
             // Cash actually in the household's hands differs from standardTaxable
             // only for the non-reg draw: the FULL nonRegDraw is real cash received
             // (principal + gain), even though only the gain portion was taxable.
-            let totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens;
+            let totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
             let netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
             // eventTfsaDraw was already received (tax-free) and counts toward
             // meeting this year's combined target before the regular TFSA
@@ -4638,7 +4675,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     const nd = nonRegDraw + extra;
                     const std = rrspDraw + rlifUnlockedDraw + liraDraw + nd * cgRatio + ftqDraw + totalPublicPens + nonRegYieldIncome;
                     const tc = taxAndClawback(std);
-                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens;
+                    const cash = rrspDraw + rlifUnlockedDraw + liraDraw + nd + ftqDraw + totalPublicPens + gisIncY;
                     return { nd, std, tc, net: (cash - tc.tax.totalTax) - tc.clawback };
                 };
                 let extra;
@@ -4663,7 +4700,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     taxPaid = taxResult.totalTax;
                     yearClawback = tcResult.clawback;
                     oasIncNet = oasIncGross - yearClawback;
-                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens;
+                    totalCashReceived = rrspDraw + rlifUnlockedDraw + liraDraw + nonRegDraw + ftqDraw + totalPublicPens + gisIncY;
                     netCashFromTaxableSources = (totalCashReceived - taxPaid) - yearClawback;
                 }
             };
@@ -4744,7 +4781,7 @@ The numbers in that example are placeholders from a prior year — replace every
             totalWithholdingTax += withholdingTax;
             totalTaxesPaid += taxPaid;
             totalTaxesPaidToday += taxPaid / idxY;
-            lastStandardTaxable = standardTaxable; lastOasGross = oasIncGross;
+            lastStandardTaxable = standardTaxable; lastOasGross = oasIncGross; gisPrevInc = Math.max(0, standardTaxable - oasIncGross);
             totalClawback += yearClawback;
 
             let actualNetTakeHome = netCashFromTaxableSources + tfsaDraw;
@@ -4810,7 +4847,7 @@ The numbers in that example are placeholders from a prior year — replace every
                 rrspDraw, simRrsp, liraDraw, simLira, nonRegDraw, simNonReg,
                 ftqDraw, simFtq, tfsaDraw, simTfsa,
                 rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
-                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
+                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
                 taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
                 splitBase: standardTaxable, splitElig: pensionEligibleIncome, splitAdj,
                 eventTotalThisYear, eventNamesThisYear, eventDetailsThisYear, purposes
@@ -5004,6 +5041,7 @@ The numbers in that example are placeholders from a prior year — replace every
 
         const showRlifCols = !!p.rlifUnlockEnabled;
         const showOtherCol = finalRun.scheduleRows.some(r => (r.otherInc || 0) > 0);
+        const showGisCol = finalRun.scheduleRows.some(r => (r.gisInc || 0) > 0);
         let schedHtml = `
             <table class="sched-table">
                 <tr>
@@ -5025,6 +5063,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     <th class="col-income">QPP</th>
                     <th class="col-income">OAS (gross)</th>
                     ${showOtherCol ? '<th class="col-income">Other income</th>' : ''}
+                    ${showGisCol ? '<th class="col-income">GIS (tax-free)</th>' : ''}
                     <th class="col-tax">OAS Clawback</th>
                     <th class="col-tax">Est. Tax</th>
                     <th class="col-tax">Withholding 🔶</th>
@@ -5056,6 +5095,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     <td class="col-income">${fmtNum(r.qppInc)}</td>
                     <td class="col-income">${fmtNum(r.oasIncGross)}</td>
                     ${showOtherCol ? `<td class="col-income">${fmtNum(r.otherInc)}</td>` : ''}
+                    ${showGisCol ? `<td class="col-income">${fmtNum(r.gisInc)}</td>` : ''}
                     <td class="col-tax">${r.clawback > 0 ? '(' + fmtNum(r.clawback) + ')' : '—'}</td>
                     <td class="col-tax">(${fmtNum(r.taxPaid)})</td>
                     <td class="col-tax" style="${r.withholdingTax > 0 ? 'font-weight:bold;' : ''}">${r.withholdingTax > 0 ? '🔶 (' + fmtNum(r.withholdingTax) + ')' : '—'}</td>
@@ -5821,7 +5861,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const evt = r.eventTotalThisYear || 0;
             const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
             const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0);
+            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
             const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
             const withdrawn = draws.reduce((t, x) => t + x[1], 0);
             const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
@@ -5945,7 +5985,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
             if (has(pens)) {
                 acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
+                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
                     (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
                     (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
                     (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';

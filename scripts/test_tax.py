@@ -94,7 +94,7 @@ with sync_playwright() as pw:
               const reg = r.rrspDraw + r.liraDraw + r.rlifUnlockedDraw + r.ftqDraw, gov = r.qppInc || r.cppInc || 0;
               const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + (r.nonRegYieldIncome || 0); // surplus reinvested outside registered accounts earns taxable yield
               const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg + r.pensionInc : r.pensionInc, rules, {alone: true}).totalTax;
-              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc;
+              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + (r.gisInc || 0);
               return {age: r.age, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
             rows_checked += 1
@@ -114,7 +114,7 @@ with sync_playwright() as pw:
               const reg = r.rrspDraw + r.liraDraw + r.rlifUnlockedDraw + r.ftqDraw, gov = r.qppInc || r.cppInc || 0, adj = r.splitAdj || 0;
               const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + (r.nonRegYieldIncome || 0) + adj;
               const tax = calculateTax(taxable, r.age, Math.max(0, (r.age >= 65 ? reg + r.pensionInc : r.pensionInc) + adj), rules, {alone: false}).totalTax;
-              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc;
+              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + (r.gisInc || 0);
               return {age: r.age, adj: adj, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
             split_rows += 1
@@ -138,7 +138,7 @@ with sync_playwright() as pw:
               const want = !o.otherIncOn ? 0 : (o.otherIncListOn ? (o.otherIncList[r.age] || 0) : o.otherIncAmt) * (o.otherIncBasis === 'year' ? 1 : r.inflationIndex);
               const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + oth + (r.nonRegYieldIncome || 0);
               const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg + r.pensionInc : r.pensionInc, scaleTaxRules(rules, r.inflationIndex), {alone: true}).totalTax;
-              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + oth;
+              const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + oth + (r.gisInc || 0);
               return {age: r.age, dother: oth - want, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
             oi_rows += 1
