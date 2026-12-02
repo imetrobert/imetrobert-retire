@@ -1,4 +1,95 @@
-[index.html lines 6216-6478; generated piece, edit index.html itself]
+[index.html lines 6221-6495; generated piece, edit index.html itself]
+
+    // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
+    // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
+    function askAiText(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
+        const r0 = rows[0] || {}, k = v => Math.round((v || 0) / 1000) * 1000;
+        const bal = (r0.simRrsp || 0) + (r0.simLira || 0) + (r0.simNonReg || 0) + (r0.simFtq || 0) + (r0.simTfsa || 0) + (r0.simRlifUnlocked || 0) + (r0.simFedDcBal || r0.simBellBal || 0);
+        const tax = rows.reduce((t, r) => t + (r.taxPaid || 0), 0), claw = rows.reduce((t, r) => t + (r.clawback || 0), 0), gis = rows.reduce((t, r) => t + (r.gisInc || 0), 0);
+        const lines = [
+            'Province: ' + (qc ? 'Quebec' : 'Ontario') + (p.calcMode === 'couple' ? ', couple' : ', single'),
+            'Age today: ' + p.currentAge + (p.alreadyRetired ? ' (already retired)' : ', retiring at ' + p.targetAge) + ', plan to age ' + p.lifeExpectancy,
+            'Everyday spending goal after tax: about $' + k((r0.targetSpend || 0)).toLocaleString('en-CA') + ' a year (' + o.dollars + ')',
+            GOV + ' starts at ' + govAge + ', OAS starts at ' + oasAge,
+            'Savings at the start of retirement (rounded): about $' + k(bal).toLocaleString('en-CA'),
+            'Employer pension in the first year: about $' + k(r0.pensionInc).toLocaleString('en-CA') + ' a year',
+            'Result: ' + (o.shortAge ? 'money runs short at age ' + o.shortAge : 'the plan is funded to age ' + p.lifeExpectancy) + (o.mc ? ', ' + Math.round(o.mc.successRate * 100) + '% of ' + o.mc.trials + ' simulated markets fund it' : ''),
+            'Lifetime income tax about $' + k(tax).toLocaleString('en-CA') + ', OAS paid back about $' + k(claw).toLocaleString('en-CA') + (gis > 0 ? ', Guaranteed Income Supplement received about $' + k(gis).toLocaleString('en-CA') : ''),
+            'Left to family after tax at the end: about $' + k(o.estate).toLocaleString('en-CA')
+        ];
+        const ask = fr
+            ? 'Voici le résumé d’un plan de retraite fait avec un planificateur en ligne (Canada). Explique-le-moi en mots simples, dis-moi les 3 points à vérifier en priorité, et donne-moi 5 questions à poser à un planificateur financier. Ne donne pas de conseil de placement précis. Réponds en français.'
+            : 'Here is the summary of a retirement plan made with an online planner (Canada). Explain it to me in plain words, tell me the 3 things to check first, and give me 5 questions to ask a financial planner. Do not give specific investment advice.';
+        return ask + '\n\n' + lines.join('\n');
+    }
+    function askAiHtml(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        window._askAiText = askAiText(rows, p, govAge, oasAge, o);
+        return '<div class="chart-card" id="askAi"><h3>' + (fr ? 'Demander à une IA d’expliquer mon plan' : 'Ask an AI to explain my plan') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Copie un résumé sans nom, sans numéro de compte et avec des montants arrondis. Collez-le dans ChatGPT, Claude, Gemini ou une autre IA. Cette page n’envoie rien.' : 'Copies a summary with no names, no account numbers and rounded amounts. Paste it into ChatGPT, Claude, Gemini or any AI chat. This page sends nothing anywhere.') + '</p>' +
+            '<button type="button" class="save-btn" onclick="askAiCopy(this)">' + (fr ? '📋 Copier le résumé et la question' : '📋 Copy the summary and question') + '</button>' +
+            '<details style="margin-top:8px"><summary>' + (fr ? 'Voir le texte' : 'Show the text') + '</summary><pre style="white-space:pre-wrap;font-size:12px">' + window._askAiText.replace(/</g, '&lt;') + '</pre></details></div>';
+    }
+    function askAiCopy(btn) {
+        const t = window._askAiText || '', fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const done = () => { btn.textContent = fr ? '✓ Copié : collez-le dans votre IA' : '✓ Copied: paste it into your AI chat'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => { prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t); });
+        else prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t);
+    }
+    // ---- What your heirs receive (2026-12-01): the plan's estate at the end, the tax at death (registered accounts
+    // are taxed as income on the final return), and the probate cost by province. Ontario's estate administration
+    // tax is 1.5% of the estate's value above $50,000 (nothing on the first $50,000), only on assets that pass through
+    // the will: accounts with a named beneficiary and jointly owned property usually do not. Quebec: a notarial will
+    // needs no probate; other wills need a court verification with a fixed fee.
+    function estateCardHtml(te, estate, dollars) {
+        if (!te) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), m = v => fmtCompact(Math.max(0, v || 0));
+        const real = estate === te.afterTaxEstateToday, gross = real ? te.portfolioAtEndToday : te.portfolioAtEnd, tax = real ? te.taxAtDeathToday : te.taxAtDeath;
+        const eat = Math.max(0, (gross - tax) - 50000) * 0.015;
+        const row = (l, v) => '<div class="yp-row"><span>' + l + '</span><b>' + v + '</b></div>';
+        const probate = qc
+            ? (fr ? 'Au Québec, un testament notarié n’a pas besoin d’être vérifié par le tribunal. Un testament olographe ou devant témoins doit l’être (frais fixes, pas un pourcentage de la succession).'
+                  : 'In Quebec, a notarial will needs no probate. A handwritten or witnessed will must be verified by the court (a fixed fee, not a percentage of the estate).')
+            : 'Ontario estate administration tax (probate): about ' + m(eat) + ' if everything passed through the will (1.5% above $50,000). Naming a beneficiary on your RRSP/RRIF and TFSA, or a successor holder on the TFSA, usually keeps those accounts out of it.';
+        return '<div class="chart-card" id="estateCard"><h3>' + (fr ? 'Ce que vos héritiers reçoivent' : 'What your heirs receive') + '</h3>' +
+            row(fr ? 'Épargne à la fin du plan (âge ' + te.age + ')' : 'Savings at the end of the plan (age ' + te.age + ')', m(gross)) +
+            row(fr ? 'Impôt au décès (REER/FERR/FRV imposés comme revenu)' : 'Tax at death (RRSP/RRIF/LIF taxed as income)', '−' + m(tax)) +
+            row(fr ? 'Reste à la famille' : 'Left to family', m(estate)) +
+            '<p class="chart-note">' + probate + (fr ? ' Montants en ' : ' Amounts in ') + dollars + '. ' + (fr ? 'La maison et les biens hors du plan ne sont pas inclus.' : 'Your home and anything outside the plan are not included.') + '</p></div>';
+    }
+    function planSummaryHtml(rows, p, PA, OA, shortAge) {
+        const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+        const has = v => Math.round(v || 0) !== 0;
+        const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
+        if (!list.length) return '';
+        let h = '<div class="plan-sum"><h3>Your plan in a few lines</h3>' + withdrawChartSvg(list, ACCS, PA, OA, 'QPP');
+        const tfsaUsed = list.find(r => has(r.tfsaDraw));
+        if (tfsaUsed) h += '<p class="ps-note">Your TFSA is used from age ' + tfsaUsed.age + '.</p>';
+        else if (has(list[0].simTfsa)) h += '<p class="ps-note">Your TFSA is not used: it keeps growing tax-free and is left to your family.</p>';
+        h += hsCardNote(list.find(r => r.homeSaleNet > 0), true);
+        h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
+        if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
+        return h + '</div>';
+    }
+
+    // ---- Optional sale of the family home during retirement (Step 1 question homeSaleDecl, Step 2 card homeSaleCard) ----
+    // Saved as homeSaleMode (no / downsize / rent), homeSaleAge, homeSalePrice, homeSaleCostPct, homeSaleOwing, homeSaleNewPrice, homeSaleBuyPct,
+    // homeSaleSaved, homeSaleNewCost, homeSaleDest (tfsa / nonreg). Prices are in today's dollars and rise with the inflation index.
+    function hsActive(p) { return !!p && (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent'); }
+    function hsAgeEff(p) { return Math.max(Math.round(p.targetAge || 0), Math.round(parseFloat(p.homeSaleAge) || 0)); }
+    function hsNum(v) { return Math.max(0, parseFloat(v) || 0); }
+    function hsNetProceeds(p, idx) {   // net money to invest, in the sale year's dollars (never below 0)
+        const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
+        const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
+        return Math.max(0, sell - buy);
+    }
+    function hsCostDelta(p, age, idx) {   // change in yearly spending from the sale year on (+ means you spend more)
+        if (!hsActive(p) || age < hsAgeEff(p)) return 0;
+        return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
+    }
     function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
     function hsProfile() {
         const g = id => document.getElementById(id);
@@ -100,7 +191,10 @@
             planSummaryHtml(rows, p, qppAge, oasAge, short ? shortfall.age : 0) +
             '<div class="chart-card"><h3>Your savings over time</h3>' + balanceChartSvg(rows, short ? shortfall.age : null) +
             '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>' +
-            retCalendarHtml(p, qppAge, oasAge);
+            retCalendarHtml(p, qppAge, oasAge) +
+            incomeMixHtml(rows, p) +
+            askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
+            estateCardHtml(te, estate, dollars);
 
         const cards = document.getElementById('yearCards');
         if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
@@ -180,85 +274,3 @@
             + '#expSheet .exp-row .ep{flex:0 0 62px}#expSheet .exp-row .ep2{display:flex;gap:6px;flex:1 1 100%;min-width:0}#expSheet .ep2 label{display:flex;flex-direction:column;font-size:11px;margin:0;flex:1 1 0;min-width:0;color:#475569}#expSheet .ep2 .ep{flex:1 1 auto;width:100%;margin:0}#expSheet .exp-note[hidden]{display:none}.hh-evopt[hidden],.hh-evpct[hidden]{display:none}.hh-evopt{margin:6px 0}#expSheet .exp-tot[hidden]{display:none}#expSheet .exp-rec{font-size:13px;color:#1e3a8a;margin:6px 0}';
         document.head.appendChild(st);
     })();
-    function hhIsCouple() { const c = document.getElementById('calcMode'); return !!c && c.value === 'couple'; }
-    function hhEsc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-    function hhLabel(k) { const n = String((HH.names && HH.names[k]) || '').trim(); return n || (k === 'me' ? 'You' : 'Your spouse'); }
-    function hhClone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
-    function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
-    function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
-    function hhBlank(me) {
-        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
-        ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
-            .forEach(k => { if (k in s) s[k] = 0; });
-        s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
-        return s;
-    }
-    function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
-        const s = hhBlank(p);
-        if (p.spouseAge) s.currentAge = p.spouseAge;
-        s.targetAge = p.spouseRetirementAge || p.targetAge;
-        s.qppMonthlyAmt = p.spouseQppMonthlyAmt || 0;
-        s.oasMonthlyAmt = (p.spouseOasMonthlyAmt != null && p.spouseOasMonthlyAmt !== 0) ? p.spouseOasMonthlyAmt : s.oasMonthlyAmt;
-        s.qppStartAge = p.spouseQppStartAge || 65; s.oasStartAge = p.spouseOasStartAge || 65;
-        s.currentTfsa = p.spouseTfsa || 0; s.contribTfsa = p.spouseContribTfsa || 0; s.optimizerMode = 'manual';
-        HH.legacy = (p.spouseRregopSalary > 0) ? 'pension' : 'yes';
-        return s;
-    }
-    function hhEnsureSpouse() { if (!HH.spouse) { HH.spouse = hhBlank(HH.who === 'me' ? getFormProfile() : HH.me); HH.visited = false; } }
-    function getProfileData() {
-        const raw = getFormProfile();
-        if (raw.calcMode !== 'couple') { HH.me = raw; return raw; }
-        hhEnsureSpouse();
-        let me;
-        if (HH.who === 'spouse') { HH.spouse = raw; me = Object.assign({}, HH.me); }
-        else { HH.me = raw; me = raw; }
-        me.hhSpouse = hhStrip(HH.spouse); me.hhSplit = HH.split; me.hhPis = HH.pis; me.hhRoll = HH.roll; me.hhSurvPct = HH.survPct; me.hhNames = { me: HH.names.me, sp: HH.names.sp };
-        return me;
-    }
-    function populateForm(p) {
-        HH.who = 'me'; HH.me = p; HH.split = (p && p.hhSplit) || ''; HH.pis = (p && p.hhPis === 'off') ? 'off' : 'on'; HH.pisInfo = null; HH.roll = (p && p.hhRoll === 'off') ? 'off' : 'on'; HH.survPct = (p && p.hhSurvPct) || 75; HH.rollInfo = null; HH.view = 'house'; HH.plans = null; HH.legacy = '';
-        HH.names = { me: String((p && p.hhNames && p.hhNames.me) || ''), sp: String((p && p.hhNames && p.hhNames.sp) || '') };
-        if (p && p.calcMode === 'couple') {
-            if (p.hhSpouse) { HH.spouse = Object.assign(hhBlank(p), p.hhSpouse, { calcMode: 'couple' }); HH.visited = true; }
-            else { HH.spouse = hhFromLegacy(p); HH.visited = true; }
-        } else { HH.spouse = null; HH.visited = false; }
-        populateFormRaw(p);
-        const a = document.getElementById('hhNameMe'), b = document.getElementById('hhNameSp');
-        if (a) a.value = HH.names.me; if (b) b.value = HH.names.sp;
-        hhUi();
-    }
-    function hhOnMode() {
-        if (hhIsCouple()) { hhEnsureSpouse(); } else { HH.spouse = null; HH.who = 'me'; HH.visited = false; HH.plans = null; }
-        hhUi();
-    }
-    function hhNameInput() {
-        HH.names.me = (document.getElementById('hhNameMe').value || '').slice(0, 30); HH.names.sp = (document.getElementById('hhNameSp').value || '').slice(0, 30);
-        hhUi();
-    }
-    function hhUi() {
-        const couple = hhIsCouple(), bar = document.getElementById('hhBar'); if (!bar) return;
-        const stepEl = document.querySelector('.question-step.active'), sn = stepEl ? parseInt(stepEl.getAttribute('data-step'), 10) : 1;
-        const sp = couple && HH.who === 'spouse';
-        bar.hidden = !(couple && sn <= 3);
-        document.getElementById('hhBtnMe').textContent = hhLabel('me'); document.getElementById('hhBtnSp').textContent = hhLabel('sp');
-        document.getElementById('hhBtnMe').classList.toggle('active', !sp); document.getElementById('hhBtnSp').classList.toggle('active', sp);
-        document.getElementById('hhNote1').textContent = sp
-            ? 'Spending, inflation and returns are household settings: enter them once, in your own form. They are shown greyed out here.'
-            : 'Your spouse\'s details are entered separately: tap the other name above when you are done with yours.';
-        document.getElementById('hhNote2').textContent = HH.legacy ? 'Your spouse\'s form was built from your earlier joint entries. Please review it.' : '';
-        document.getElementById('hhNote3').textContent = HH.legacy === 'pension' ? 'An employer pension for your spouse was not carried over: enter it in their form.' : '';
-        const nr = document.getElementById('hhNamesRow'); if (nr) nr.hidden = !couple;
-        {
-            const la = document.getElementById('livesAlone'), evShow = couple || (!!la && la.value === 'no');
-            document.querySelectorAll('.hh-evpct').forEach(d => { d.hidden = !evShow; });
-            document.querySelectorAll('.hh-evopt').forEach(d => { d.hidden = !couple; });
-            const ol = couple ? (sp ? hhLabel('me') : hhLabel('sp')) : 'Spouse / others';
-            document.querySelectorAll('label.hh-evo').forEach(l => { l.textContent = ol + ' (%)'; });
-        }
-        ['hhTabsMe', 'hhTabsSp'].forEach((id, i) => { const b = document.getElementById(id); if (b) b.textContent = hhLabel(i ? 'sp' : 'me'); });
-        HH_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = sp; });
-        if (!sp && typeof expSync === 'function') expSync();
-        const lr = document.getElementById('expLinkRow'); if (lr && sp) lr.style.display = 'none';
-        { const sr = document.getElementById('expSpRow'); if (sr) sr.hidden = !sp; }
-        const lb = document.querySelector('#expLockBox .exp-lock-b'); if (lb) lb.style.display = sp ? 'none' : '';
-    }

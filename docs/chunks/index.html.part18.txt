@@ -1,4 +1,4 @@
-[index.html lines 6005-6215; generated piece, edit index.html itself]
+[index.html lines 6005-6220; generated piece, edit index.html itself]
                     const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
                     const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
                     evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
@@ -180,33 +180,38 @@
         a.download = 'retirement-calendar.ics';
         document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     }
-    function planSummaryHtml(rows, p, PA, OA, shortAge) {
-        const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const has = v => Math.round(v || 0) !== 0;
-        const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
-        if (!list.length) return '';
-        let h = '<div class="plan-sum"><h3>Your plan in a few lines</h3>' + withdrawChartSvg(list, ACCS, PA, OA, 'QPP');
-        const tfsaUsed = list.find(r => has(r.tfsaDraw));
-        if (tfsaUsed) h += '<p class="ps-note">Your TFSA is used from age ' + tfsaUsed.age + '.</p>';
-        else if (has(list[0].simTfsa)) h += '<p class="ps-note">Your TFSA is not used: it keeps growing tax-free and is left to your family.</p>';
-        h += hsCardNote(list.find(r => r.homeSaleNet > 0), true);
-        h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
-        if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
-        return h + '</div>';
+    // ---- Guaranteed vs market income (2026-12-01): each year's income split into money paid for life (government
+    // pensions, OAS after clawback, employer pensions, GIS) and money taken from savings, as stacked bars.
+    function incomeMixParts(r) {
+        const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
+        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
+        return { life: life, sav: sav, other: r.otherInc || 0 };
     }
-
-    // ---- Optional sale of the family home during retirement (Step 1 question homeSaleDecl, Step 2 card homeSaleCard) ----
-    // Saved as homeSaleMode (no / downsize / rent), homeSaleAge, homeSalePrice, homeSaleCostPct, homeSaleOwing, homeSaleNewPrice, homeSaleBuyPct,
-    // homeSaleSaved, homeSaleNewCost, homeSaleDest (tfsa / nonreg). Prices are in today's dollars and rise with the inflation index.
-    function hsActive(p) { return !!p && (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent'); }
-    function hsAgeEff(p) { return Math.max(Math.round(p.targetAge || 0), Math.round(parseFloat(p.homeSaleAge) || 0)); }
-    function hsNum(v) { return Math.max(0, parseFloat(v) || 0); }
-    function hsNetProceeds(p, idx) {   // net money to invest, in the sale year's dollars (never below 0)
-        const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
-        const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
-        return Math.max(0, sell - buy);
-    }
-    function hsCostDelta(p, age, idx) {   // change in yearly spending from the sale year on (+ means you spend more)
-        if (!hsActive(p) || age < hsAgeEff(p)) return 0;
-        return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
+    function incomeMixHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
+        if (!rs.length) return '';
+        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
+        const maxV = Math.max.apply(null, tot.concat([1]));
+        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
+        const y = v => (H - padB - padT) * v / maxV;
+        let bars = '';
+        rs.forEach((r, i) => {
+            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
+            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
+        });
+        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
+        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
+        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
+        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
+        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
+            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
+            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
+            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
+            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
     }
