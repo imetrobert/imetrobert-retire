@@ -1,4 +1,4 @@
-[index.html lines 6195-6417; generated piece, edit index.html itself]
+[index.html lines 6198-6414; generated piece, edit index.html itself]
     function incomeMixParts(r) {
         const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
         const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
@@ -132,6 +132,15 @@
         const c = parseFloat(document.getElementById('careCost').value) || 0, cr = careCredit(c, window._careInc || 0, window._careCouple);
         document.getElementById('careOut').textContent = c > 0 ? (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + '$' + Math.round(cr).toLocaleString('en-CA') + (fr ? ' par année, remboursé même si vous ne payez pas d’impôt.' : ' a year, paid even if you owe no tax.') : '';
     }
+    // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
+    // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
+    const OAS_FULL_MONTHLY = 762.50;
+    function oasPartial(years) { const y = Math.floor(Number(years) || 0); return y < 10 ? 0 : Math.round(OAS_FULL_MONTHLY * Math.min(y, 40) / 40 * 100) / 100; }
+    function oasFromYears() {
+        const y = document.getElementById('oasYearsCanada').value;
+        if (y === '' || y == null) return;
+        document.getElementById('oasMonthlyAmt').value = oasPartial(y).toFixed(2);
+    }
     function planSummaryHtml(rows, p, PA, OA, shortAge) {
         const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
         const has = v => Math.round(v || 0) !== 0;
@@ -207,18 +216,3 @@
             (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
         return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
     }
-
-    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
-    let mcJudge = 'run', lastResultsArgs = null;
-    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
-    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
-
-        const hero = document.getElementById('heroSummary');
-        if (!hero) return;
-        const infl = (p.inflationMode || 'none') !== 'none';
-        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
-        const annualTarget = getAnnualNetNeed(p);
-        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
-            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
-        const short = !!shortfall;
-        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
