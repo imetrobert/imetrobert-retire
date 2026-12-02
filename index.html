@@ -2185,6 +2185,10 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
             gisSingleTopupCutoff: 10496,
             gisCoupleMaxMonthly: 685.56,
             gisCoupleTopupCutoff: 8800,
+            // QPP surviving spouse 65+ (Retraite Québec, 2026 maximum) and the cap on retirement + survivor together
+            // (the survivor pension stops when the retirement pension is at the maximum, $1,507.65 at 65 in 2026).
+            govSurvivorMaxMonthly: 881.48,
+            govCombinedMaxMonthly: 1507.65,
             // RRIF/LIF minimum withdrawal factors (CRA, % of Jan 1 balance).
             // Under 71 the legislated formula 1 / (90 - age) is used instead.
             rrifMinRates: {
@@ -4407,6 +4411,9 @@ The numbers in that example are placeholders from a prior year — replace every
                 qppInc += pensionAmt(p.spouseQppMonthlyAmt, p.spouseQppStartAge, spouseAgeSim) * idxY;
                 oasIncGross += oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) * idxY;
             }
+
+            // Household mode: from the first death, the survivor also gets the QPP survivor pension (hhRollover sets govSurv, in today's dollars).
+            if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
 
             // Other income the user expects (work, rental, business): taxed as ordinary income, not pension income.
             let otherIncY = 0;
@@ -6702,6 +6709,12 @@ The numbers in that example are placeholders from a prior year — replace every
         const pr = Object.assign({}, pl.p, extra);
         return { p: pr, q: pl.q, o: pl.o, run: withRepeatableRandom(pr.returnModel === 'montecarlo', () => runSimulation(pr, pl.q, pl.o, rules, true)) };
     }
+    // Survivor view (2026-12-01): the survivor's last year as a couple vs first year alone, in today's dollars.
+    function hhYearSnap(run, i) {
+        const r = run && run.scheduleRows && run.scheduleRows[i]; if (!r) return null;
+        const f = r.inflationIndex || 1, gov = (r.qppInc || r.cppInc || 0);
+        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, age: r.age };
+    }
     function hhRollover(rules) {
         const A = HH.plans.me, B = HH.plans.sp, nA = A.run.scheduleRows.length, nB = B.run.scheduleRows.length;
         if (nA === nB || !nA || !nB) return;
@@ -6709,9 +6722,27 @@ The numbers in that example are placeholders from a prior year — replace every
         const D = hhRerun(HH.plans[dead], rules, { hhRollover: true }), e = D.run.endState;
         const pct = Math.min(100, Math.max(40, parseFloat(HH.survPct) || 75));
         const sv = { yr: d, need: getAnnualNetNeed(HH.me) * pct / 100, idx: e.idx, rrsp: e.rrsp, rlif: e.rlif, lira: e.lira, pool: e.pool, non: e.non, acb: e.acb, ftq: e.ftq, tfsa: e.tfsa };
+        // Survivor pension: 60% of the deceased's government pension, at most the survivor maximum, and own + survivor at
+        // most the combined cap (official 2026 maximums in getDefaultTaxRules). Uses the pre-rollover runs for the amounts.
+        try {
+            const dRow = HH.plans[dead].run.scheduleRows[d - 1] || {}, lRow = HH.plans[live].run.scheduleRows[d] || HH.plans[live].run.scheduleRows[d - 1] || {};
+            const iD = dRow.inflationIndex || 1, iL = lRow.inflationIndex || 1;
+            const deadGov = (dRow.qppInc || dRow.cppInc || 0) / iD, ownGov = (lRow.qppInc || lRow.cppInc || 0) / iL;
+            sv.govSurv = Math.max(0, Math.min(0.6 * deadGov, (rules.govSurvivorMaxMonthly || 0) * 12, (rules.govCombinedMaxMonthly || 0) * 12 - ownGov));
+            sv.ownGov = ownGov;
+        } catch (err) { sv.govSurv = 0; }
         const S = hhRerun(HH.plans[live], rules, { hhSurv: sv });
         HH.plans[dead] = D; HH.plans[live] = S; HH.prof.me = HH.plans.me.p; HH.prof.sp = HH.plans.sp.p;
-        HH.rollInfo = { dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+        HH.rollInfo = { govSurv: sv.govSurv || 0, before: hhYearSnap(HH.plans[live].run, d - 1), after: hhYearSnap(S.run, d), dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+    }
+    function hhSurvivorTable(inf, fmt) {
+        const b = inf.before, a = inf.after; if (!b || !a) return '';
+        const row = (l, x, y) => '<tr><td>' + l + '</td><td style="text-align:right">' + fmt(x) + '</td><td style="text-align:right">' + fmt(y) + '</td></tr>';
+        return '<div class="hh-status"><b>If one of you dies: the survivor\'s year before and after</b> (today\'s dollars)</div>'
+            + '<table class="sched-table" style="width:100%"><tr><th></th><th>As a couple (age ' + b.age + ')</th><th>Alone (age ' + a.age + ')</th></tr>'
+            + row('Money to spend after tax', b.take, a.take) + row('Income tax', b.tax, a.tax) + row('OAS paid back', b.claw, a.claw)
+            + row('QPP (with survivor pension)', b.gov, a.gov) + row('OAS', b.oas, a.oas) + '</table>'
+            + '<div class="hh-status">Alone, all income is taxed on one return, so tax and the OAS clawback usually rise. The survivor pension is 60% of the deceased\'s QPP, capped so the two pensions together stay under the legal maximum.</div>';
     }
     function hhSetRoll() {
         HH.roll = document.getElementById('hhRollChk').checked ? 'on' : 'off';
@@ -6725,7 +6756,9 @@ The numbers in that example are placeholders from a prior year — replace every
             + '<label for="hhSurvIn">Survivor spending (% of household)</label><input type="number" id="hhSurvIn" min="40" max="100" value="' + (HH.survPct || 75) + '" onchange="hhSetRoll()"></div>';
         if (on && inf) h += '<div class="hh-status">When the first spouse dies, their savings pass to the survivor tax-free and the survivor then covers the share of household spending set above.</div>'
             + '<div class="hh-cards"><div class="hh-card"><small>First death</small><b>' + Math.round(inf.age) + '</b><span>' + hhEsc(hhLabel(inf.dead)) + ', ' + inf.year + '</span></div>'
-            + '<div class="hh-card"><small>Passes to the survivor, tax-free</small><b>' + fmt(inf.amount) + '</b><span>in today\'s dollars</span></div></div>';
+            + '<div class="hh-card"><small>Passes to the survivor, tax-free</small><b>' + fmt(inf.amount) + '</b><span>in today\'s dollars</span></div></div>'
+            + (inf.govSurv > 0 ? '<div class="hh-card"><small>QPP survivor pension added</small><b>' + fmt(inf.govSurv) + '</b><span>a year, today\'s dollars</span></div>' : '') + '</div>'
+            + hhSurvivorTable(inf, fmt);
         return h;
     }
     function hhSiblings(hide) {
