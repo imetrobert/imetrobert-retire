@@ -6183,6 +6183,102 @@ The numbers in that example are placeholders from a prior year — replace every
         a.download = 'retirement-calendar.ics';
         document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     }
+    // ---- Guaranteed vs market income (2026-12-01): each year's income split into money paid for life (government
+    // pensions, OAS after clawback, employer pensions, GIS) and money taken from savings, as stacked bars.
+    function incomeMixParts(r) {
+        const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
+        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
+        return { life: life, sav: sav, other: r.otherInc || 0 };
+    }
+    function incomeMixHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
+        if (!rs.length) return '';
+        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
+        const maxV = Math.max.apply(null, tot.concat([1]));
+        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
+        const y = v => (H - padB - padT) * v / maxV;
+        let bars = '';
+        rs.forEach((r, i) => {
+            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
+            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
+        });
+        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
+        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
+        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
+        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
+        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
+            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
+            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
+            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
+            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
+    }
+
+    // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
+    // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
+    function askAiText(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
+        const r0 = rows[0] || {}, k = v => Math.round((v || 0) / 1000) * 1000;
+        const bal = (r0.simRrsp || 0) + (r0.simLira || 0) + (r0.simNonReg || 0) + (r0.simFtq || 0) + (r0.simTfsa || 0) + (r0.simRlifUnlocked || 0) + (r0.simFedDcBal || r0.simBellBal || 0);
+        const tax = rows.reduce((t, r) => t + (r.taxPaid || 0), 0), claw = rows.reduce((t, r) => t + (r.clawback || 0), 0), gis = rows.reduce((t, r) => t + (r.gisInc || 0), 0);
+        const lines = [
+            'Province: ' + (qc ? 'Quebec' : 'Ontario') + (p.calcMode === 'couple' ? ', couple' : ', single'),
+            'Age today: ' + p.currentAge + (p.alreadyRetired ? ' (already retired)' : ', retiring at ' + p.targetAge) + ', plan to age ' + p.lifeExpectancy,
+            'Everyday spending goal after tax: about $' + k((r0.targetSpend || 0)).toLocaleString('en-CA') + ' a year (' + o.dollars + ')',
+            GOV + ' starts at ' + govAge + ', OAS starts at ' + oasAge,
+            'Savings at the start of retirement (rounded): about $' + k(bal).toLocaleString('en-CA'),
+            'Employer pension in the first year: about $' + k(r0.pensionInc).toLocaleString('en-CA') + ' a year',
+            'Result: ' + (o.shortAge ? 'money runs short at age ' + o.shortAge : 'the plan is funded to age ' + p.lifeExpectancy) + (o.mc ? ', ' + Math.round(o.mc.successRate * 100) + '% of ' + o.mc.trials + ' simulated markets fund it' : ''),
+            'Lifetime income tax about $' + k(tax).toLocaleString('en-CA') + ', OAS paid back about $' + k(claw).toLocaleString('en-CA') + (gis > 0 ? ', Guaranteed Income Supplement received about $' + k(gis).toLocaleString('en-CA') : ''),
+            'Left to family after tax at the end: about $' + k(o.estate).toLocaleString('en-CA')
+        ];
+        const ask = fr
+            ? 'Voici le résumé d’un plan de retraite fait avec un planificateur en ligne (Canada). Explique-le-moi en mots simples, dis-moi les 3 points à vérifier en priorité, et donne-moi 5 questions à poser à un planificateur financier. Ne donne pas de conseil de placement précis. Réponds en français.'
+            : 'Here is the summary of a retirement plan made with an online planner (Canada). Explain it to me in plain words, tell me the 3 things to check first, and give me 5 questions to ask a financial planner. Do not give specific investment advice.';
+        return ask + '\n\n' + lines.join('\n');
+    }
+    function askAiHtml(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        window._askAiText = askAiText(rows, p, govAge, oasAge, o);
+        return '<div class="chart-card" id="askAi"><h3>' + (fr ? 'Demander à une IA d’expliquer mon plan' : 'Ask an AI to explain my plan') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Copie un résumé sans nom, sans numéro de compte et avec des montants arrondis. Collez-le dans ChatGPT, Claude, Gemini ou une autre IA. Cette page n’envoie rien.' : 'Copies a summary with no names, no account numbers and rounded amounts. Paste it into ChatGPT, Claude, Gemini or any AI chat. This page sends nothing anywhere.') + '</p>' +
+            '<button type="button" class="save-btn" onclick="askAiCopy(this)">' + (fr ? '📋 Copier le résumé et la question' : '📋 Copy the summary and question') + '</button>' +
+            '<details style="margin-top:8px"><summary>' + (fr ? 'Voir le texte' : 'Show the text') + '</summary><pre style="white-space:pre-wrap;font-size:12px">' + window._askAiText.replace(/</g, '&lt;') + '</pre></details></div>';
+    }
+    function askAiCopy(btn) {
+        const t = window._askAiText || '', fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const done = () => { btn.textContent = fr ? '✓ Copié : collez-le dans votre IA' : '✓ Copied: paste it into your AI chat'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => { prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t); });
+        else prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t);
+    }
+    // ---- What your heirs receive (2026-12-01): the plan's estate at the end, the tax at death (registered accounts
+    // are taxed as income on the final return), and the probate cost by province. Ontario's estate administration
+    // tax is 1.5% of the estate's value above $50,000 (nothing on the first $50,000), only on assets that pass through
+    // the will: accounts with a named beneficiary and jointly owned property usually do not. Quebec: a notarial will
+    // needs no probate; other wills need a court verification with a fixed fee.
+    function estateCardHtml(te, estate, dollars) {
+        if (!te) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), m = v => fmtCompact(Math.max(0, v || 0));
+        const real = estate === te.afterTaxEstateToday, gross = real ? te.portfolioAtEndToday : te.portfolioAtEnd, tax = real ? te.taxAtDeathToday : te.taxAtDeath;
+        const eat = Math.max(0, (gross - tax) - 50000) * 0.015;
+        const row = (l, v) => '<div class="yp-row"><span>' + l + '</span><b>' + v + '</b></div>';
+        const probate = qc
+            ? (fr ? 'Au Québec, un testament notarié n’a pas besoin d’être vérifié par le tribunal. Un testament olographe ou devant témoins doit l’être (frais fixes, pas un pourcentage de la succession).'
+                  : 'In Quebec, a notarial will needs no probate. A handwritten or witnessed will must be verified by the court (a fixed fee, not a percentage of the estate).')
+            : 'Ontario estate administration tax (probate): about ' + m(eat) + ' if everything passed through the will (1.5% above $50,000). Naming a beneficiary on your RRSP/RRIF and TFSA, or a successor holder on the TFSA, usually keeps those accounts out of it.';
+        return '<div class="chart-card" id="estateCard"><h3>' + (fr ? 'Ce que vos héritiers reçoivent' : 'What your heirs receive') + '</h3>' +
+            row(fr ? 'Épargne à la fin du plan (âge ' + te.age + ')' : 'Savings at the end of the plan (age ' + te.age + ')', m(gross)) +
+            row(fr ? 'Impôt au décès (REER/FERR/FRV imposés comme revenu)' : 'Tax at death (RRSP/RRIF/LIF taxed as income)', '−' + m(tax)) +
+            row(fr ? 'Reste à la famille' : 'Left to family', m(estate)) +
+            '<p class="chart-note">' + probate + (fr ? ' Montants en ' : ' Amounts in ') + dollars + '. ' + (fr ? 'La maison et les biens hors du plan ne sont pas inclus.' : 'Your home and anything outside the plan are not included.') + '</p></div>';
+    }
     function planSummaryHtml(rows, p, PA, OA, shortAge) {
         const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
         const has = v => Math.round(v || 0) !== 0;
@@ -6314,7 +6410,10 @@ The numbers in that example are placeholders from a prior year — replace every
             planSummaryHtml(rows, p, qppAge, oasAge, short ? shortfall.age : 0) +
             '<div class="chart-card"><h3>Your savings over time</h3>' + balanceChartSvg(rows, short ? shortfall.age : null) +
             '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>' +
-            retCalendarHtml(p, qppAge, oasAge);
+            retCalendarHtml(p, qppAge, oasAge) +
+            incomeMixHtml(rows, p) +
+            askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
+            estateCardHtml(te, estate, dollars);
 
         const cards = document.getElementById('yearCards');
         if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
