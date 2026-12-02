@@ -1217,6 +1217,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 This page never connects to CRA or Revenu Québec, so it can't fetch live rates itself. Rates below are dated <strong id="rulesVerifiedDateLabel"></strong>.
             </div>
 
+            <div class="tax-rules-box" id="oneTapRules" style="border: 2px solid var(--accent); margin-bottom: 14px;"></div>
             <div class="tax-rules-box" style="border: 2px solid var(--accent);">
                 <h4>🔄 Update via Paste (once a year, ~2 minutes)</h4>
                 <ol style="font-size:12px; line-height:1.7; padding-left:18px; margin-top:0;">
@@ -2475,6 +2476,7 @@ The numbers in that example are placeholders from a prior year — replace every
 
     function showTaxRulesPanel() {
         populateTaxRulesForm();
+        oneTapRulesRender();
         showStep(6);
     }
 
@@ -2493,7 +2495,44 @@ The numbers in that example are placeholders from a prior year — replace every
         const m = String((r && r.verifiedDate) || '').match(/(20\d\d)/);
         return m ? +m[1] : null;
     }
+    // ---- One-tap rules update (2026-12-02). The yearly draft (Dec 12 and Jan 12, scripts/draft_tax_rules.py)
+    // puts the new official rules into this page once Robert merges it. Rules pasted or edited earlier stay in use
+    // on this device, so this button switches back to the built-in rules. Active from Dec 12 to Mar 31, and only
+    // when the built-in rules are newer than the ones in use. No network call: the rules are already in the page.
+    const ONE_TAP_KEY = 'csl_tax_rules_custom_v1';
+    function rulesUpdateWindow(d) { const m = d.getMonth(); return (m === 11 && d.getDate() >= 12) || m <= 2; }
+    function oneTapRulesState(today) {
+        const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
+        const newer = saved && String(def.verifiedDate || '') > String(cur.verifiedDate || '');
+        return { saved: saved, newer: newer, inWindow: rulesUpdateWindow(today || new Date()), def: def.verifiedDate, cur: cur.verifiedDate,
+                 active: newer && rulesUpdateWindow(today || new Date()) };
+    }
+    function oneTapRulesRender() {
+        const box = document.getElementById('oneTapRules');
+        if (!box) return;
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, st = oneTapRulesState();
+        let msg;
+        if (!st.saved) msg = fr ? 'Vous utilisez déjà les règles officielles intégrées au planificateur (datées du <span style="white-space:nowrap">' + st.def + '</span>). Rien à faire.'
+                                : 'You already use the official rules built into the planner (dated <span style="white-space:nowrap">' + st.def + '</span>). Nothing to do.';
+        else if (st.active) msg = fr ? 'De nouvelles règles officielles sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Vos règles sur cet appareil datent du <span style="white-space:nowrap">' + st.cur + '</span>. Touchez le bouton pour passer aux nouvelles.'
+                                     : 'Newer official rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The rules on this device are dated <span style="white-space:nowrap">' + st.cur + '</span>. Tap the button to switch to the new ones.';
+        else if (st.newer) msg = fr ? 'Des règles plus récentes sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Le bouton s’active du 12 décembre au 31 mars; vous pouvez aussi utiliser « Rétablir les valeurs par défaut » plus bas.'
+                                    : 'Newer rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The button is active from December 12 to March 31; you can also use the reset to defaults further down.';
+        else msg = fr ? 'Vos règles sur cet appareil (datées du <span style="white-space:nowrap">' + st.cur + '</span>) sont aussi récentes que celles intégrées (<span style="white-space:nowrap">' + st.def + '</span>). Les règles de la nouvelle année sont ajoutées après leur publication par les gouvernements (vérification le 12 décembre et le 12 janvier).'
+                      : 'The rules on this device (dated <span style="white-space:nowrap">' + st.cur + '</span>) are as new as the built-in ones (<span style="white-space:nowrap">' + st.def + '</span>). The new year\'s rules are added after the governments publish them (checked December 12 and January 12).';
+        box.innerHTML = '<h4>' + (fr ? 'Mettre à jour en une touche' : 'Update in one tap') + '</h4>' +
+            '<p class="note-text" id="oneTapMsg" style="margin:0 0 10px">' + msg + '</p>' +
+            '<button type="button" class="save-btn" id="oneTapBtn" onclick="oneTapRulesApply()"' + (st.active ? '' : ' disabled style="opacity:.5;cursor:default"') + '>' +
+            (fr ? 'Utiliser les règles officielles les plus récentes' : 'Use the newest official rules') + '</button>' +
+            '<p class="note-text" style="margin:10px 0 0;font-size:12px">' + (fr ? 'Ou, en tout temps, utilisez le copier-coller avec une IA ci-dessous.' : 'Or, at any time, use the copy and paste with an AI below.') + '</p>';
+    }
+    function oneTapRulesApply() {
+        if (!oneTapRulesState().active) return;
+        resetTaxRulesToDefault();
+        oneTapRulesRender();
+    }
     function rulesStaleCheck() {
+        oneTapRulesRender();
         const old = document.getElementById('rulesStaleBanner');
         if (old) old.remove();
         const now = new Date(), y = now.getFullYear(), ry = rulesTaxYear(getTaxRules());
