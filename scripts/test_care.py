@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Health and care card check. Run: python3 scripts/test_care.py (needs playwright). CI runs it.
 The home-care credit must follow the official formula (rate x capped cost, less the income reduction),
-and the card must appear in the results with a working calculator."""
+the card must show the credit from the optional Step 2 cost (no input on the results page),
+and every results card must fold (calendar closed by default)."""
 import os, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -23,8 +24,19 @@ with sync_playwright() as pw:
     pg.evaluate("calculateRetirementPlan()")
     if not pg.evaluate("!!document.getElementById('careCard')"): fails.append('card #careCard is missing from the results')
     else:
-        pg.fill('#careCost', '8000'); pg.dispatch_event('#careCost', 'input')
-        if '$' not in pg.inner_text('#careOut'): fails.append('calculator shows no amount')
+        if pg.evaluate("!!document.querySelector('#careCard input')"): fails.append('the care card must have no input (results page shows calculations only)')
+        if not pg.evaluate("!!document.getElementById('careCostAnnual')"): fails.append('Step 2 field careCostAnnual is missing')
+        pg.evaluate("document.getElementById('careCostAnnual').value = '8000'"); pg.evaluate("calculateRetirementPlan()")
+        if '$' not in pg.inner_text('#careOut'): fails.append('credit not shown automatically from the Step 2 cost')
+        if pg.evaluate("getProfileData().careCostAnnual") != 8000: fails.append('careCostAnnual not saved with the scenario')
+    # results cards fold; the calendar starts closed
+    pg.wait_for_timeout(50)
+    st = pg.evaluate("[document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card').length, !!document.querySelector('#retCalendar.cc-closed'), !!document.querySelector('#careCard.cc-closed')]")
+    if st[0] < 5 or not st[1] or st[2]: fails.append('collapsible cards wrong: %s' % st)
+    pg.evaluate("document.querySelector('#retCalendar > h3').click()")
+    if pg.evaluate("document.getElementById('retCalendar').classList.contains('cc-closed')"): fails.append('calendar did not open on tap')
+    pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(50)
+    if pg.evaluate("document.getElementById('retCalendar').classList.contains('cc-closed')"): fails.append('open/closed choice not kept after Show my plan')
     if errors: fails.append('page errors: %s' % errors[:2])
     br.close()
 print('\n'.join('FAIL: ' + f for f in fails) if fails else 'OK: care card and home-care credit formula')
