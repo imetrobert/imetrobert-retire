@@ -16,6 +16,7 @@ HOME SALE (optional, per person): Step 1 question homeSaleDecl -> Step 2 card ho
 OTHER INCOME (optional, per person): Step 1 question otherIncDecl -> Step 2 card otherIncCard (one yearly otherIncAmt, or a year-by-year list otherIncList built from the ages); block '// ---- Optional other income in retirement'; runSimulation adds otherIncY to totalPublicPens (taxable, NOT pension income); row field otherInc. Recipe 15 in docs/common-edits.md. Test: scripts/test_other_income.py.
 COMPARE AND STRESS-TEST TOOLS (v1.4 code, added here): one block, '// COMPARE AND STRESS-TEST TOOLS' (ptStartAges, ptStrategies, ptStress, ptEstate, ptCompareSaved/ptFillSaved, ptOnePage, cycleTextSize, ptAddPreset). They only call runSimulation with changed copies of the plan; engine change: customSeqType 'bear_severe'. Results fold 'Compare and stress-test', Save or share 'One-page summary', Saved screen 'Compare two scenarios', Menu 'Text size', Life events 'Add a common event'. Recipe 16 in docs/common-edits.md. Test: scripts/test_planning_tools.py.
 BALANCE DATES (optional panel, single-person): block '// ---- Balance dates and forecast vs actual' (BAL, balOnChange, balRecordForecast, balPanelHtml); saved as balDates/balFc/balLog; recipe 20 in docs/common-edits.md. Test: scripts/test_balance_dates.py.
+LEAN-YEAR SPENDING CUT (optional, single-person): block '// ---- Lower spending after a losing year' (leanFrac, leanUi, leanCheck); runSimulation cuts everyday spending in the year after a negative return (leanCut/leanSaved row fields); recipe 21 in docs/common-edits.md. Test: scripts/test_lean_year.py.
 UI HELPERS: long .note-text blocks become 'Why this matters' buttons that open a bottom sheet (showInfo/initInfoNotes). Collapsible account cards = .asset-row (initCollapsibles). Optional settings sit in <details class=more>.
 Personal only: Bell DC pool (bellDcBalance, contribBellDc) treated as a FEDERAL locked-in pool; ETF-tracker import; English only (no FR layer).
 ACCOUNT: sign-in gate and encrypted saved plans live in account.js (not in this file). This file only hides itself (class awr-locked) until account.js verifies access, and loads account.js before </body>. Do not add network calls here.
@@ -636,8 +637,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
         </div>
 
         <div class="question-step" data-step="2">
-            <div class="step-head"><div class="eyebrow">Step 2 of 3</div>
-            <div class="balBox" id="balBoxStep2"></div><h2>Your money</h2><p>Everyday spending, accounts and pensions. Tap a card to open it. Amounts marked “example” are placeholders: replace them with yours, or set them to 0.</p></div>
+            <div class="step-head"><div class="eyebrow">Step 2 of 3</div><h2>Your money</h2><p>Everyday spending, accounts and pensions. Tap a card to open it. Amounts marked “example” are placeholders: replace them with yours, or set them to 0.</p></div>
+            <div class="balBox" id="balBoxStep2"></div>
             <div class="expand-all"><button type="button" class="link-btn" onclick="setAllCards(true)">Expand all</button><button type="button" class="link-btn" onclick="setAllCards(false)">Collapse all</button></div>
             <label for="spendFrequency">How often do you want to be paid?</label>
             <select id="spendFrequency" onchange="updateSpendFrequencyLabel()">
@@ -656,6 +657,20 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <span id="expLockText" class="exp-lock-t"></span>
                 <span class="exp-lock-t">Edit the list to change it, or stop using the list to type a number yourself.</span>
                 <div class="exp-lock-b"><button type="button" class="link-btn" onclick="openExpenses()">Edit expense list</button><button type="button" class="link-btn" onclick="expStop()">Stop using the list</button></div>
+            </div>
+
+            <div id="leanBox" style="margin:0.4rem 0 1rem;">
+                <label style="display:flex; align-items:center; gap:8px; margin-top:6px; font-weight:600;">
+                    <input type="checkbox" id="leanOn" onchange="leanUi()" style="width:auto; margin:0;">
+                    Lower spending after a losing year
+                </label>
+                <div id="leanFields" hidden>
+                    <label for="leanPct">Cut everyday spending by (%)</label>
+                    <input type="number" id="leanPct" value="10" min="1" max="50" step="1" oninput="leanUi()">
+                    <span class="note-text">In the year after a year when your investments lost money, your everyday spending is cut by this percentage. It goes back to normal when the next year is not a loss. Life events are not cut, but any Life event ticked “Skip it if that year is a lean year” is dropped in that year, and the money it frees counts toward this cut first. The first year of the plan is never cut, because there is no earlier year to look at.</span>
+                    <div id="leanLine" style="margin:6px 0;"></div>
+                    <div id="leanFlag" class="lean-flag" hidden></div>
+                </div>
             </div>
 
             <div class="asset-row">
@@ -1101,6 +1116,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
             </div>
             <div class="balBox" id="balBoxResults"></div>
+            <div id="leanResultBox"></div>
             <div id="mcRunBanner"></div>
 
             <div id="hhTabs" class="seg" role="group" aria-label="Household view" hidden><button type="button" class="seg-btn active" data-v="house" onclick="hhShowView('house')">Household</button><button type="button" class="seg-btn" data-v="me" id="hhTabsMe" onclick="hhShowView('me')">You</button><button type="button" class="seg-btn" data-v="sp" id="hhTabsSp" onclick="hhShowView('sp')">Your spouse</button></div>
@@ -2842,6 +2858,7 @@ The numbers in that example are placeholders from a prior year — replace every
         updateSpendFrequencyLabel();
         expLoad(p);
         balLoad(p);
+        leanLoad(p);
         oiLoad(p);
         hsLoad(p);
 
@@ -2931,6 +2948,7 @@ The numbers in that example are placeholders from a prior year — replace every
             document.getElementById('event' + n + 'Age').value = e.age || '';
             document.getElementById('event' + n + 'Month').value = e.month || 1;
             hhSetPct('event' + n + 'Pct', e.pct);
+            leanSkipBox('event', n).checked = !!e.skipLean;
         }
     }
 
@@ -2942,7 +2960,8 @@ The numbers in that example are placeholders from a prior year — replace every
                 amount: parseFloat(document.getElementById('event' + n + 'Amount').value) || 0,
                 age: parseFloat(document.getElementById('event' + n + 'Age').value) || 0,
                 month: parseFloat(document.getElementById('event' + n + 'Month').value) || 1,
-                pct: hhPctVal('event' + n + 'Pct')
+                pct: hhPctVal('event' + n + 'Pct'),
+                skipLean: leanSkipBox('event', n).checked
             });
         }
         return events;
@@ -2954,6 +2973,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('event' + n + 'Age').value = '';
         document.getElementById('event' + n + 'Month').value = 1;
         hhSetPct('event' + n + 'Pct', null);
+        leanSkipBox('event', n).checked = false;
     }
 
     // Recurring events: same idea as one-time events, but active for every
@@ -2967,6 +2987,7 @@ The numbers in that example are placeholders from a prior year — replace every
             document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
             document.getElementById('recur' + n + 'Month').value = e.month || 1;
             hhSetPct('recur' + n + 'Pct', e.pct);
+            leanSkipBox('recur', n).checked = !!e.skipLean;
         }
     }
 
@@ -2983,7 +3004,8 @@ The numbers in that example are placeholders from a prior year — replace every
                 amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
                 startAge, endAge,
                 month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
-                pct: hhPctVal('recur' + n + 'Pct')
+                pct: hhPctVal('recur' + n + 'Pct'),
+                skipLean: leanSkipBox('recur', n).checked
             });
         }
         return events;
@@ -2996,6 +3018,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('recur' + n + 'EndAge').value = '';
         document.getElementById('recur' + n + 'Month').value = 1;
         hhSetPct('recur' + n + 'Pct', null);
+        leanSkipBox('recur', n).checked = false;
     }
 
     function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
@@ -3557,7 +3580,7 @@ The numbers in that example are placeholders from a prior year — replace every
             otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
             otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
             ...hsProfile(),
-            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct) })),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
 
             currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
             contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
@@ -3630,7 +3653,8 @@ The numbers in that example are placeholders from a prior year — replace every
             events: collectEvents(),
             recurringEvents: collectRecurringEvents(),
             savedStep: currentStep,
-            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10
         };
     }
 
@@ -4519,6 +4543,7 @@ The numbers in that example are placeholders from a prior year — replace every
         let gisPrevInc = null; // last year's income without OAS (GIS test)
         let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
         let scheduleRows = [];
+        let lastYearLossSim = false;   // lower-spending rule: was last year's market return below zero?
         const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
 
         for (let yr = 0; yr < Math.min(50, retDuration); yr++) {
@@ -4526,7 +4551,16 @@ The numbers in that example are placeholders from a prior year — replace every
             const idxY = idxAtAge(currentAgeSim);                 // price level vs today
             const infY = infRateAtAge(currentAgeSim);             // this year's inflation
             const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year
-            const annualNetNeedY = Math.max(0, ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
+            const needBaseY = ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY;
+            // Lean year = the year after a losing year. Life events ticked "Skip it if that year is a lean year" are dropped first;
+            // the money they free counts toward the spending cut, so everyday spending is cut only by what is still missing.
+            const leanYearY = lastYearLossSim && leanFrac(p) > 0;   // only when the lower-spending option is on (single-person plans)
+            const leanSkipEv = leanYearY ? evMine(p, p.events).filter(e => e && e.skipLean && e.age === currentAgeSim && e.amount > 0)
+                .concat(evMine(p, p.recurringEvents).filter(re => re && re.skipLean && re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge)) : [];
+            const leanSkippedY = leanSkipEv.reduce((t, e) => t + e.amount * idxY, 0);
+            const leanCutAmtY = leanYearY ? Math.max(0, needBaseY * leanFrac(p) - leanSkippedY) : 0;
+            const leanCutY = needBaseY > 0 ? leanCutAmtY / needBaseY : 0;
+            const annualNetNeedY = Math.max(0, needBaseY - leanCutAmtY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
             let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
             let rlifTransferThisYear = 0;
             let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
@@ -4618,6 +4652,7 @@ The numbers in that example are placeholders from a prior year — replace every
             }
 
             yearReturns.push({ age: currentAgeSim, r: yearRate });
+            lastYearLossSim = yearRate < 0;
             if (realBasis) yearRate = (1 + yearRate) * (1 + infY) - 1;
 
             let qppInc = pensionAmt(p.qppMonthlyAmt, qppAge, currentAgeSim) * idxY;
@@ -4666,8 +4701,8 @@ The numbers in that example are placeholders from a prior year — replace every
                 : (p.nonRegCapitalGainsPct / 100);
             cgRatio = nonRegGainFrac * 0.50;
 
-            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0);
-            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge);
+            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0 && !(leanYearY && e.skipLean));
+            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge && !(leanYearY && re.skipLean));
             let eventsThisYear = oneTimeEventsThisYear.concat(recurringEventsThisYear);
             let eventTotalThisYear = eventsThisYear.reduce((sum, e) => sum + e.amount * idxY, 0);
             let eventNamesThisYear = eventsThisYear.map(e => e.name || 'Unnamed event');
@@ -5076,7 +5111,7 @@ The numbers in that example are placeholders from a prior year — replace every
                 ftqDraw, simFtq, tfsaDraw, simTfsa,
                 rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
                 qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
-                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
+                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, leanCut: leanCutY, leanSaved: leanCutAmtY, leanSkipped: leanSkipEv.map(e => ({ name: e.name || 'Unnamed event', amount: e.amount * idxY })), leanSkippedTotal: leanSkippedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
                 splitBase: standardTaxable, splitElig: pensionEligibleIncome, splitAdj,
                 eventTotalThisYear, eventNamesThisYear, eventDetailsThisYear, purposes
             });
@@ -5204,6 +5239,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const finalRun = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, chosenQppAge, chosenOasAge, taxRules, true));
         lastFinalRun = finalRun;
         balRecordForecast(p, finalRun);
+        leanRender(p, finalRun);
         try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
         lastExportProfile = p;
         lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
@@ -6143,7 +6179,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const living = Math.min(r.actualNetTakeHome, tgt);
             // 1) Spending
             const genPen = Math.max(0, living - sumP('income'));
-            let s1 = R('Everyday spending', living) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
+            let s1 = R('Everyday spending', living) + (r.leanCut > 0 ? R('Lean year: cut ' + Math.round(r.leanCut * 100) + '% after a losing year, saves ' + fmtNum(r.leanSaved), null, true) : '') + ((r.leanSkipped || []).map(e => R('Skipped (lean year): ' + e.name, e.amount, true)).join('')) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
             if (has(evt)) {
                 const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
                 const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
@@ -7251,7 +7287,7 @@ The numbers in that example are placeholders from a prior year — replace every
     // total of the list in the unit 'unit' (monthly/weekly/yearly): every row is converted from its own frequency
     function expTotal(items, unit) { let t = 0; (items || []).forEach(i => { t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)); }); return Math.round(t / expMult(unit) * 100) / 100; }
     function expClean(items, fallback) {
-        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null }))
+        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null, lean: (i && i.lean !== null && i.lean !== undefined && i.lean !== '' && isFinite(parseFloat(i.lean))) ? Math.max(0, parseFloat(i.lean)) : null }))
             .filter(i => i.amount > 0).slice(0, 60);
     }
     // "Just me" but living with a spouse/others: each expense has a "Your %" (blank = 100%); only your share drives spending.
@@ -7287,6 +7323,7 @@ The numbers in that example are placeholders from a prior year — replace every
         if (link) link.style.display = s.on ? 'none' : '';
         if (s.on) document.getElementById('expLockText').textContent = (expShareMode() ? 'Your share of the expenses adds up to ' : 'Your expenses add up to ') + expMoney(expSpend(s.items, s.freq)) + ' a ' + freqWord(s.freq) + '.';
         if (typeof updateSpendFrequencyLabel === 'function') updateSpendFrequencyLabel();
+        if (typeof leanUi === 'function') leanUi();
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
     (function () { const la = document.getElementById('livesAlone'); if (la) la.addEventListener('change', function () { expSync(); if (typeof hhUi === 'function') hhUi(); }); })();
@@ -7315,6 +7352,7 @@ The numbers in that example are placeholders from a prior year — replace every
             + '<div class="exp-tot" id="expAllRow" hidden><span id="expAllLbl">Household total per month</span><b id="expAll">$0</b></div>'
             + '<div class="exp-tot" id="expSplitRow" hidden><span id="expSplitMe"></span><span id="expSplitSp"></span></div>'
             + '<div class="exp-tot"><span id="expTotLbl">Total per month</span><b id="expTotal">$0</b></div>'
+            + '<div id="expLeanNote" class="lean-flag" hidden></div>'
             + '<div class="exp-err" id="expErr" hidden>Add at least one expense with an amount, or tap Cancel.</div>'
             + '<div class="exp-btns"><button type="button" class="link-btn" id="expStopBtn" onclick="expStop()">Stop using the list</button></div>'
             + '<div class="exp-save"><button type="button" class="secondary" onclick="expCancel()">Cancel</button><button type="button" onclick="expCommit()">Save for this scenario</button></div></div>';
@@ -7322,7 +7360,7 @@ The numbers in that example are placeholders from a prior year — replace every
         return sh;
     }
     function openExpenses() {
-        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct })) }; }
+        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct, lean: (i.lean === null || i.lean === undefined) ? '' : i.lean })) }; }
         while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
         const sh = buildExpSheet();
         document.getElementById('expErr').hidden = true;
@@ -7364,7 +7402,8 @@ The numbers in that example are placeholders from a prior year — replace every
             fq.value = expFreqOf(it, 'monthly'); fq.onchange = () => { it.freq = fq.value; expUpdateTotal(); };
             const x = document.createElement('button'); x.type = 'button'; x.className = 'secondary'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove');
             x.onclick = () => { expDraft.items.splice(idx, 1); expRender(); };
-            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw); row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
+            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw);
+            if (leanOnNow()) { const l = document.createElement('input'); l.type = 'number'; l.className = 'el'; l.min = '0'; l.step = 'any'; l.inputMode = 'decimal'; l.value = (it.lean === null || it.lean === undefined) ? '' : it.lean; l.placeholder = 'Lean ($)'; l.setAttribute('aria-label', 'Amount in a lean year'); l.oninput = () => { it.lean = l.value; expUpdateTotal(); }; row.appendChild(l); } row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
         });
         expUpdateTotal();
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
@@ -7384,6 +7423,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('expTotLbl').textContent = (showAll ? 'Your share per ' : cp ? 'Household total per ' : 'Total per ') + w;
         document.getElementById('expTotal').textContent = expMoney(mine);
         document.getElementById('expErr').hidden = true;
+        leanSheetUpdate();
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
     function expCommit() {
@@ -7396,6 +7436,113 @@ The numbers in that example are placeholders from a prior year — replace every
         if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
         try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
     }
+
+    // ---- Lower spending after a losing year ----
+    // Optional rule (Step 2, under the spending field): in the year AFTER a year whose market return was below zero,
+    // everyday spending is cut by leanPct %. It goes back to normal once a year is not a loss; Life events are not cut and the
+    // first plan year is never cut. Saved as leanOn ('on'/'off') and leanPct. With an expense list, each expense may carry a
+    // lean-year amount (item.lean, same frequency); the lean total is checked against the reduced target and flagged until it fits.
+    // Single-person plans only. Engine: leanFrac(p) in runSimulation (row fields leanCut, leanSaved). Recipe 21 in docs/common-edits.md.
+    function leanFrac(p) { return (p && p.leanOn === 'on' && p.calcMode !== 'couple') ? Math.min(50, Math.max(0, parseFloat(p.leanPct) || 0)) / 100 : 0; }
+    function leanOnNow() { const c = document.getElementById('leanOn'); return !!c && c.checked && !hhIsCouple(); }
+    function leanPctNow() { const e = document.getElementById('leanPct'); return Math.min(50, Math.max(0, e ? (parseFloat(e.value) || 0) : 0)); }
+    function leanHasNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(parseFloat(v)); }
+    function leanExpTotal(items, unit, useLean) {
+        const share = expShareMode(); let t = 0;
+        (items || []).forEach(i => {
+            const a = Math.max(0, (useLean && i && leanHasNum(i.lean)) ? parseFloat(i.lean) : (parseFloat(i && i.amount) || 0));
+            const pc = (share && i && leanHasNum(i.pct)) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100;
+            t += a * expMult(expFreqOf(i, unit)) * pc / 100;
+        });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function leanCheck(items, unit) {
+        const normal = leanExpTotal(items, unit, false), target = Math.round(normal * (1 - leanPctNow() / 100) * 100) / 100, lean = leanExpTotal(items, unit, true), gap = Math.round((lean - target) * 100) / 100;
+        return { normal: normal, target: target, lean: lean, gap: gap, fits: gap <= Math.max(1, target * 0.005) };
+    }
+    function leanFlagHtml(c, unit, fillFn, editBtn) {
+        if (c.fits) return '<div style="color:#166534;"><span>✓ Your lean-year expense amounts fit the lean-year spending.</span></div>';
+        return '<div style="color:#92400e;"><strong><span>Lean-year check:</span></strong> <span>your lean-year expenses add up to</span> <b>' + expMoney(c.lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span><span>, which is</span> <b>' + expMoney(c.gap) + '</b> <span>over the lean-year spending. Lower some expenses until they fit.</span></div>'
+            + '<div style="margin-top:6px;">' + (editBtn ? '<button type="button" class="secondary" onclick="openExpenses()">Edit expense list</button> ' : '') + '<button type="button" class="secondary" onclick="' + fillFn + '()">' + 'Cut every expense by ' + leanPctNow() + '%</button></div>';
+    }
+    function leanUi() {
+        const box = document.getElementById('leanBox'), f = document.getElementById('leanFields'), on = document.getElementById('leanOn');
+        if (!box || !f || !on) return;
+        const couple = hhIsCouple();
+        box.style.display = couple ? 'none' : '';
+        document.querySelectorAll('.lean-skip').forEach(l => { l.style.display = (couple || !on.checked) ? 'none' : 'flex'; });
+        f.hidden = !on.checked || couple;
+        if (!f.hidden) {
+            const st = expState(), unit = st.on ? st.freq : (document.getElementById('spendFrequency').value || 'monthly');
+            const spend = parseFloat(document.getElementById('spendAmount').value) || 0, lean = Math.round(spend * (1 - leanPctNow() / 100) * 100) / 100;
+            document.getElementById('leanLine').innerHTML = '<span>In a lean year, everyday spending drops to</span> <b>' + expMoney(lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span> <span>instead of</span> <b>' + expMoney(spend) + '</b>';
+            const fl = document.getElementById('leanFlag');
+            if (st.on && st.items.length) { fl.hidden = false; fl.innerHTML = leanFlagHtml(leanCheck(st.items, st.freq), st.freq, 'leanFillSaved', true); }
+            else { fl.hidden = true; fl.innerHTML = ''; }
+        }
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanFillSaved() {
+        const st = expState(), k = 1 - leanPctNow() / 100;
+        st.items.forEach(i => { i.lean = Math.round((parseFloat(i.amount) || 0) * k * 100) / 100; });
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        leanUi();
+    }
+    function leanFillDraft() {
+        const k = 1 - leanPctNow() / 100;
+        expDraft.items.forEach(i => { const a = parseFloat(i.amount) || 0; if (a > 0) i.lean = String(Math.round(a * k * 100) / 100); });
+        expRender();
+    }
+    function leanSheetUpdate() {
+        const n = document.getElementById('expLeanNote');
+        if (!n || !expDraft) return;
+        if (!leanOnNow()) { n.hidden = true; return; }
+        n.hidden = false; n.innerHTML = leanFlagHtml(leanCheck(expDraft.items, expDraft.freq), expDraft.freq, 'leanFillDraft', false);
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanLoad(p) {
+        const on = document.getElementById('leanOn'), pc = document.getElementById('leanPct');
+        if (!on || !pc) return;
+        on.checked = !!p && p.leanOn === 'on'; pc.value = (p && p.leanPct > 0) ? p.leanPct : 10;
+        leanUi();
+    }
+    // Life events can be skipped in a lean year: a checkbox added to each event card (ids eventNSkipLean / recurNSkipLean), saved as skipLean.
+    function leanSkipBox(kind, n) {
+        const id = kind + n + 'SkipLean';
+        let cb = document.getElementById(id);
+        if (cb) return cb;
+        const card = document.getElementById((kind === 'event' ? 'eventCard' : 'recurCard') + n);
+        cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.style.cssText = 'width:auto;margin:0;';
+        if (!card) return cb;
+        const lb = document.createElement('label'); lb.className = 'lean-skip'; lb.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:8px;font-weight:600;';
+        const sp = document.createElement('span'); sp.textContent = 'Skip it if that year is a lean year';
+        lb.appendChild(cb); lb.appendChild(sp);
+        const clear = card.querySelector('button[onclick^="clear"]');
+        if (clear) card.insertBefore(lb, clear); else card.appendChild(lb);
+        return cb;
+    }
+    for (let n = 1; n <= 10; n++) { leanSkipBox('event', n); leanSkipBox('recur', n); }   // shown only while 'Lower spending after a losing year' is ticked (leanUi)
+    function leanResultHtml(p, run) {
+        const f = leanFrac(p);
+        if (!run) return '';
+        const rows = run.scheduleRows.filter(r => r.age <= p.lifeExpectancy), n = rows.filter(r => r.leanCut > 0).length;
+        const skipped = []; rows.forEach(r => (r.leanSkipped || []).forEach(e => skipped.push({ age: r.age, name: e.name, amount: e.amount })));
+        if (!rows.length || !f) return '';
+        let h = '<div style="font-size:13px;margin:8px 0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">';
+        h += '<div><strong><span>Lower-spending rule:</span></strong> <span>' + (n ? 'spending was cut by up to ' + Math.round(f * 100) + '% in ' + n + ' of ' + rows.length + ' years (the year after each losing year)' : (skipped.length ? 'skipped events covered the cut, so everyday spending was never lowered' : 'no losing year in this run, so spending was never cut')) + '</span></div>';
+        if (skipped.length) {
+            h += '<div style="margin-top:6px;"><strong><span>Events skipped in lean years (money not spent):</span></strong></div><ul style="margin:4px 0 0 18px;padding:0;">';
+            skipped.forEach(e => { h += '<li><span>' + escHtml(e.name) + '</span> <span>' + 'age ' + e.age + '</span> <b>' + fmtNum(e.amount) + '</b></li>'; });
+            h += '</ul>';
+        }
+        return h + '</div>';
+    }
+    function leanRender(p, run) {
+        const b = document.getElementById('leanResultBox');
+        if (b) { b.innerHTML = leanResultHtml(p, run); if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh(); }
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '#expSheet .exp-row .el{flex:1 1 110px;min-width:0}.lean-flag{background:#fffbeb;border:1px solid #d97706;border-radius:10px;padding:0.6rem 0.75rem;margin:0.5rem 0;font-size:0.85rem}#expSheet .lean-flag{margin:10px 0}'; document.head.appendChild(st); })();
+    ['spendAmount', 'spendFrequency', 'calcMode', 'livesAlone'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('input', leanUi); e.addEventListener('change', leanUi); } });
 
     // ---- Optional other income in retirement (work, rental, business): one yearly amount or a year-by-year list ----
     // Saved with the plan as otherIncOn / otherIncAmt / otherIncBasis / otherIncListOn / otherIncList ({age: amount}).
