@@ -225,6 +225,11 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Flag logic: lean total = sum of each expense's `lean` (or its normal amount when blank); it must be at most the reduced target (normal total times (1 minus the percent)), with a 0.5% / $1 tolerance.
 - Test: `python3 scripts/test_lean_year.py`.
 
+## 22. Back button in the header and Save scenario at the top of the results
+- Back: button `#navBackBtn` ("← Back") in the header next to Menu; block `// ---- Back button in the top bar` (`NAV_HIST`, `navBack`, `navBackUi`) wraps `showStep` so every screen change records where you came from. Back closes an open menu first, otherwise returns to the last screen (or the previous step). Hidden only on the first screen with no history. Sheets (expense list, info notes) keep their own close buttons.
+- Results: a second "💾 Save scenario" button (`#saveScenarioTop`) sits next to "Test different returns"; it calls the same `saveScenario()` as the one at the bottom.
+- Test: `python3 scripts/test_nav_back.py`.
+
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.

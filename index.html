@@ -110,6 +110,7 @@ EDIT SAFELY: change wording in the HTML only for labels; do not rename element i
         .brand-mark svg { width: 28px; height: 28px; }
         .brand-title { font-size: 1.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
         .brand-sub { font-size: 0.72rem; opacity: 0.88; font-weight: 500; }
+        .back-btn[hidden] { display: none !important; }
         .menu-btn {
             background: rgba(255,255,255,0.18) !important; color: #fff !important; border: 1px solid rgba(255,255,255,0.45) !important;
             box-shadow: none !important; padding: 0 1rem !important; min-height: 44px; border-radius: 999px; font-size: 0.9rem !important;
@@ -541,7 +542,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <div class="brand-sub">Personal · Quebec taxes</div>
             </div>
         </div>
-        <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="toolMenu" onclick="toggleMenu()">☰ Menu</button>
+        <button type="button" class="menu-btn back-btn" id="navBackBtn" onclick="navBack()" aria-label="Back" hidden>← Back</button>
+            <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="toolMenu" onclick="toggleMenu()">☰ Menu</button>
     </div>
     <div class="tool-menu" id="toolMenu" hidden>
         <button type="button" class="menu-item" onclick="closeMenu(); showStep(7)"><span class="mi-ico">🎉</span><span>Life events<small>One-time and yearly costs</small></span></button>
@@ -1114,6 +1116,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
             <div class="results-head">
                 <div class="step-head" style="margin:0;"><div class="eyebrow">Results</div><h2>Your retirement plan</h2></div>
                 <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
+                <button type="button" class="save-btn" id="saveScenarioTop" style="min-height:42px;padding:0 1rem;" onclick="saveScenario()">💾 Save scenario</button>
             </div>
             <div class="balBox" id="balBoxResults"></div>
             <div id="leanResultBox"></div>
@@ -5915,6 +5918,39 @@ The numbers in that example are placeholders from a prior year — replace every
         b.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
     function closeMenu() { toggleMenu(false); }
+    // ---- Back button in the top bar ----
+    // Every screen (steps 1 to 7: You, Money, Returns, Results, Load scenario, Tax rules, Life events) records where you
+    // came from; "← Back" in the header returns there (or to the previous step), and closes the menu first if it is open.
+    // Hidden only on the first screen when there is nowhere to go back to.
+    const NAV_HIST = [];
+    let navBackBusy = false;
+    function navActiveStep() { const a = document.querySelector('.question-step.active'); return a ? parseInt(a.dataset.step, 10) : 1; }
+    function navBackUi() {
+        const b = document.getElementById('navBackBtn'); if (!b) return;
+        b.hidden = !(NAV_HIST.length || navActiveStep() > 1);
+    }
+    function navBack() {
+        const m = document.getElementById('toolMenu');
+        if (m && !m.hasAttribute('hidden')) { closeMenu(); return; }
+        const cur = navActiveStep();
+        let to = NAV_HIST.length ? NAV_HIST.pop() : (cur > 1 && cur <= 4 ? cur - 1 : 1);
+        while (to === cur && NAV_HIST.length) to = NAV_HIST.pop();
+        navBackBusy = true;
+        try { showStep(to); } finally { navBackBusy = false; }
+        navBackUi();
+    }
+    (function () {
+        const orig = showStep;
+        showStep = function (step) {
+            const cur = navActiveStep();
+            if (!navBackBusy && cur !== step) { NAV_HIST.push(cur); if (NAV_HIST.length > 30) NAV_HIST.shift(); }
+            const out = orig.apply(this, arguments);
+            navBackUi();
+            return out;
+        };
+        setTimeout(navBackUi, 0);
+    })();
+
 
     function updateStepper(step) {
         document.querySelectorAll('.step-pill').forEach(b => {
