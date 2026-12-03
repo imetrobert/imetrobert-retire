@@ -1,4 +1,4 @@
-[index.html lines 5646-6003; generated piece, edit index.html itself]
+[index.html lines 5661-6047; generated piece, edit index.html itself]
 
     function copyAuditExport() {
         const statusEl = document.getElementById('auditExportStatus');
@@ -259,6 +259,39 @@
         b.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
     function closeMenu() { toggleMenu(false); }
+    // ---- Back button in the top bar ----
+    // Every screen (steps 1 to 7: You, Money, Returns, Results, Load scenario, Tax rules, Life events) records where you
+    // came from; "← Back" in the header returns there (or to the previous step), and closes the menu first if it is open.
+    // Hidden only on the first screen when there is nowhere to go back to.
+    const NAV_HIST = [];
+    let navBackBusy = false;
+    function navActiveStep() { const a = document.querySelector('.question-step.active'); return a ? parseInt(a.dataset.step, 10) : 1; }
+    function navBackUi() {
+        const b = document.getElementById('navBackBtn'); if (!b) return;
+        b.hidden = !(NAV_HIST.length || navActiveStep() > 1);
+    }
+    function navBack() {
+        const m = document.getElementById('toolMenu');
+        if (m && !m.hasAttribute('hidden')) { closeMenu(); return; }
+        const cur = navActiveStep();
+        let to = NAV_HIST.length ? NAV_HIST.pop() : (cur > 1 && cur <= 4 ? cur - 1 : 1);
+        while (to === cur && NAV_HIST.length) to = NAV_HIST.pop();
+        navBackBusy = true;
+        try { showStep(to); } finally { navBackBusy = false; }
+        navBackUi();
+    }
+    (function () {
+        const orig = showStep;
+        showStep = function (step) {
+            const cur = navActiveStep();
+            if (!navBackBusy && cur !== step) { NAV_HIST.push(cur); if (NAV_HIST.length > 30) NAV_HIST.shift(); }
+            const out = orig.apply(this, arguments);
+            navBackUi();
+            return out;
+        };
+        setTimeout(navBackUi, 0);
+    })();
+
 
     function updateStepper(step) {
         document.querySelectorAll('.step-pill').forEach(b => {
@@ -353,7 +386,3 @@
             [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
             [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
     ];
-    function updateReturnPresets() {
-        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
-        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
-    }
