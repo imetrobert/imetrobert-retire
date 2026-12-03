@@ -1,4 +1,210 @@
-[index.html lines 3996-4378; generated piece, edit index.html itself]
+[index.html lines 3963-4400; generated piece, edit index.html itself]
+
+    function showProfileManager() {
+        pendingDeleteId = null;
+        renamingId = null;
+        renderProfileManager();
+        showStep(5);
+    }
+
+    // One delegated handler keeps ids out of inline JS strings.
+    document.addEventListener('click', function (e) {
+        const b = e.target.closest && e.target.closest('#profileListContainer button[data-act]');
+        if (!b) return;
+        const id = b.getAttribute('data-id');
+        const act = b.getAttribute('data-act');
+        if (act === 'load') loadSpecificProfile(id);
+        else if (act === 'rename') { renamingId = id; pendingDeleteId = null; renderProfileManager(); }
+        else if (act === 'cancelRename') { renamingId = null; renderProfileManager(); }
+        else if (act === 'saveName') renameSpecificProfile(id);
+        else if (act === 'sync') {
+            const prof = getAllProfiles()[id];
+            if (!prof || !window.awrSyncPlan) return;
+            b.disabled = true;
+            window.awrSyncPlan(prof).then(function (r) {
+                if (r === 'ok') { showSaveBadge('Synced to the cloud'); }
+                else if (r === 'fail') { showSaveBadge('Could not sync. Check your connection and try again'); }
+                renderProfileManager();
+            });
+        }
+        else if (act === 'delete') { pendingDeleteId = id; renamingId = null; renderProfileManager(); }
+        else if (act === 'cancelDelete') { pendingDeleteId = null; renderProfileManager(); }
+        else if (act === 'confirmDelete') deleteSpecificProfile(id);
+        else if (act === 'confirmDeleteBoth') deleteScenarioEverywhere(id);
+    });
+
+    function renameSpecificProfile(id) {
+        const all = getAllProfiles();
+        if (!all[id]) return;
+        const input = document.getElementById('renameInput');
+        const name = input ? input.value.trim() : '';
+        all[id].name = name;
+        putAllProfiles(all);
+        if (cloudOn()) window.awrSyncPlan(all[id]);
+        // Keep the "currently loaded" copy and the form field in sync.
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (cur && cur.id === id) {
+                cur.name = name;
+                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
+                document.getElementById('profileName').value = name;
+            }
+        } catch (e) { /* ignore */ }
+        renamingId = null;
+        renderProfileManager();
+        showSaveBadge('Name saved!');
+    }
+
+    function loadSpecificProfile(id) {
+        const allProfiles = getAllProfiles();
+        if (allProfiles[id]) {
+            populateForm(allProfiles[id]);
+            localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(allProfiles[id]));
+            showSaveBadge("Loaded profile!");
+            showStep(1);
+        }
+    }
+
+    function deleteSpecificProfile(id) {
+        const allProfiles = getAllProfiles();
+        delete allProfiles[id];
+        putAllProfiles(allProfiles);
+        try { const sm = getSyncMap(); delete sm[id]; localStorage.setItem(SYNC_KEY, JSON.stringify(sm)); } catch (e) { /* ignore */ }
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (cur && cur.id === id) {
+                localStorage.removeItem('csl_retire_profile_v2026');
+                document.getElementById('profileName').value = '';
+            }
+        } catch (e) { localStorage.removeItem('csl_retire_profile_v2026'); }
+        pendingDeleteId = null;
+        renderProfileManager();
+        showSaveBadge('Profile deleted');
+    }
+
+    // ---- Load scenario menu row: greyed out until something is saved on this device or in the cloud
+    function localScenarioCount() { return Object.keys(getAllProfiles()).length; }
+    function refreshLoadItem() {
+        const b = document.getElementById('menuLoad'); if (!b) return;
+        const set = function (ok) {
+            b.disabled = !ok; b.setAttribute('aria-disabled', ok ? 'false' : 'true'); b.style.opacity = ok ? '' : '.45';
+            const sm = b.querySelector('small'); if (sm) sm.textContent = ok ? 'Reopen a scenario you saved' : 'No saved scenarios yet';
+        };
+        if (localScenarioCount() > 0) { set(true); return; }
+        set(false);
+        if (cloudAvailable() && window.awrCloudCount) window.awrCloudCount().then(function (n) { if (n > 0 && localScenarioCount() === 0) set(true); });
+    }
+    // Nothing on this device but something in the cloud: ask for the passphrase first; opening a scenario then saves it here.
+    function openLoadScenario() {
+        closeMenu();
+        if (localScenarioCount() > 0 || !cloudAvailable() || !window.awrCloudRows) { showProfileManager(); return; }
+        window.awrCloudRows().then(function (rows) { if (rows === null) window.awrOpenCloud(); else showProfileManager(); });
+    }
+    function deleteScenarioEverywhere(id) {
+        if (!window.awrDeletePlan) { deleteSpecificProfile(id); return; }
+        window.awrDeletePlan(id).then(function (r) {
+            if (r === 'ok' || r === 'none') { deleteSpecificProfile(id); if (r === 'ok') showSaveBadge('Deleted on this device and in the cloud'); }
+            else if (r === 'locked') showSaveBadge('Unlock your cloud copies, then delete again');
+            else showSaveBadge('Could not reach the cloud. Nothing was deleted');
+        });
+    }
+
+    function startNewScenario() {
+        if (!confirm('Start a new blank scenario? Anything unsaved in the current form will be lost — already-saved scenarios stay in "Manage Saved Profiles".')) return;
+        localStorage.removeItem('csl_retire_profile_v2026');
+        location.reload();
+    }
+
+    // ============================================================
+    // SIMULATION ENGINE
+    // ============================================================
+    // Formats a number as "$1,234" with no sign — callers wrap outflow
+    // columns (draws/tax/clawback/spend) in parentheses in the table markup
+    // itself, matching standard accounting convention for money leaving an
+    // account, while balance columns are left as plain positive figures.
+    function fmtNum(n) {
+        return '$' + Math.round(n).toLocaleString();
+    }
+
+    // Frequency helpers: spending target can be entered as a monthly or
+    // weekly figure — everything downstream works off the annualized total
+    // and the number of payout periods per year.
+    function getPeriodsPerYear(p) {
+        return freqMult(p.spendFrequency);
+    }
+    // weekly / monthly / yearly helpers (spending target and expense rows)
+    function freqMult(f) { return f === 'weekly' ? 52 : f === 'yearly' ? 1 : 12; }
+    function freqWord(f) { return f === 'weekly' ? 'week' : f === 'yearly' ? 'year' : 'month'; }
+    function freqShort(f) { return f === 'weekly' ? 'wk' : f === 'yearly' ? 'yr' : 'mo'; }
+    function getAnnualNetNeed(p) {
+        return p.spendAmount * getPeriodsPerYear(p);
+    }
+
+    // Grows a balance for one year given a total amount withdrawn that year,
+    // paid out in equal installments at the START of each payout period
+    // (weekly or monthly) rather than as a single lump sum at the start of
+    // the year. More frequent, smaller withdrawals leave money invested
+    // longer on average, so they earn slightly more growth than one annual
+    // lump withdrawal — this is a closed-form equivalent of looping through
+    // each period individually (verified against a brute-force loop).
+    function growWithPeriodicWithdrawals(balance, annualDraw, yearRate, periodsPerYear) {
+        if (balance <= 0 && annualDraw >= 0) return 0; // empty account: nothing to grow unless money is being added (negative draw)
+        if (1 + yearRate <= 0) return Math.max(0, balance - annualDraw);
+        if (annualDraw === 0) return Math.max(0, balance * (1 + yearRate));
+        const n = periodsPerYear;
+        const g = 1 + yearRate;
+        const rPeriod = Math.pow(g, 1 / n) - 1;
+        const wPeriod = annualDraw / n;
+        if (Math.abs(rPeriod) < 1e-12) return Math.max(0, balance - annualDraw);
+        const ending = g * balance - wPeriod * (1 + rPeriod) * (g - 1) / rPeriod;
+        return Math.max(0, ending);
+    }
+
+    function growAsset(initial, annualContrib, years, rate) {
+        let total = initial;
+        for (let i = 0; i < years; i++) total = (total + annualContrib) * (1 + rate);
+        return total;
+    }
+
+    function pensionAmt(monthlyAmt, startAge, ageNow) {
+        if (ageNow < startAge) return 0;
+        let base = monthlyAmt * 12;
+        // QPP can start between 60 and 70: -0.6%/month before 65, +0.7%/month after.
+        let diffMonths = (Math.max(60, Math.min(70, startAge)) - 65) * 12;
+        let mult = 1;
+        if (startAge < 65) mult = 1 + diffMonths * 0.006;
+        else if (startAge > 65) mult = 1 + diffMonths * 0.007;
+        return base * mult;
+    }
+
+    function oasAmt(monthlyAmt, startAge, ageNow) {
+        if (ageNow < startAge) return 0;
+        let base = monthlyAmt * 12;
+        // OAS can be deferred to 70 at most (36% max increase, 0.6%/month).
+        let diffMonths = (Math.min(70, startAge) - 65) * 12;
+        let mult = 1;
+        if (startAge > 65) mult = 1 + diffMonths * 0.006;
+        // Permanent 10% increase to OAS pension at age 75 and over (since July 2022).
+        if (ageNow >= 75) mult *= 1.10;
+        return base * mult;
+    }
+
+    // ============================================================
+    // INFLATION: spending is entered in TODAY'S dollars and grows with
+    // inflation each year so purchasing power stays constant. Modes:
+    //   none   = today's dollars, no inflation (legacy behaviour)
+    //   boc    = long-run rate (Bank of Canada 2% target; also the CPP and
+    //            QPP actuaries' ultimate assumption) every year
+    //   path   = near-term CPI path from the government actuaries (e.g.
+    //            2.1% next year) then the long-run rate
+    //   custom = your own fixed %
+    // Rates live in the Tax & Benefit Rules (inflationLongRunRate,
+    // inflationNearTermPath) so the AI update prompt can refresh them.
+    // ============================================================
+    function inflationRateForYear(p, k, rules) {
+        const mode = p.inflationMode || 'none';
+        if (mode === 'none' || k < 1) return 0;
+        const r = rules || getDefaultTaxRules();
         const longRun = (typeof r.inflationLongRunRate === 'number') ? r.inflationLongRunRate : 0.02;
         if (mode === 'custom') return (parseFloat(p.inflationPct) || 0) / 100;
         if (mode === 'path') {
@@ -231,154 +437,3 @@
             '<span class="pk pk-tax"><b>Tax</b> — extra drawn for the tax bill: set it aside, not spending cash</span>' +
             '<span class="pk pk-transfer"><b>Transfer</b> — moved, not spent: do it this year (melt-down, → TFSA, surplus)</span></div>';
     }
-    function togglePurposeCell(td) { td.classList.toggle('expanded'); }
-    function togglePurposeRow(btn, ev) {
-        if (ev) ev.stopPropagation();
-        const tr = btn.closest('tr');
-        const open = !tr.classList.contains('expanded-row');
-        tr.classList.toggle('expanded-row', open);
-        if (!open) tr.querySelectorAll('td.expanded').forEach(td => td.classList.remove('expanded'));
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    // Collapsing always returns to the simple totals, however things were opened.
-    function setAllPurposes(open) {
-        const t = document.querySelector('#scheduleOutput table');
-        if (!t) return;
-        t.classList.toggle('expand-all-years', open);
-        if (!open) {
-            t.querySelectorAll('td.expanded').forEach(td => td.classList.remove('expanded'));
-            t.querySelectorAll('tr.expanded-row').forEach(tr => {
-                tr.classList.remove('expanded-row');
-                const b = tr.querySelector('.row-expand'); if (b) b.setAttribute('aria-expanded', 'false');
-            });
-        }
-    }
-    function purposesAreOpen() {
-        const t = document.querySelector('#scheduleOutput table');
-        return !!t && (t.classList.contains('expand-all-years') || !!t.querySelector('td.expanded, tr.expanded-row'));
-    }
-
-    function scaleRowsForDisplay(rows, real) {
-        if (!real) return rows;
-        return rows.map(r => {
-            const f = 1 / (r.inflationIndex || 1);
-            const o = Object.assign({}, r);
-            MONEY_FIELDS.forEach(k => { if (typeof o[k] === 'number') o[k] = o[k] * f; });
-            if (o.purposes) o.purposes = scalePurposes(o.purposes, f);
-            return o;
-        });
-    }
-
-    // ---- Guaranteed Income Supplement (2026-12-01). Tax-free, paid from 65 with OAS, based on LAST year's income
-    // without OAS. The basic part falls by 50% of income (single) or 25% of the couple's combined income (each, when
-    // both get OAS); the top-up part falls by 25% of income above $2,000 (single) or 12.5% of combined income above
-    // $4,000 (each). With the October-December 2026 amounts this reproduces canada.ca's income cut-offs within ~$30.
-    // Not estimated: a spouse who gets no OAS or the Allowance, household mode, residence under 10 years.
-    function gisAnnual(incomeExOas, cat, rules, idx) {
-        const single = cat === 'single';
-        const max = (single ? rules.gisSingleMaxMonthly : rules.gisCoupleMaxMonthly) * 12 * idx;
-        const topCut = (single ? rules.gisSingleTopupCutoff : rules.gisCoupleTopupCutoff) * idx;
-        const topFree = (single ? 2000 : 4000) * idx, topRate = single ? 0.25 : 0.125, baseRate = single ? 0.5 : 0.25;
-        if (!(max > 0)) return 0;
-        const top = Math.max(0, topRate * (topCut - topFree)), base = Math.max(0, max - top), inc = Math.max(0, incomeExOas);
-        return Math.max(0, base - baseRate * inc) + Math.max(0, top - topRate * Math.max(0, inc - topFree));
-    }
-    function runSimulation(p, qppAge, oasAge, taxRulesBase, wantPurposes) {
-        const currentYear = new Date().getFullYear();
-        const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
-        const retDuration = Math.max(0, p.lifeExpectancy - p.targetAge);
-        const inflOn = (p.inflationMode || 'none') !== 'none';
-        const idxAtAge = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), taxRulesBase);
-        const infRateAtAge = (age) => inflationRateForYear(p, Math.max(1, age - p.currentAge), taxRulesBase);
-        const realBasis = inflOn && p.returnBasis === 'real';
-        let preRate = p.returnPre / 100;
-        if (realBasis) preRate = (1 + preRate) * (yearsToRet > 0 ? Math.pow(inflationIndex(p, yearsToRet, taxRulesBase), 1 / yearsToRet) : (1 + inflationRateForYear(p, 1, taxRulesBase))) - 1;
-        const periodsPerYear = getPeriodsPerYear(p);
-
-        const rrspFuture = growAsset(p.currentRrsp, p.contribRrsp, yearsToRet, preRate);
-        const tfsaFuture = growAsset(p.currentTfsa, p.contribTfsa, yearsToRet, preRate);
-        // The Bell DC pension is its own entry and is always a FEDERAL locked-in pool;
-        // the LIRA balance follows the chosen jurisdiction. simLira below is the total of
-        // both (so reporting is unchanged) and simBell is the federal part of it.
-        const bellFuture = growAsset(p.bellDcBalance || 0, p.contribBellDc || 0, yearsToRet, preRate);
-        const liraFuture = growAsset(p.liraBalance || 0, p.contribLira || 0, yearsToRet, preRate) + bellFuture;
-        const ftqFuture = growAsset(p.ftqBalance, p.contribFtq, yearsToRet, preRate);
-        const nonRegFuture = growAsset(p.currentNonReg, p.contribNonReg, yearsToRet, preRate);
-        const spouseTfsaFuture = p.calcMode === 'couple' ? growAsset(p.spouseTfsa, p.spouseContribTfsa, yearsToRet, preRate) : 0;
-
-        const annualNetNeed = getAnnualNetNeed(p);
-
-        // RREGOP setup: the pension only starts once your spouse actually
-        // retires from HER own job, which may be a different age/year than
-        // yours. Previously this assumed she retired the same calendar year
-        // as you and applied the 65+ QPP-coordination reduction as a single
-        // static check at that instant — both are now evaluated per-year
-        // against her own age track inside the loop below.
-        let baseAnnualRregop = 0;
-        const spouseRetAge = p.spouseRetirementAge || p.targetAge;
-        if (p.calcMode === 'couple' && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
-            const spouseRetirementYear = currentYear + Math.max(0, spouseRetAge - p.spouseAge);
-            const totalServiceYears = Math.max(0, Math.min(40, spouseRetirementYear - p.spouseRregopStartYear));
-            baseAnnualRregop = 0.02 * totalServiceYears * p.spouseRregopSalary;
-        }
-
-        let simRrsp = rrspFuture, simLira = liraFuture, simNonReg = nonRegFuture, simFtq = ftqFuture;
-        let simTfsa = tfsaFuture + spouseTfsaFuture;
-        let simBell = bellFuture; // the Bell DC (federal) part of simLira
-        let simRlifUnlocked = 0; // receives the tax-free 50% transfer out of a federal LIRA/LIF
-        let rlifTransferDone = false, rlifTransferAge = null, rlifTransferAmount = 0;
-
-        let cgRatio = (p.nonRegCapitalGainsPct / 100) * 0.50;
-        // Capital gains are TRACKED: the account starts with the unrealized-gain share you
-        // entered (so cost base = balance x (1 - gain%)), the cost base only rises when you
-        // add money or reinvest taxed income, and each sale realizes the CURRENT gain share
-        // (1 - cost base / balance). Gains therefore keep growing as the account grows.
-        const cgTracked = (p.cgMethod || 'tracked') === 'tracked';
-        let nonRegACB = Math.min(nonRegFuture, p.currentNonReg * (1 - p.nonRegCapitalGainsPct / 100) + (p.contribNonReg || 0) * yearsToRet);
-        let totalTaxesPaidToday = 0;
-        let depletionAge = null, totalTaxesPaid = 0, totalClawback = 0, totalWithholdingTax = 0, totalPortfolioRemaining = 0;
-        let eventLog = [];
-        // TFSA contribution room for surplus reinvestment: starts empty,
-        // gains the annual limit each year (2026: $7,000, held flat in
-        // today's dollars) plus last year's TFSA withdrawals (re-added the
-        // following January). Surplus beyond room goes to non-registered.
-        const TFSA_ANNUAL_LIMIT = 7000;
-        // TFSA room at retirement = the room you enter (default 0: your TFSA is assumed already
-        // maxed when you retire). From then on each year adds that year's new allowance,
-        // estimated as $7,000 indexed to inflation and rounded to $500 (x2 for a couple).
-        const tfsaPersons = p.calcMode === 'couple' ? 2 : 1;
-        const tfsaLimitAtAge = (age) => (inflOn ? Math.round(TFSA_ANNUAL_LIMIT * idxAtAge(age) / 500) * 500 : TFSA_ANNUAL_LIMIT) * tfsaPersons;
-        let tfsaRoom = Math.max(0, p.tfsaRoomNow || 0), lastTfsaDraw = 0;
-        let gisPrevInc = null; // last year's income without OAS (GIS test)
-        let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
-        let scheduleRows = [];
-        const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
-
-        for (let yr = 0; yr < Math.min(50, retDuration); yr++) {
-            let currentAgeSim = p.targetAge + yr;
-            const idxY = idxAtAge(currentAgeSim);                 // price level vs today
-            const infY = infRateAtAge(currentAgeSim);             // this year's inflation
-            const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year
-            const annualNetNeedY = Math.max(0, ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
-            let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
-            let rlifTransferThisYear = 0;
-            let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
-            if (p.hhSurv && yr === p.hhSurv.yr) {   // household mode: the first spouse has died; their savings roll over to this person tax-free
-                const sv = p.hhSurv, f = idxY / (sv.idx || 1);
-                simRrsp += sv.rrsp * f; simRlifUnlocked += sv.rlif * f; simLira += sv.lira * f; simBell += sv.pool * f;
-                simNonReg += sv.non * f; nonRegACB += sv.acb * f; simFtq += sv.ftq * f; simTfsa += sv.tfsa * f;
-            }
-            const tfsaLimitY = tfsaLimitAtAge(currentAgeSim);
-            tfsaRoom += tfsaLimitY + lastTfsaDraw;
-            // Sale of the family home (principal residence: no tax). The net money is added to the TFSA (up to its room) and/or the non-registered account.
-            let hsNet = 0, hsTfsa = 0, hsNon = 0;
-            if (hsActive(p) && Math.round(currentAgeSim) === hsAgeEff(p)) {
-                hsNet = hsNetProceeds(p, idxY);
-                if (hsNet > 0) {
-                    hsTfsa = (p.homeSaleDest === 'nonreg') ? 0 : Math.min(hsNet, Math.max(0, tfsaRoom));
-                    hsNon = hsNet - hsTfsa;
-                    simTfsa += hsTfsa; tfsaRoom -= hsTfsa;
-                    simNonReg += hsNon; nonRegACB += hsNon;
-                }
-            }
-            const opn = { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, bell: simBell, non: simNonReg, ftq: simFtq, tfsa: simTfsa };

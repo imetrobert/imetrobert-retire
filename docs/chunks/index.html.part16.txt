@@ -1,4 +1,129 @@
-[index.html lines 5337-5566; generated piece, edit index.html itself]
+[index.html lines 5387-5609; generated piece, edit index.html itself]
+
+        if (p.rlifUnlockEnabled) {
+            if (finalRun.rlifTransferDone) {
+                const lastRow = finalRun.scheduleRows[finalRun.scheduleRows.length - 1];
+                summaryHtml += `
+                    <div class="tax-rules-box" style="border-left: 3px solid var(--accent);">
+                        <h4>🔓 Federal RLIF One-Time 50% Unlocking</h4>
+                        <p style="margin:4px 0;">At age <strong>${finalRun.rlifTransferAge}</strong>, <strong>$${Math.round(finalRun.rlifTransferAmount).toLocaleString()}</strong> (${p.rlifUnlockPct}% of the LIRA/LIF balance at that time) was transferred tax-free out of the locked-in LIF and into a regular unlocked RRIF/RRSP pool — no income was realized on the transfer itself, and it didn't use any personal RRSP contribution room.</p>
+                        <p style="margin:4px 0;">From that point on, the two pools follow different rules: the <strong>unlocked pool</strong> only has to meet the standard CRA RRIF minimum withdrawal and can be drawn as a lump sum whenever it helps; the <strong>remaining restricted LIF</strong> stays subject to the federal LIF maximum${p.lifMaxPct > 0 ? ` (capped at ${p.lifMaxPct}%/yr as entered)` : ' (no max entered — add your plan\'s published max % on the Assets step to model that limit)'}, on top of the same CRA minimum.</p>
+                        <p style="margin:4px 0;">By this illustrative path's end (age ${lastRow.age}): unlocked pool balance ≈ <strong>$${Math.round(lastRow.simRlifUnlocked).toLocaleString()}</strong>, remaining restricted LIF balance ≈ <strong>$${Math.round(lastRow.simLira).toLocaleString()}</strong>.</p>
+                        <p class="note-text" style="margin-top:8px;">Not modeled: the real RLIF rules require the transfer request to be made within 60 days of the funds first moving into the RLIF, and your plan administrator/financial institution must offer this option — confirm the mechanics and paperwork with them before acting on this. This also assumes you haven't already used this one-time right on this account previously.</p>
+                    </div>
+                `;
+            } else {
+                summaryHtml += `<p class="note-text">RLIF unlocking was enabled but your chosen trigger age (${p.rlifUnlockAge}) falls after your life expectancy horizon in this run, so it never occurred in this simulation.</p>`;
+            }
+        }
+
+        summaryHtml += summaryLongevityHtml;
+        if (p.rlifUnlockEnabled && p.rlifUnlockAgeEntered && p.rlifUnlockAgeEntered < 55) {
+            summaryHtml += `<p>⚠️ <span class="alert-highlight">Unlock age adjusted:</span> you entered ${p.rlifUnlockAgeEntered}, but the federal one-time 50% unlock is only available from age 55, so the model unlocked at 55.</p>`;
+        }
+        if (p.rlifUnlockEnabled && p.rlifUnlockAgeEntered >= 55 && p.rlifUnlockAgeEntered < p.rlifUnlockAge) {
+            summaryHtml += `<p>⚠️ <span class="alert-highlight">Unlock age adjusted:</span> you entered ${p.rlifUnlockAgeEntered}, but unlocking cannot happen before you retire (age ${p.rlifUnlockAge}), so the model unlocks at ${p.rlifUnlockAge}.</p>`;
+        }
+        const overWithheld = finalRun.scheduleRows.filter(r => r.age <= p.lifeExpectancy && (r.withholdingTax - r.taxPaid) > 500);
+        if (overWithheld.length) {
+            const maxOver = Math.max.apply(null, overWithheld.map(r => r.withholdingTax - r.taxPaid));
+            summaryHtml += `<p>🔶 <span class="highlight">Cash-flow timing:</span> in ${overWithheld.length} year(s) (ages ${overWithheld[0].age}–${overWithheld[overWithheld.length - 1].age}) your institution would withhold up to ${fmtNum(maxOver)} more than your actual tax. You'd get it back when you file, so you'd need roughly that much extra cash on hand at withdrawal time — the model assumes your full spending amount arrives each year.</p>`;
+        }
+        summaryHtml += `<p class="note-text">Simplifications still in this model: forced RRIF/LIF minimum withdrawals use the standard CRA prescribed-factor table (not your specific plan's terms); OAS clawback in couple mode assumes income splits evenly between spouses; and the Quebec senior credits (age, retirement income, living alone) are modeled, but any other Quebec credits must be added manually in the Tax &amp; Benefit Rules panel. Treat this as a directional planning tool, not a substitute for an accountant or financial planner.</p>`;
+
+        document.getElementById('summaryOutput').innerHTML = summaryHtml;
+        renderResultsUi(finalRun, p, taxRules, chosenQppAge, chosenOasAge);
+    }
+
+    // ============================================================
+    // EXPORT: CSV (raw numbers, spreadsheet-friendly) and PDF (via the
+    // browser's native print sheet — no external library needed, and it
+    // works fully offline on a phone).
+    // ============================================================
+    // level 'summary' = the schedule as it has always been exported;
+    // level 'purposes' = the same rows with each withdrawal split into Income / Event / Tax / Transfer.
+    // Returns the CSV text, or null if nothing has been calculated yet.
+    function buildScheduleCsv(level) {
+        if (!lastFinalRun || !lastExportProfile) return null;
+        const detailed = level === 'purposes';
+        const p = lastExportProfile;
+        const showRlifCols = !!p.rlifUnlockEnabled;
+
+        let headers = ['Age', 'Monthly Spend (after inflation)', 'Event Name(s)', 'Event Lump Sum', 'Event Lump Sum (today\'s dollars)', 'Post-Ret Return %', 'RRSP Draw', 'RRSP Balance'];
+        if (showRlifCols) headers = headers.concat(['RLIF Transfer', 'Unlocked RRIF Draw', 'Unlocked RRIF Balance']);
+        headers = headers.concat([
+            'LIRA/LIF Draw', 'LIRA/LIF Balance', 'Non-Reg Draw', 'Non-Reg Balance',
+            'FTQ Draw', 'FTQ Balance', 'TFSA Draw', 'TFSA Balance', 'TFSA Contribution',
+            'QPP Income', 'OAS (gross)', 'Other Income', 'OAS Clawback', 'Estimated Tax',
+            'Withholding Tax (info only - already inside Estimated Tax)', 'Reinvested', 'Net Spend'
+        ]);
+
+        // Outflow columns are written as negative numbers (not parentheses)
+        // so a spreadsheet can sum them correctly — mirrors the on-screen
+        // parentheses convention in a format Excel/Numbers can actually use.
+        // Withholding Tax is left POSITIVE and un-negated since it's an
+        // informational cash-flow-timing note, not an additional outflow —
+        // it's already part of Estimated Tax, so summing it in would double-count.
+        const rows = scaleRowsForDisplay(lastFinalRun.scheduleRows, lastExportProfile.showRealDollars).map(r => {
+            const csvEscape = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+            let row = [r.age, Math.round((r.targetSpend ?? getAnnualNetNeed(p)) / 12), csvEscape((r.eventNamesThisYear || []).join('; ')), Math.round(r.eventTotalThisYear || 0), Math.round((r.eventDetailsThisYear || []).reduce((a, e) => a + e.today, 0)), (r.rate * 100).toFixed(2), -Math.round(r.rrspDraw), Math.round(r.simRrsp)];
+            if (showRlifCols) row = row.concat([Math.round(r.rlifTransferThisYear), -Math.round(r.rlifUnlockedDraw), Math.round(r.simRlifUnlocked)]);
+            row = row.concat([
+                -Math.round(r.liraDraw), Math.round(r.simLira),
+                -Math.round(r.nonRegDraw), Math.round(r.simNonReg),
+                -Math.round(r.ftqDraw), Math.round(r.simFtq),
+                -Math.round(r.tfsaDraw), Math.round(r.simTfsa), Math.round(r.tfsaContribution || 0),
+                Math.round(r.qppInc), Math.round(r.oasIncGross), Math.round(r.otherInc || 0), -Math.round(r.clawback),
+                -Math.round(r.taxPaid), Math.round(r.withholdingTax), Math.round(r.reinvested), -Math.round(r.actualNetTakeHome)
+            ]);
+            return { row: row, r: r };
+        });
+
+        let outHeaders = headers;
+        const outRows = rows.map(x => x.row);
+        if (detailed) {
+            // After each account's Draw column: Income, Event, Tax, Transfer (negative, like the draw, and
+            // adding up to it exactly) and a short note. Built right-to-left so earlier positions stay valid.
+            const esc = (t) => '"' + String(t).replace(/"/g, '""') + '"';
+            const accts = [['RRSP Draw', 'rrsp', 'RRSP'], ['Unlocked RRIF Draw', 'rlif', 'Unlocked RRIF'], ['LIRA/LIF Draw', 'lira', 'LIRA/LIF'],
+                           ['Non-Reg Draw', 'nonReg', 'Non-Reg'], ['FTQ Draw', 'ftq', 'FTQ'], ['TFSA Draw', 'tfsa', 'TFSA']];
+            accts.slice().reverse().forEach(a => {
+                const at = outHeaders.indexOf(a[0]);
+                if (at < 0) return;
+                outHeaders = outHeaders.slice(0, at + 1).concat([a[2] + ' Income', a[2] + ' Event', a[2] + ' Tax', a[2] + ' Transfer', a[2] + ' Notes'], outHeaders.slice(at + 1));
+                outRows.forEach((row, i) => {
+                    const r = rows[i].r;
+                    const pt = purposeParts(r, a[1]) || { income: 0, event: 0, tax: 0, transfer: 0, tags: [], taxTags: [] };
+                    const notes = [];
+                    if (pt.event > 0 && r.purposes.eventNames.length) notes.push('Event: ' + r.purposes.eventNames.join(', '));
+                    pt.taxTags.forEach(t => notes.push('Tax: ' + t));
+                    pt.tags.forEach(t => notes.push('Transfer: ' + t));
+                    if (a[1] === 'lira' && r.purposes.rlifUnlock > 0.5) notes.push('RLIF unlock ' + Math.round(r.purposes.rlifUnlock) + ' (move to unlocked RRIF, not a withdrawal)');
+                    row.splice(at + 1, 0, -pt.income, -pt.event, -pt.tax, -pt.transfer, esc(notes.join('; ')));
+                });
+            });
+        }
+        return outHeaders.join(',') + '\n' + outRows.map(row => row.join(',')).join('\n');
+    }
+
+    function exportScheduleCsv(level) {
+        const lv = level === 'purposes' ? 'purposes' : 'summary';
+        const csv = buildScheduleCsv(lv);
+        if (csv === null) {
+            alert('Calculate a plan first, then export.');
+            return;
+        }
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'retirement-schedule-' + lv + '-' + new Date().toISOString().slice(0, 10) + '.csv';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showSaveBadge(lv === 'purposes' ? 'Purpose-detail CSV downloaded!' : 'Summary CSV downloaded!');
+    }
 
     function roundPurposes(pu) {
         const c = v => Math.round(v * 100) / 100;
@@ -97,135 +222,3 @@
         text = text.replace('"__ROWS__"', '[\n' + rows.map(r => ' ' + JSON.stringify(r)).join(',\n') + '\n ]');
         return text;
     }
-
-    function copyAuditExport() {
-        const statusEl = document.getElementById('auditExportStatus');
-        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
-        const text = buildAuditExportText();
-        const box = document.getElementById('auditExportBox');
-        box.style.display = 'block';
-        box.value = text;
-        box.focus();
-        box.select();
-        box.setSelectionRange(0, text.length);
-        let copied = false;
-        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
-        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
-        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
-    }
-
-    function downloadAuditExport() {
-        const statusEl = document.getElementById('auditExportStatus');
-        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
-        const text = buildAuditExportText();
-        const blob = new Blob([text], { type: 'application/json;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'retirement-audit-' + new Date().toISOString().slice(0, 10) + '.json';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showSaveBadge('Audit file downloaded!');
-    }
-
-    // ---- Compare "extra registered withdrawals" levels on the current plan ----
-    function compareExtraWithdrawals() {
-        const box = document.getElementById('estateCompareBox');
-        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
-        const p = lastExportProfile;
-        const rules = getTaxRules();
-        const qppAge = lastAuditMeta.chosenQppAge, oasAge = lastAuditMeta.chosenOasAge;
-        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
-        const defEnd = Math.max(start, Math.min(qppAge, oasAge) - 1);
-        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : defEnd;
-        const levels = [0, 10000, 20000, 30000, 40000, 60000];
-        const fmt = (v) => '$' + Math.round(v).toLocaleString();
-        const results = levels.map(x => {
-            const q = Object.assign({}, p, { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end });
-            const r = runSimulation(q, qppAge, oasAge, rules);
-            return { x, tax: r.totalTaxesPaid, death: r.taxAtDeath.taxAtDeath, estate: r.taxAtDeath.afterTaxEstate, depl: r.depletionAge };
-        });
-        const base = results[0];
-        let best = null;
-        results.forEach(r => { if (r.depl === null && (best === null || r.estate > best.estate)) best = r; });
-        let html = `<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">
-            <strong>Extra RRSP/LIF withdrawals, ages ${start}–${end}</strong>
-            <div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;">
-            <tr style="text-align:right;"><th style="text-align:left;">Extra / yr</th><th>Lifetime tax</th><th>Tax at death</th><th>Left for family</th><th>vs. none</th></tr>`;
-        results.forEach(r => {
-            const diff = r.estate - base.estate;
-            const isBest = best && r.x === best.x;
-            const note = r.depl !== null ? 'runs out at ' + r.depl : (r.x === 0 ? '—' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)));
-            html += `<tr style="text-align:right; ${isBest ? 'background:#dcfce7; font-weight:bold;' : ''}"><td style="text-align:left;">${r.x === 0 ? 'None' : fmt(r.x)}</td><td>${fmt(r.tax)}</td><td>${fmt(r.death)}</td><td>${fmt(r.estate)}</td><td>${note}</td></tr>`;
-        });
-        html += `</table></div>
-            <span class="note-text">Highlighted = highest after-tax estate among levels where your spending is still fully funded. To use a level, enter it in "Extra RRSP/LIF withdrawals" and recalculate. Window defaults to retirement until the year before QPP/OAS start; set the From/To ages to change it. Estimates only — spousal rollover and estate fees are not modeled.</span></div>`;
-        box.innerHTML = html;
-    }
-
-    function toggleInflationFields() {
-        const m = document.getElementById('inflationMode').value;
-        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
-    }
-
-    // ---- Live "what is this in future dollars?" hints under each life event ----
-    function updateEventFutureHints() {
-        let p, rules;
-        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
-        const on = (p.inflationMode || 'none') !== 'none';
-        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
-        const fmt = (v) => '$' + Math.round(v).toLocaleString();
-        const setHint = (cardId, hintId, text) => {
-            const card = document.getElementById(cardId);
-            if (!card) return;
-            let el = document.getElementById(hintId);
-            if (!el) {
-                el = document.createElement('span');
-                el.id = hintId;
-                el.className = 'note-text';
-                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
-                card.appendChild(el);
-            }
-            el.textContent = text;
-        };
-        const tl = document.getElementById('tfsaLimitHint');
-        if (tl) {
-            const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
-            const a0 = Math.max(p.targetAge, p.currentAge + 1);
-            tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
-        }
-        for (let i = 1; i <= 10; i++) {
-            const amt = parseFloat((document.getElementById('event' + i + 'Amount') || {}).value) || 0;
-            const age = parseInt((document.getElementById('event' + i + 'Age') || {}).value) || 0;
-            let text = '';
-            if (amt > 0 && age > 0) {
-                text = on ? ('📈 ' + fmt(amt) + ' today\'s dollars ≈ ' + fmt(amt * idx(age)) + ' in future dollars at age ' + age)
-                          : ('Inflation is off, so this stays ' + fmt(amt) + ' at age ' + age);
-            }
-            setHint('eventCard' + i, 'eventHint' + i, text);
-        }
-        for (let i = 1; i <= 10; i++) {
-            const amt = parseFloat((document.getElementById('recur' + i + 'Amount') || {}).value) || 0;
-            const a1 = parseInt((document.getElementById('recur' + i + 'StartAge') || {}).value) || 0;
-            const a2 = parseInt((document.getElementById('recur' + i + 'EndAge') || {}).value) || 0;
-            let text = '';
-            if (amt > 0 && a1 > 0 && a2 >= a1) {
-                if (on) {
-                    let total = 0;
-                    for (let a = a1; a <= a2; a++) total += amt * idx(a);
-                    text = '📈 ' + fmt(amt) + '/yr today ≈ ' + fmt(amt * idx(a1)) + '/yr at age ' + a1 + (a2 > a1 ? ' rising to ' + fmt(amt * idx(a2)) + '/yr at age ' + a2 : '') + ' — about ' + fmt(total) + ' in total (vs ' + fmt(amt * (a2 - a1 + 1)) + ' in today\'s dollars)';
-                } else {
-                    text = 'Inflation is off, so this stays ' + fmt(amt) + '/yr';
-                }
-            }
-            setHint('recurCard' + i, 'recurHint' + i, text);
-        }
-    }
-    document.addEventListener('input', function (e) {
-        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationPct)$/.test(e.target.id || '')) updateEventFutureHints();
-    });
-    document.addEventListener('change', function (e) {
-        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationMode|inflationPct|calcMode)$/.test(e.target.id || '')) updateEventFutureHints();
-    });

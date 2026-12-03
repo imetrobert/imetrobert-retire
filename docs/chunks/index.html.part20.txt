@@ -1,4 +1,82 @@
-[index.html lines 6379-6634; generated piece, edit index.html itself]
+[index.html lines 6476-6710; generated piece, edit index.html itself]
+    function askAiHtml(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        window._askAiText = askAiText(rows, p, govAge, oasAge, o);
+        return '<div class="chart-card" id="askAi"><h3>' + (fr ? 'Demander à une IA d’expliquer mon plan' : 'Ask an AI to explain my plan') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Copie un résumé sans nom, sans numéro de compte et avec des montants arrondis. Collez-le dans ChatGPT, Claude, Gemini ou une autre IA. Cette page n’envoie rien.' : 'Copies a summary with no names, no account numbers and rounded amounts. Paste it into ChatGPT, Claude, Gemini or any AI chat. This page sends nothing anywhere.') + '</p>' +
+            '<button type="button" class="save-btn" onclick="askAiCopy(this)">' + (fr ? '📋 Copier le résumé et la question' : '📋 Copy the summary and question') + '</button>' +
+            '<details style="margin-top:8px"><summary>' + (fr ? 'Voir le texte' : 'Show the text') + '</summary><pre style="white-space:pre-wrap;font-size:12px">' + window._askAiText.replace(/</g, '&lt;') + '</pre></details></div>';
+    }
+    function askAiCopy(btn) {
+        const t = window._askAiText || '', fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const done = () => { btn.textContent = fr ? '✓ Copié : collez-le dans votre IA' : '✓ Copied: paste it into your AI chat'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => { prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t); });
+        else prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t);
+    }
+    // ---- What your heirs receive (2026-12-01): the plan's estate at the end, the tax at death (registered accounts
+    // are taxed as income on the final return), and the probate cost by province. Ontario's estate administration
+    // tax is 1.5% of the estate's value above $50,000 (nothing on the first $50,000), only on assets that pass through
+    // the will: accounts with a named beneficiary and jointly owned property usually do not. Quebec: a notarial will
+    // needs no probate; other wills need a court verification with a fixed fee.
+    function estateCardHtml(te, estate, dollars) {
+        if (!te) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), m = v => fmtCompact(Math.max(0, v || 0));
+        const real = estate === te.afterTaxEstateToday, gross = real ? te.portfolioAtEndToday : te.portfolioAtEnd, tax = real ? te.taxAtDeathToday : te.taxAtDeath;
+        const eat = Math.max(0, (gross - tax) - 50000) * 0.015;
+        const row = (l, v) => '<div class="yp-row"><span>' + l + '</span><b>' + v + '</b></div>';
+        const probate = qc
+            ? (fr ? 'Au Québec, un testament notarié n’a pas besoin d’être vérifié par le tribunal. Un testament olographe ou devant témoins doit l’être (frais fixes, pas un pourcentage de la succession).'
+                  : 'In Quebec, a notarial will needs no probate. A handwritten or witnessed will must be verified by the court (a fixed fee, not a percentage of the estate).')
+            : 'Ontario estate administration tax (probate): about ' + m(eat) + ' if everything passed through the will (1.5% above $50,000). Naming a beneficiary on your RRSP/RRIF and TFSA, or a successor holder on the TFSA, usually keeps those accounts out of it.';
+        return '<div class="chart-card" id="estateCard"><h3>' + (fr ? 'Ce que vos héritiers reçoivent' : 'What your heirs receive') + '</h3>' +
+            row(fr ? 'Épargne à la fin du plan (âge ' + te.age + ')' : 'Savings at the end of the plan (age ' + te.age + ')', m(gross)) +
+            row(fr ? 'Impôt au décès (REER/FERR/FRV imposés comme revenu)' : 'Tax at death (RRSP/RRIF/LIF taxed as income)', '−' + m(tax)) +
+            row(fr ? 'Reste à la famille' : 'Left to family', m(estate)) +
+            '<p class="chart-note">' + probate + (fr ? ' Montants en ' : ' Amounts in ') + dollars + '. ' + (fr ? 'La maison et les biens hors du plan ne sont pas inclus.' : 'Your home and anything outside the plan are not included.') + '</p></div>';
+    }
+    const CARE = { verified: '2026', drugPremiumMax: 789, drugOutOfPocketMax: 1263, homeRate: 0.39, homeMax: 19500, homeMaxCouple: 39000, homeThresh: 71010, homeRed: 0.03, homeAge: 70 };   // RAMQ July 2026; Revenu Québec line 458
+    // ---- Health and care costs, and credits to claim (2026-12-01). Display only: these do not change the plan's
+    // spending. The home-care calculator uses this plan's projected income at 70. Figures in CARE, update yearly
+    // with the tax rules (hub docs/JANUARY-CHECKLIST.md).
+    function careCredit(cost, income, couple) {
+        const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
+        return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
+    }
+    function careCardHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, qc = 'qcBpa' in getDefaultTaxRules();
+        const r70 = rows.find(r => r.age === CARE.homeAge) || rows[rows.length - 1] || {};
+        const inc70 = (r70.splitBase || 0) / (r70.inflationIndex || 1);
+        window._careInc = inc70; window._careCouple = p.calcMode === 'couple';
+        const money = v => '$' + Math.round(v).toLocaleString('en-CA');
+        const drug = qc
+            ? (fr ? '<b>Assurance médicaments (RAMQ), dès 65 ans :</b> une prime annuelle payée avec votre déclaration, jusqu’à ' + money(CARE.drugPremiumMax) + ' par personne (moins si votre revenu est faible), plus au maximum ' + money(CARE.drugOutOfPocketMax) + ' par année à la pharmacie (franchise et coassurance). Prévoyez-le dans vos dépenses courantes si vous prenez des médicaments.'
+                  : '<b>Drug insurance (RAMQ), from 65:</b> a yearly premium paid with your tax return, up to ' + money(CARE.drugPremiumMax) + ' per person (less at low income), plus at most ' + money(CARE.drugOutOfPocketMax) + ' a year at the pharmacy (deductible and co-insurance). Include it in your everyday spending if you take medication.')
+            : '<b>Ontario Drug Benefit, from 65:</b> a $100 yearly deductible, then up to $6.11 per prescription. With a low income, apply to the Seniors Co-Payment Program: no deductible and $2 per prescription (ontario.ca/seniorscopayment).';
+        const home = qc
+            ? (fr ? '<b>Crédit pour maintien à domicile des aînés, dès 70 ans :</b> Revenu Québec rembourse ' + Math.round(CARE.homeRate * 100) + ' % des services d’aide à domicile (ménage, repas, soins, une partie du loyer en résidence pour aînés), jusqu’à ' + money(CARE.homeMax) + ' de dépenses par année (personne autonome seule), réduit au-delà de ' + money(CARE.homeThresh) + ' de revenu familial.'
+                  : '<b>Home-support credit for seniors, from 70:</b> Revenu Québec pays back ' + Math.round(CARE.homeRate * 100) + '% of home-support services (housekeeping, meals, care, part of a seniors\' residence rent), on up to ' + money(CARE.homeMax) + ' of costs a year (independent senior living alone), reduced above ' + money(CARE.homeThresh) + ' of family income.')
+            : '<b>Seniors Care at Home Tax Credit, from 70:</b> Ontario pays back 25% of eligible medical expenses (attendant care, hearing aids, mobility devices and more) up to $6,000 a year, so up to $1,500, reduced by 5% of family income over $35,000.';
+        const extra = qc
+            ? (fr ? '<b>Si vous travaillez après le début de votre rente :</b> vous cotisez encore au RRQ et chaque année de travail ajoute un supplément à votre rente.'
+                  : '<b>If you work after your pension starts:</b> you keep contributing to the QPP, and each year of work adds a supplement to your pension.')
+            : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
+        return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
+            '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
+            '<label for="careCost" style="display:block;margin-top:6px">' + (fr ? 'Coût prévu des services ou soins à domicile par année, à 70 ans et plus' : 'Expected home help or care costs per year, from 70') + '</label>' +
+            '<input type="number" id="careCost" inputmode="decimal" min="0" step="500" placeholder="10000" oninput="careCalc()" style="max-width:180px">' +
+            '<p class="chart-note" id="careOut">' + (fr ? 'Entrez un montant pour voir le crédit estimé, selon le revenu de ce plan à 70 ans (' : 'Enter an amount to see the estimated credit, using this plan\'s income at 70 (') + money(inc70) + (fr ? ', dollars d’aujourd’hui).' : ', today\'s dollars).') + '</p>' +
+            '<p class="chart-note">' + extra + '</p>' +
+            '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
+    }
+    function careCalc() {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const c = parseFloat(document.getElementById('careCost').value) || 0, cr = careCredit(c, window._careInc || 0, window._careCouple);
+        document.getElementById('careOut').textContent = c > 0 ? (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + '$' + Math.round(cr).toLocaleString('en-CA') + (fr ? ' par année, remboursé même si vous ne payez pas d’impôt.' : ' a year, paid even if you owe no tax.') : '';
+    }
+    // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
+    // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
+    const OAS_FULL_MONTHLY = 762.50;
     function oasPartial(years) { const y = Math.floor(Number(years) || 0); return y < 10 ? 0 : Math.round(OAS_FULL_MONTHLY * Math.min(y, 40) / 40 * 100) / 100; }
     function oasFromYears() {
         const y = document.getElementById('oasYearsCanada').value;
@@ -155,103 +233,4 @@
     function hhSetPct(id, v) {
         const el = document.getElementById(id); if (el) el.value = (v === null || v === undefined || v === '') ? '' : v;
         const o = document.getElementById(id + 'O'); if (o) o.value = (v === null || v === undefined || v === '' || !isFinite(parseFloat(v))) ? '' : String(Math.round((100 - parseFloat(v)) * 100) / 100);
-    }
-    function hhEnsureEventPct() {
-        [['event', 'Amount'], ['recur', 'Amount']].forEach(k => {
-            for (let n = 1; n <= 10; n++) {
-                if (document.getElementById(k[0] + n + 'Pct')) continue;
-                const amt = document.getElementById(k[0] + n + k[1]), card = amt && amt.closest('.asset-row'); if (!card) continue;
-                const d = document.createElement('div'); d.className = 'hh-evpct'; d.hidden = true;
-                d.innerHTML = '<label for="' + k[0] + n + 'Pct">Share you pay (%)</label><input type="number" id="' + k[0] + n + 'Pct" min="0" max="100" step="any" placeholder="Blank = you pay all">'
-                    + '<label for="' + k[0] + n + 'PctO" class="hh-evo">Spouse / others (%)</label><input type="number" id="' + k[0] + n + 'PctO" min="0" max="100" step="any" placeholder="0">';
-                card.appendChild(d);
-                const mine = d.querySelector('#' + k[0] + n + 'Pct'), oth = d.querySelector('#' + k[0] + n + 'PctO'); let busy = false;
-                mine.addEventListener('input', () => { if (busy) return; const v = hhPctVal(mine.id); oth.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); });
-                oth.addEventListener('input', () => { const v = hhPctVal(oth.id); busy = true; mine.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); mine.dispatchEvent(new Event('input', { bubbles: true })); mine.dispatchEvent(new Event('change', { bubbles: true })); busy = false; });
-            }
-        });
-        const st = document.querySelector('.question-step[data-step="7"]');
-        if (st && !document.getElementById('hhEvNote')) {
-            const nt = document.createElement('span'); nt.className = 'note-text hh-evpct'; nt.id = 'hhEvNote'; nt.hidden = true;
-            nt.textContent = 'For each event, enter the % you pay. The other box shows the rest (spouse or others) and adjusts with it. Leave it blank and you pay all of it. Only your share is counted in your plan.';
-            const head = st.querySelector('.step-head'); if (head) head.insertAdjacentElement('afterend', nt); else st.insertBefore(nt, st.firstChild);
-            const ob = document.createElement('div'); ob.className = 'hh-evopt'; ob.id = 'hhEvOpt'; ob.hidden = true;
-            ob.innerHTML = '<button type="button" class="secondary" onclick="hhRecommendEvents()">Recommend an optimized split of these events</button><div class="exp-rec" id="hhEvRec"></div>';
-            nt.insertAdjacentElement('afterend', ob);
-        }
-    }
-    function hhShareEvents(A, B) {   // returns {a: {events, recurringEvents}, b: {...}}: each event split between the two plans
-        const dB = Math.round((B.currentAge || 0) - (A.currentAge || 0));
-        const pc = e => (e.pct === null || e.pct === undefined || e.pct === '' || !isFinite(parseFloat(e.pct))) ? 100 : Math.min(100, Math.max(0, parseFloat(e.pct)));
-        const out = { a: { events: [], recurringEvents: [] }, b: { events: [], recurringEvents: [] } };
-        const go = (src, dstOwn, dstOther, shift, key) => (src[key] || []).forEach(e => {
-            if (!(e && e.amount > 0)) return;
-            const mine = Math.round(e.amount * pc(e)) / 100, rest = Math.round((e.amount - mine) * 100) / 100;
-            if (mine > 0) dstOwn[key].push(Object.assign({}, e, { amount: mine, _full: e.amount, _share: pc(e) }));
-            if (rest > 0) {
-                const o = Object.assign({}, e, { amount: rest, _full: e.amount, _share: 100 - pc(e) });
-                if (key === 'events') o.age = e.age + shift; else { o.startAge = e.startAge + shift; o.endAge = e.endAge + shift; }
-                dstOther[key].push(o);
-            }
-        });
-        ['events', 'recurringEvents'].forEach(key => { go(A, out.a, out.b, dB, key); go(B, out.b, out.a, -dB, key); });
-        return out;
-    }
-    hhEnsureEventPct();
-    // ---- Household mode: you and a spouse each fill in the SAME form separately; results merge them ----
-    // HH.me / HH.spouse hold each person's full profile. The form shows one of them (HH.who). Household settings
-    // (spending, inflation, returns) live in HH.me and are greyed out in the spouse's view. Each person's plan runs as a
-    // normal single-person plan on their share of the household spending; the Household tab only adds the two together.
-    var HH = { me: null, spouse: null, who: 'me', split: '', visited: false, view: 'house', plans: null, prof: null, shareMe: 50, shareAuto: 50, expShare: null, legacy: '', names: { me: '', sp: '' } };
-    var hhActiveProfile = null;
-    var HH_KEYS = ['name', 'spendFrequency', 'spendAmount', 'expenseOn', 'expenseFreq', 'expenseItems', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars',
-        'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn', 'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'portfolioStats', 'customSeqType', 'customFallbackReturn'];
-    var HH_IDS = ['spendFrequency', 'spendAmount', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars', 'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn',
-        'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'customSeqType', 'customFallbackReturn', 'calcMode', 'profileName'];
-    (function () {
-        const st = document.createElement('style');
-        st.textContent = '.hh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;padding:8px 10px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe;font-size:13px;color:#1e3a8a}'
-            + '.hh-bar[hidden]{display:none}.hh-bar .hh-seg{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #93c5fd;background:#fff;color:#1e3a8a;font-weight:700;box-shadow:none}.hh-bar .hh-seg.active{background:#1e3a8a;color:#fff;border-color:#1e3a8a}'
-            + '.hh-bar .hh-note{flex:1 1 100%;font-size:12px;line-height:1.4;color:#475569}.hh-bar .hh-note span{display:block}'
-            + '.hh-names[hidden]{display:none}#hhTabs[hidden],#hhPanel[hidden]{display:none}.hh-hide{display:none !important}'
-            + '.hh-cards{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.hh-card{flex:1 1 30%;min-width:96px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.hh-card small{display:block;color:#64748b;font-size:11px}.hh-card b{display:block;font-size:17px;color:#0f172a}.hh-card span{font-size:11px;color:#64748b}'
-            + '.hh-split{margin:8px 0}.hh-split input{width:110px;display:inline-block;margin:0 6px}.hh-status{margin:4px 0;font-size:13px}'
-            + '.hh-tablewrap{overflow-x:auto;margin:8px 0}.hh-table{border-collapse:collapse;width:100%;min-width:640px;font-size:12px}.hh-table th,.hh-table td{border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:right;vertical-align:top}.hh-table th{background:#f1f5f9;position:sticky;top:0}.hh-table td:first-child,.hh-table th:first-child{text-align:left}.hh-table td small{display:block;color:#64748b;font-size:10.5px;white-space:nowrap}.hh-table td small i{font-style:normal}.hh-table tr.hh-short td{background:#fff7ed}'
-            + '#expSheet .exp-row .ep{flex:0 0 62px}#expSheet .exp-row .ep2{display:flex;gap:6px;flex:1 1 100%;min-width:0}#expSheet .ep2 label{display:flex;flex-direction:column;font-size:11px;margin:0;flex:1 1 0;min-width:0;color:#475569}#expSheet .ep2 .ep{flex:1 1 auto;width:100%;margin:0}#expSheet .exp-note[hidden]{display:none}.hh-evopt[hidden],.hh-evpct[hidden]{display:none}.hh-evopt{margin:6px 0}#expSheet .exp-tot[hidden]{display:none}#expSheet .exp-rec{font-size:13px;color:#1e3a8a;margin:6px 0}';
-        document.head.appendChild(st);
-    })();
-    function hhIsCouple() { const c = document.getElementById('calcMode'); return !!c && c.value === 'couple'; }
-    function hhEsc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
-    function hhLabel(k) { const n = String((HH.names && HH.names[k]) || '').trim(); return n || (k === 'me' ? 'You' : 'Your spouse'); }
-    function hhClone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
-    function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
-    function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
-    function hhBlank(me) {
-        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
-        ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
-            .forEach(k => { if (k in s) s[k] = 0; });
-        s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
-        return s;
-    }
-    function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
-        const s = hhBlank(p);
-        if (p.spouseAge) s.currentAge = p.spouseAge;
-        s.targetAge = p.spouseRetirementAge || p.targetAge;
-        s.qppMonthlyAmt = p.spouseQppMonthlyAmt || 0;
-        s.oasMonthlyAmt = (p.spouseOasMonthlyAmt != null && p.spouseOasMonthlyAmt !== 0) ? p.spouseOasMonthlyAmt : s.oasMonthlyAmt;
-        s.qppStartAge = p.spouseQppStartAge || 65; s.oasStartAge = p.spouseOasStartAge || 65;
-        s.currentTfsa = p.spouseTfsa || 0; s.contribTfsa = p.spouseContribTfsa || 0; s.optimizerMode = 'manual';
-        HH.legacy = (p.spouseRregopSalary > 0) ? 'pension' : 'yes';
-        return s;
-    }
-    function hhEnsureSpouse() { if (!HH.spouse) { HH.spouse = hhBlank(HH.who === 'me' ? getFormProfile() : HH.me); HH.visited = false; } }
-    function getProfileData() {
-        const raw = getFormProfile();
-        if (raw.calcMode !== 'couple') { HH.me = raw; return raw; }
-        hhEnsureSpouse();
-        let me;
-        if (HH.who === 'spouse') { HH.spouse = raw; me = Object.assign({}, HH.me); }
-        else { HH.me = raw; me = raw; }
-        me.hhSpouse = hhStrip(HH.spouse); me.hhSplit = HH.split; me.hhPis = HH.pis; me.hhRoll = HH.roll; me.hhSurvPct = HH.survPct; me.hhNames = { me: HH.names.me, sp: HH.names.sp };
-        return me;
     }
