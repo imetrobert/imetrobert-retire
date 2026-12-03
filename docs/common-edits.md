@@ -230,6 +230,11 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Results: a second "💾 Save scenario" button (`#saveScenarioTop`) sits next to "Test different returns"; it calls the same `saveScenario()` as the one at the bottom.
 - Test: `python3 scripts/test_nav_back.py`.
 
+## 23. Results cards fold; health and care credit worked out from Step 2
+- Every results card (`.chart-card` and `.plan-sum` in Step 4) folds when its title is tapped: `resultCardsCollapsible()` (called at the end of `renderResultsUi`), state in `CC_STATE` while the page is open. Closed by default: the ids in `CC_CLOSED_BY_DEFAULT` (now `retCalendar`). A new card is foldable automatically if it is a `.chart-card` with an `<h3>` first.
+- No inputs on the results page. The optional Step 2 card "Health and care costs" (`#careCostBox`, field `careCostAnnual`, saved with the scenario) feeds the credit shown in the results card `#careCard` (`careResultHtml`, formula `careCredit`, figures in `CARE`). Empty field: the card tells the person where to enter it.
+- Test: `python3 scripts/test_care.py` (credit formula, no input on the card, automatic credit, folding, calendar closed).
+
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.

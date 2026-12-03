@@ -675,6 +675,13 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 </div>
             </div>
 
+            <div class="asset-row" id="careCostBox">
+                <h4>🩺 Health and care costs (optional)</h4>
+                <label for="careCostAnnual">Expected home help or care costs per year, from age 70 (today's dollars)</label>
+                <input type="number" id="careCostAnnual" inputmode="decimal" min="0" step="500" placeholder="0">
+                <span class="note-text">Optional. Housekeeping, meals, nursing care or part of a seniors' residence rent. Used only to work out the tax credit you can claim, shown on the results page; it is not added to your spending.</span>
+            </div>
+
             <div class="asset-row">
                 <h4>📈 Inflation — keep your purchasing power</h4>
                 <span class="note-text">Enter your spending above in <strong>today's dollars</strong>. Each year it is raised by inflation so you can keep buying the same things. Tax brackets and credits, QPP and OAS are indexed too. No agency publishes a reliable 50-year forecast; the best official ones are the CPP/QPP actuaries' 75-year assumption and the Bank of Canada target, both 2.0%.</span>
@@ -2862,6 +2869,7 @@ The numbers in that example are placeholders from a prior year — replace every
         expLoad(p);
         balLoad(p);
         leanLoad(p);
+        document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
         oiLoad(p);
         hsLoad(p);
 
@@ -3669,6 +3677,7 @@ The numbers in that example are placeholders from a prior year — replace every
             recurringEvents: collectRecurringEvents(),
             savedStep: currentStep,
             balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
             leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10
         };
     }
@@ -6597,6 +6606,25 @@ The numbers in that example are placeholders from a prior year — replace every
     // ---- Health and care costs, and credits to claim (2026-12-01). Display only: these do not change the plan's
     // spending. The home-care calculator uses this plan's projected income at 70. Figures in CARE, update yearly
     // with the tax rules (hub docs/JANUARY-CHECKLIST.md).
+    // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
+    // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
+    const CC_STATE = {}, CC_CLOSED_BY_DEFAULT = ['retCalendar'];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_CLOSED_BY_DEFAULT.indexOf(card.id) >= 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
+
     function careCredit(cost, income, couple) {
         const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
         return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
@@ -6621,16 +6649,18 @@ The numbers in that example are placeholders from a prior year — replace every
             : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
         return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
             '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
-            '<label for="careCost" style="display:block;margin-top:6px">' + (fr ? 'Coût prévu des services ou soins à domicile par année, à 70 ans et plus' : 'Expected home help or care costs per year, from 70') + '</label>' +
-            '<input type="number" id="careCost" inputmode="decimal" min="0" step="500" placeholder="10000" oninput="careCalc()" style="max-width:180px">' +
-            '<p class="chart-note" id="careOut">' + (fr ? 'Entrez un montant pour voir le crédit estimé, selon le revenu de ce plan à 70 ans (' : 'Enter an amount to see the estimated credit, using this plan\'s income at 70 (') + money(inc70) + (fr ? ', dollars d’aujourd’hui).' : ', today\'s dollars).') + '</p>' +
+            careResultHtml(p, inc70, fr) +
             '<p class="chart-note">' + extra + '</p>' +
             '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
     }
-    function careCalc() {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const c = parseFloat(document.getElementById('careCost').value) || 0, cr = careCredit(c, window._careInc || 0, window._careCouple);
-        document.getElementById('careOut').textContent = c > 0 ? (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + '$' + Math.round(cr).toLocaleString('en-CA') + (fr ? ' par année, remboursé même si vous ne payez pas d’impôt.' : ' a year, paid even if you owe no tax.') : '';
+    // Credit worked out from the optional Step 2 field careCostAnnual (no input on the results page).
+    function careResultHtml(p, inc70, fr) {
+        const cost = Math.max(0, parseFloat(p.careCostAnnual) || 0), money = v => '$' + Math.round(v).toLocaleString('en-CA');
+        if (!(cost > 0)) return '<p class="chart-note"><span>' + (fr ? 'Pour voir le crédit estimé, entrez vos coûts prévus de soins à domicile à l’étape 2 (Argent), carte « Coûts de santé et de soins ».' : 'To see your estimated credit, enter your expected care costs in Step 2 (Money), card "Health and care costs".') + '</span></p>';
+        const cr = careCredit(cost, inc70 || 0, p.calcMode === 'couple');
+        return '<p class="chart-note" id="careOut"><b>' + (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + money(cr) + (fr ? ' par année' : ' a year') + '</b> ' +
+            (fr ? 'sur ' + money(cost) + ' de coûts par année dès 70 ans, selon le revenu de ce plan à 70 ans (' + money(inc70) + ', dollars d’aujourd’hui). Remboursé même si vous ne payez pas d’impôt.'
+                : 'on ' + money(cost) + ' of costs a year from 70, using this plan\'s income at 70 (' + money(inc70) + ', today\'s dollars). Paid even if you owe no tax.') + '</p>';
     }
     // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
     // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
@@ -6777,6 +6807,7 @@ The numbers in that example are placeholders from a prior year — replace every
             askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
             estateCardHtml(te, estate, dollars) +
             careCardHtml(rows, p);
+        setTimeout(resultCardsCollapsible, 0);
 
         const cards = document.getElementById('yearCards');
         if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
