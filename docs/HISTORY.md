@@ -25,3 +25,6 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
 
 ## 2026-12-02: change-file robot
 - Fixes from free Claude now arrive as change files pasted into changes/ (guide: docs/CHANGE-FILES.md in aiwithrobert-root). .github/workflows/apply-changes.yml calls the shared robot, which runs this repo's checks and restarts its build/deploy workflows. Robert never hand-edits code on the iPhone.
+
+## 2026-12-02: audit fix, tax on registered withdrawals
+- Audit found that retirees whose money was mostly in RRSP/LIF showed a permanent shortfall (and a depletion age) with money still left, because the tax on the RRSP draw was never withdrawn. Fixed with the "Registered gap-fill" block in `runSimulation`; regression test `scripts/test_registered_only.py`. Remaining known items from the audit: LIF minimum in the unlock year, one-year-conservative Ontario LIF maximum (Ontario/personal), QPP deferral beyond 70 (Quebec/personal).
