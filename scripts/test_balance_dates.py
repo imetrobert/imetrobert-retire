@@ -67,6 +67,17 @@ with sync_playwright() as pw:
     html = pg.evaluate("document.getElementById('balBoxStep2').innerHTML")
     check('stale balance flagged', 'Time to refresh' in html and 'RRSP' in html)
 
+    # 6b. Step 2: collapsed and green when up to date, open and red when due; results: shown only when due
+    pg.evaluate("(d)=>{ BAL.dates={}; BAL_ACCTS.forEach(a=>{ BAL.dates[a.id]=d; }); balRender(); }", iso(today))
+    st = pg.evaluate("(()=>{ const d=document.querySelector('#balBoxStep2 details.bal-det'); return d ? [d.open, d.innerText.indexOf('up to date')>=0] : null; })()")
+    check('Step 2 box collapsed with "up to date" when fresh', st == [False, True], st)
+    check('results box hidden when fresh', pg.evaluate("document.getElementById('balBoxResults') ? document.getElementById('balBoxResults').innerHTML : ''") == '')
+    pg.evaluate("(d)=>{ BAL.dates={currentRrsp:d}; balRender(); }", iso(two_years_ago))
+    st = pg.evaluate("(()=>{ const d=document.querySelector('#balBoxStep2 details.bal-det'); return d ? [d.open, d.innerText.indexOf('time to refresh')>=0] : null; })()")
+    check('Step 2 box open with "time to refresh" when due', st == [True, True], st)
+    has_res = pg.evaluate("!!document.getElementById('balBoxResults')")
+    check('results box shown when due', (not has_res) or 'time to refresh' in pg.evaluate("document.getElementById('balBoxResults').innerText"))
+
     # 7. saving and loading keeps dates, forecast and log
     prof = pg.evaluate("(()=>{ BAL.log=[{date:'2026-01-01',key:'rrsp',actual:1,forecast:2,t:1,base:1}]; return JSON.parse(JSON.stringify(getProfileData())); })()")
     check('profile carries balDates, balFc, balLog', 'balDates' in prof and prof['balFc'] and len(prof['balLog']) == 1)
@@ -97,7 +108,7 @@ with sync_playwright() as pw:
         pg.evaluate("""(d)=>{ BAL.dates={currentRrsp:d, currentTfsa:d}; BAL.log=[{date:d,key:'rrsp',actual:120000,forecast:100000,t:1.1,base:90000}]; BAL.fc.savedOn='2020-01-01';
             if (QCRP_I18N.lang!=='fr') QCRP_I18N.toggle(); balRender(); }""", iso(two_years_ago))
         txt = pg.evaluate("document.getElementById('balBoxStep2').innerText + ' ' + document.getElementById('balDate_currentRrsp').innerText")
-        english = [w for w in ['Balance check-up', 'Time to refresh', 'Forecast vs actual', 'Plan said', 'ahead of', 'points a year', 'Balance updated', 'over a year ago', 'Spread over', 'right today', 'RRSP / RRIF'] if w in txt]
+        english = [w for w in ['Balance check-up', 'up to date', 'next refresh', 'Time to refresh', 'Forecast vs actual', 'Plan said', 'ahead of', 'points a year', 'Balance updated', 'over a year ago', 'Spread over', 'right today', 'RRSP / RRIF'] if w in txt]
         check('French panel has no English left', 'Bilan des soldes' in txt and not english, (english, txt[:300]))
         pg.evaluate("if (QCRP_I18N.lang==='fr') QCRP_I18N.toggle()")
 
