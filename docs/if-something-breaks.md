@@ -1,6 +1,6 @@
 # If something breaks (read this first, then fix only what it names)
 
-0. **An email from GitHub says "Run failed":** open https://raw.githubusercontent.com/imetrobert/aiwithrobert-root/main/docs/WORKFLOW-ERRORS.md and follow only the row for this repo and workflow (it covers every workflow in every repo). Ask Robert for the last ~20 lines of the red step if he pasted only the email.
+0. **An email from GitHub says "Run failed":** open https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/LAST-RED-RUN.md (the error lines, saved automatically) and https://raw.githubusercontent.com/imetrobert/aiwithrobert-root/main/docs/WORKFLOW-ERRORS.md, then follow only the row for this repo and workflow.
 1. **A red check or an email from GitHub:** Actions tab, open the failed run, read the last 20 lines of the red step.
    - "Checks" red: run `python3 scripts/check_planner.py` and the `scripts/test_*.py` it names. A tax test failure means the tax numbers and the "2026 PARAMETERS" block in `scripts/test_tax.py` disagree: fix whichever is wrong against the official table, never both blindly.
    - "Build guide" red: open `docs/guide/README.md`; usually a markup slip in `docs/guide/en.md` (or `fr.md`). Re-run it by hand after "Guide screenshots".
