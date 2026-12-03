@@ -216,6 +216,14 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Panel text sits in separate small elements on purpose (keep it that way if French is ever added).
 - Test: `python3 scripts/test_balance_dates.py` (forecast starts at the entered balances, stamping, comparison, stale flag, save/load, planSig, import, French).
 
+## 21. Lower spending after a losing year (Step 2, under the spending field)
+- Code: block `// ---- Lower spending after a losing year` in `index.html` (`leanFrac`, `leanUi`, `leanCheck`, `leanFillSaved`, `leanFillDraft`, `leanSheetUpdate`, `leanLoad`, `leanRender`). Engine hooks in `runSimulation`: `lastYearLossSim`, `needBaseY` / `leanCutY` / `annualNetNeedY`, and row fields `leanCut`, `leanSaved`. Saved as `leanOn` ('on'/'off') and `leanPct`; expense items may carry `lean`.
+- A 'losing year' is a year whose market return (before the real-return adjustment) is below zero; the cut applies the NEXT year only. To make it last longer, change how `lastYearLossSim` is set.
+- Not cut: Life events, the home-sale housing cost change, the first plan year. Not available in household mode (the box is hidden and `leanFrac` returns 0).
+- Skipping Life events: each event card gets 'Skip it if that year is a lean year' (`leanSkipBox`, saved as `skipLean` on the event). It only works while the lower-spending option is on. In a lean year ticked events are dropped and their money counts toward the cut first: everyday cut = max(0, spending x percent - skipped events). Results list them as money not spent.
+- Flag logic: lean total = sum of each expense's `lean` (or its normal amount when blank); it must be at most the reduced target (normal total times (1 minus the percent)), with a 0.5% / $1 tolerance.
+- Test: `python3 scripts/test_lean_year.py`.
+
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.
