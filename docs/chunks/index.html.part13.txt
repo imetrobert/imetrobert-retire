@@ -1,4 +1,4 @@
-[index.html lines 4401-4765; generated piece, edit index.html itself]
+[index.html lines 4425-4777; generated piece, edit index.html itself]
     function togglePurposeCell(td) { td.classList.toggle('expanded'); }
     function togglePurposeRow(btn, ev) {
         if (ev) ev.stopPropagation();
@@ -120,6 +120,7 @@
         let gisPrevInc = null; // last year's income without OAS (GIS test)
         let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
         let scheduleRows = [];
+        let lastYearLossSim = false;   // lower-spending rule: was last year's market return below zero?
         const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
 
         for (let yr = 0; yr < Math.min(50, retDuration); yr++) {
@@ -127,7 +128,16 @@
             const idxY = idxAtAge(currentAgeSim);                 // price level vs today
             const infY = infRateAtAge(currentAgeSim);             // this year's inflation
             const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year
-            const annualNetNeedY = Math.max(0, ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
+            const needBaseY = ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY;
+            // Lean year = the year after a losing year. Life events ticked "Skip it if that year is a lean year" are dropped first;
+            // the money they free counts toward the spending cut, so everyday spending is cut only by what is still missing.
+            const leanYearY = lastYearLossSim && leanFrac(p) > 0;   // only when the lower-spending option is on (single-person plans)
+            const leanSkipEv = leanYearY ? evMine(p, p.events).filter(e => e && e.skipLean && e.age === currentAgeSim && e.amount > 0)
+                .concat(evMine(p, p.recurringEvents).filter(re => re && re.skipLean && re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge)) : [];
+            const leanSkippedY = leanSkipEv.reduce((t, e) => t + e.amount * idxY, 0);
+            const leanCutAmtY = leanYearY ? Math.max(0, needBaseY * leanFrac(p) - leanSkippedY) : 0;
+            const leanCutY = needBaseY > 0 ? leanCutAmtY / needBaseY : 0;
+            const annualNetNeedY = Math.max(0, needBaseY - leanCutAmtY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
             let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
             let rlifTransferThisYear = 0;
             let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
@@ -219,6 +229,7 @@
             }
 
             yearReturns.push({ age: currentAgeSim, r: yearRate });
+            lastYearLossSim = yearRate < 0;
             if (realBasis) yearRate = (1 + yearRate) * (1 + infY) - 1;
 
             let qppInc = pensionAmt(p.qppMonthlyAmt, qppAge, currentAgeSim) * idxY;
@@ -267,8 +278,8 @@
                 : (p.nonRegCapitalGainsPct / 100);
             cgRatio = nonRegGainFrac * 0.50;
 
-            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0);
-            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge);
+            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0 && !(leanYearY && e.skipLean));
+            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge && !(leanYearY && re.skipLean));
             let eventsThisYear = oneTimeEventsThisYear.concat(recurringEventsThisYear);
             let eventTotalThisYear = eventsThisYear.reduce((sum, e) => sum + e.amount * idxY, 0);
             let eventNamesThisYear = eventsThisYear.map(e => e.name || 'Unnamed event');
@@ -341,26 +352,3 @@
             let liraDraw = Math.min(liraCap, Math.max(forcedLira, remainingAfterRlif));
             const liraNeedBase = Math.min(liraCap, remainingAfterRlif); // purposes only
             let remainingTaxableNeeded2 = Math.max(0, remainingAfterRlif - liraDraw);
-
-            // Extra registered withdrawals ("melt-down"): pull more out of the
-            // RRSP, then the unlocked RLIF pool, then the LIF (within its cap)
-            // while living, to avoid the ~50% tax on those balances at death.
-            // The extra cash replaces non-registered withdrawals that would
-            // otherwise be needed; any real surplus is reinvested (TFSA room
-            // first, then non-registered) by the existing surplus logic.
-            let extraRegThisYear = 0;
-            let meltR = 0, meltU = 0, meltL = 0; // purposes only: the melt-down split by account
-            if ((p.extraRegAmt || 0) > 0) {
-                const xStart = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
-                const xEnd = p.extraRegEndAge > 0 ? p.extraRegEndAge : 200;
-                if (currentAgeSim >= xStart && currentAgeSim <= xEnd) {
-                    const xAmt = p.extraRegAmt * idxY;
-                    let left = xAmt;
-                    const xR = Math.min(left, Math.max(0, simRrsp - rrspDraw)); rrspDraw += xR; left -= xR;
-                    const xU = Math.min(left, Math.max(0, simRlifUnlocked - rlifUnlockedDraw)); rlifUnlockedDraw += xU; left -= xU;
-                    const xL = Math.min(left, Math.max(0, liraCap - liraDraw)); liraDraw += xL; left -= xL;
-                    extraRegThisYear = xAmt - left;
-                    meltR = xR; meltU = xU; meltL = xL;
-                    remainingTaxableNeeded2 = Math.max(0, remainingTaxableNeeded2 - extraRegThisYear);
-                }
-            }

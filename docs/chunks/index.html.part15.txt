@@ -1,4 +1,24 @@
-[index.html lines 5104-5386; generated piece, edit index.html itself]
+[index.html lines 5119-5403; generated piece, edit index.html itself]
+
+        // ---- Estate: tax at death on the plan's final balances -----------------
+        // Deemed disposition at the end of the plan: RRSP/RRIF, LIF/LIRA, unlocked
+        // RLIF and FTQ balances become income in full, plus the taxable part of
+        // the non-registered account's accrued gains (nonRegCapitalGainsPct x 50%).
+        // TFSA passes tax-free. The deemed income is stacked on top of the final
+        // year's regular income (per person) and taxed with the SAME federal and
+        // Quebec brackets/credits as the rest of the plan, including any OAS
+        // clawback it triggers. Spousal rollover, probate/estate fees and
+        // provincial duties are not modeled.
+        const estPersons = p.calcMode === 'couple' ? 2 : 1;
+        const estRegistered = simRrsp + simRlifUnlocked + simLira + simFtq;
+        const estGainFrac = cgTracked ? (simNonReg > 0 ? Math.min(1, Math.max(0, 1 - nonRegACB / simNonReg)) : 0) : (p.nonRegCapitalGainsPct / 100);
+        const estNonRegGain = simNonReg * estGainFrac * 0.50;
+        const estDeemed = estRegistered + estNonRegGain;
+        const estBase = lastStandardTaxable / estPersons;
+        const estOasPP = lastOasGross / estPersons;
+        const estAge = scheduleRows.length ? scheduleRows[scheduleRows.length - 1].age : p.lifeExpectancy;
+        // True end-of-plan balance (after the final year's growth).
+        const endPortfolio = simRrsp + simRlifUnlocked + simLira + simNonReg + simFtq + simTfsa;
         const estAlone = (p.calcMode !== 'couple') && (p.livesAlone !== 'no');
         const idxEnd = idxAtAge(estAge);
         const taxRulesEnd = scaleTaxRules(taxRulesBase, idxEnd);
@@ -102,6 +122,7 @@
         const finalRun = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, chosenQppAge, chosenOasAge, taxRules, true));
         lastFinalRun = finalRun;
         balRecordForecast(p, finalRun);
+        leanRender(p, finalRun);
         try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
         lastExportProfile = p;
         lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
@@ -263,22 +284,3 @@
             ${inflationSummaryHtml}
             <p><strong>🔶 Total Withholding Tax (estimate):</strong> $${Math.round(finalRun.totalWithholdingTax).toLocaleString()} — deducted immediately at each lump-sum withdrawal above that account's minimum; already counted toward the lifetime tax figure above, not on top of it.</p>
         `;
-
-        if (finalRun.eventLog && finalRun.eventLog.length > 0) {
-            let eventsHtml = finalRun.eventLog.map(ev => {
-                let parts = [];
-                if (ev.viaTfsa > 0) parts.push(`$${Math.round(ev.viaTfsa).toLocaleString()} from TFSA (tax-free)`);
-                if (ev.viaNonReg > 0) parts.push(`$${Math.round(ev.viaNonReg).toLocaleString()} from non-registered savings`);
-                if (ev.viaRegistered > 0) parts.push(`<span style="color:#dc2626;">$${Math.round(ev.viaRegistered).toLocaleString()} from registered accounts (fully taxable — this pushed that year's tax up)</span>`);
-                const shortfall = ev.amount - (ev.viaTfsa + ev.viaNonReg + ev.viaRegistered);
-                let shortfallNote = shortfall > 1 ? ` <strong style="color:#dc2626;">— $${Math.round(shortfall).toLocaleString()} short; not enough available across all accounts that year.</strong>` : '';
-                return `<li><strong>Age ${ev.age}, "${ev.names.join(', ')}"</strong> ($${Math.round(ev.amount).toLocaleString()}): ${parts.join(', ')}.${shortfallNote}</li>`;
-            }).join('');
-            summaryHtml += `
-                <div class="tax-rules-box" style="border-left: 3px solid #eab308;">
-                    <h4>🎉 Life Events — How Each Was Funded</h4>
-                    <ul style="font-size:12px; line-height:1.6; padding-left:18px; margin:4px 0;">${eventsHtml}</ul>
-                    <p class="note-text" style="margin-top:4px;">Funded in the order that costs the least tax: TFSA first, then non-registered, then registered accounts as a last resort. Amounts drawn from registered accounts count as regular taxable income for that year, same as any other withdrawal.</p>
-                </div>
-            `;
-        }
