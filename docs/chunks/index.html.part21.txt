@@ -1,4 +1,19 @@
-[index.html lines 6795-7085; generated piece, edit index.html itself]
+[index.html lines 6811-7099; generated piece, edit index.html itself]
+
+        const cards = document.getElementById('yearCards');
+        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+    }
+
+
+    // ---- Information pop-ups: long notes become a small "More info" button that opens a bottom sheet ----
+    // ---- Household mode: who pays each life event (blank = the person filling in this form pays all) ----
+    function hhPctVal(id) { const el = document.getElementById(id); if (!el || el.value === '') return null; const v = parseFloat(el.value); return isFinite(v) ? Math.min(100, Math.max(0, v)) : null; }
+    function hhSetPct(id, v) {
+        const el = document.getElementById(id); if (el) el.value = (v === null || v === undefined || v === '') ? '' : v;
+        const o = document.getElementById(id + 'O'); if (o) o.value = (v === null || v === undefined || v === '' || !isFinite(parseFloat(v))) ? '' : String(Math.round((100 - parseFloat(v)) * 100) / 100);
+    }
     function hhEnsureEventPct() {
         [['event', 'Amount'], ['recur', 'Amount']].forEach(k => {
             for (let n = 1; n <= 10; n++) {
@@ -273,20 +288,3 @@
         return { p: pr, q: pl.q, o: pl.o, run: withRepeatableRandom(pr.returnModel === 'montecarlo', () => runSimulation(pr, pl.q, pl.o, rules, true)) };
     }
     // Survivor view (2026-12-01): the survivor's last year as a couple vs first year alone, in today's dollars.
-    function hhYearSnap(run, i) {
-        const r = run && run.scheduleRows && run.scheduleRows[i]; if (!r) return null;
-        const f = r.inflationIndex || 1, gov = (r.qppInc || r.cppInc || 0);
-        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, age: r.age };
-    }
-    function hhRollover(rules) {
-        const A = HH.plans.me, B = HH.plans.sp, nA = A.run.scheduleRows.length, nB = B.run.scheduleRows.length;
-        if (nA === nB || !nA || !nB) return;
-        const dead = nA < nB ? 'me' : 'sp', live = dead === 'me' ? 'sp' : 'me', d = Math.min(nA, nB);
-        const D = hhRerun(HH.plans[dead], rules, { hhRollover: true }), e = D.run.endState;
-        const pct = Math.min(100, Math.max(40, parseFloat(HH.survPct) || 75));
-        const sv = { yr: d, need: getAnnualNetNeed(HH.me) * pct / 100, idx: e.idx, rrsp: e.rrsp, rlif: e.rlif, lira: e.lira, pool: e.pool, non: e.non, acb: e.acb, ftq: e.ftq, tfsa: e.tfsa };
-        // Survivor pension: 60% of the deceased's government pension, at most the survivor maximum, and own + survivor at
-        // most the combined cap (official 2026 maximums in getDefaultTaxRules). Uses the pre-rollover runs for the amounts.
-        try {
-            const dRow = HH.plans[dead].run.scheduleRows[d - 1] || {}, lRow = HH.plans[live].run.scheduleRows[d] || HH.plans[live].run.scheduleRows[d - 1] || {};
-            const iD = dRow.inflationIndex || 1, iL = lRow.inflationIndex || 1;
