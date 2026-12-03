@@ -15,6 +15,7 @@ CHECK: money in (draws + qpp + oas + pensionInc + otherInc) = actualNetTakeHome 
 HOME SALE (optional, per person): Step 1 question homeSaleDecl -> Step 2 card homeSaleCard; block '// ---- Optional sale of the family home' (hsNetProceeds, hsCostDelta, hsUi); engine adds the net money to the TFSA (up to room) / non-registered in runSimulation (hsNet) and changes yearly spending from the sale year (hsCostDelta); recipe 18 in docs/common-edits.md.
 OTHER INCOME (optional, per person): Step 1 question otherIncDecl -> Step 2 card otherIncCard (one yearly otherIncAmt, or a year-by-year list otherIncList built from the ages); block '// ---- Optional other income in retirement'; runSimulation adds otherIncY to totalPublicPens (taxable, NOT pension income); row field otherInc. Recipe 15 in docs/common-edits.md. Test: scripts/test_other_income.py.
 COMPARE AND STRESS-TEST TOOLS (v1.4 code, added here): one block, '// COMPARE AND STRESS-TEST TOOLS' (ptStartAges, ptStrategies, ptStress, ptEstate, ptCompareSaved/ptFillSaved, ptOnePage, cycleTextSize, ptAddPreset). They only call runSimulation with changed copies of the plan; engine change: customSeqType 'bear_severe'. Results fold 'Compare and stress-test', Save or share 'One-page summary', Saved screen 'Compare two scenarios', Menu 'Text size', Life events 'Add a common event'. Recipe 16 in docs/common-edits.md. Test: scripts/test_planning_tools.py.
+BALANCE DATES (optional panel, single-person): block '// ---- Balance dates and forecast vs actual' (BAL, balOnChange, balRecordForecast, balPanelHtml); saved as balDates/balFc/balLog; recipe 20 in docs/common-edits.md. Test: scripts/test_balance_dates.py.
 UI HELPERS: long .note-text blocks become 'Why this matters' buttons that open a bottom sheet (showInfo/initInfoNotes). Collapsible account cards = .asset-row (initCollapsibles). Optional settings sit in <details class=more>.
 Personal only: Bell DC pool (bellDcBalance, contribBellDc) treated as a FEDERAL locked-in pool; ETF-tracker import; English only (no FR layer).
 ACCOUNT: sign-in gate and encrypted saved plans live in account.js (not in this file). This file only hides itself (class awr-locked) until account.js verifies access, and loads account.js before </body>. Do not add network calls here.
@@ -635,7 +636,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
         </div>
 
         <div class="question-step" data-step="2">
-            <div class="step-head"><div class="eyebrow">Step 2 of 3</div><h2>Your money</h2><p>Everyday spending, accounts and pensions. Tap a card to open it. Amounts marked “example” are placeholders: replace them with yours, or set them to 0.</p></div>
+            <div class="step-head"><div class="eyebrow">Step 2 of 3</div>
+            <div class="balBox" id="balBoxStep2"></div><h2>Your money</h2><p>Everyday spending, accounts and pensions. Tap a card to open it. Amounts marked “example” are placeholders: replace them with yours, or set them to 0.</p></div>
             <div class="expand-all"><button type="button" class="link-btn" onclick="setAllCards(true)">Expand all</button><button type="button" class="link-btn" onclick="setAllCards(false)">Collapse all</button></div>
             <label for="spendFrequency">How often do you want to be paid?</label>
             <select id="spendFrequency" onchange="updateSpendFrequencyLabel()">
@@ -1098,6 +1100,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <div class="step-head" style="margin:0;"><div class="eyebrow">Results</div><h2>Your retirement plan</h2></div>
                 <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
             </div>
+            <div class="balBox" id="balBoxResults"></div>
             <div id="mcRunBanner"></div>
 
             <div id="hhTabs" class="seg" role="group" aria-label="Household view" hidden><button type="button" class="seg-btn active" data-v="house" onclick="hhShowView('house')">Household</button><button type="button" class="seg-btn" data-v="me" id="hhTabsMe" onclick="hhShowView('me')">You</button><button type="button" class="seg-btn" data-v="sp" id="hhTabsSp" onclick="hhShowView('sp')">Your spouse</button></div>
@@ -2838,6 +2841,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
         updateSpendFrequencyLabel();
         expLoad(p);
+        balLoad(p);
         oiLoad(p);
         hsLoad(p);
 
@@ -3319,6 +3323,8 @@ The numbers in that example are placeholders from a prior year — replace every
         const box = document.getElementById('trackerImportPreview');
         if (!pendingTrackerImport) { previewTrackerImport(); return; }
         const applied = [], appliedKeys = [];
+        const asOfIso = balIso(new Date(pendingTrackerImport.obj.asOf));
+        balAsOf = asOfIso;
         document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
             if (!tick.checked) return;
             const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
@@ -3344,13 +3350,179 @@ The numbers in that example are placeholders from a prior year — replace every
                 lockedVol = true;
             }
         }
+        balAsOf = null;
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
         const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
         box.innerHTML = applied.length
             ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
             : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
+        if (applied.length) box.innerHTML += '<div style="margin-top:6px;">Balance dates refreshed to ' + escHtml(balDateText(asOfIso)) + '.</div>' + balDiffHtml(asOfIso);
         document.getElementById('trackerApplyBtn').style.display = 'none';
         pendingTrackerImport = null;
         document.getElementById('trackerImportJson').value = '';
+    }
+
+    // ---- Balance dates and forecast vs actual ----
+    // Every account balance carries the date it was last updated (typed in, or imported with the tracker's own date).
+    // Each plan run stores a forecast: the balance of every account 0..12 years after that day. When a balance is
+    // updated later, the new figure is compared with what the plan forecast for that date, the check is kept in a log,
+    // and the panel shows forecast vs actual plus the yearly return gap it implies. Recipe 20 in docs/common-edits.md.
+    // Saved with the scenario as balDates / balFc / balLog. Single-person plans only (household mode hides it).
+    const BAL_ACCTS = [
+        { id: 'currentRrsp', key: 'rrsp', label: 'RRSP / RRIF' },
+        { id: 'currentTfsa', key: 'tfsa', label: 'TFSA' },
+        { id: 'liraBalance', key: 'lira', label: 'LIRA / LIF' },
+        { id: 'bellDcBalance', key: 'bell', label: 'Bell DC pension' },
+        { id: 'currentNonReg', key: 'non', label: 'Non-registered' },
+        { id: 'ftqBalance', key: 'ftq', label: 'FTQ / Fonds de solidarité' }
+    ];
+    const BAL_STALE_DAYS = 365, BAL_YEARS = 12, BAL_MIN_T = 0.25;
+    let BAL = { dates: {}, fc: null, log: [] };
+    let balAsOf = null; // an import stamps its own as-of date instead of today
+
+    function balIso(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+    function balDays(a, b) { return Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 86400000); }
+    function balDateText(iso) { return iso; } // YYYY-MM-DD reads the same in English and French
+    function balMoney(v) { return '$' + Math.round(v).toLocaleString(); }
+    function balVal(id) { const el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
+    function balOn() { return typeof hhIsCouple === 'function' ? !hhIsCouple() : true; }
+
+    function balLoad(p) {
+        BAL = { dates: Object.assign({}, (p && p.balDates) || {}), fc: (p && p.balFc) || null, log: ((p && p.balLog) || []).slice() };
+        setTimeout(balRender, 0);
+    }
+
+    function balForecastAt(key, iso) {
+        const fc = BAL.fc;
+        if (!fc || !fc.rows || !fc.rows.length) return null;
+        const ki = fc.keys.indexOf(key);
+        if (ki < 0) return null;
+        const t = balDays(fc.savedOn, iso) / 365.25;
+        if (t < BAL_MIN_T || t > fc.rows.length - 1) return null;
+        const i = Math.floor(t), f = t - i;
+        const a = fc.rows[i][ki], b = fc.rows[Math.min(i + 1, fc.rows.length - 1)][ki];
+        if (a === null || a === undefined) return null;
+        return { t: t, value: (b === null || b === undefined) ? a : a + (b - a) * f, base: fc.rows[0][ki] };
+    }
+
+    function balOnChange(id) {
+        if (!balOn()) return;
+        const a = BAL_ACCTS.find(x => x.id === id);
+        if (!a) return;
+        const iso = balAsOf || balIso();
+        const actual = balVal(id);
+        const f = balForecastAt(a.key, iso);
+        if (f && (f.value > 0 || actual > 0)) {
+            BAL.log = BAL.log.filter(e => !(e.key === a.key && e.date === iso));
+            BAL.log.push({ date: iso, key: a.key, actual: Math.round(actual), forecast: Math.round(f.value), t: Math.round(f.t * 100) / 100, base: Math.round(f.base || 0) });
+            BAL.log = BAL.log.slice(-30);
+        }
+        BAL.dates[id] = iso;
+        balRender();
+        try { if (!balAsOf) saveProfileProgress(); } catch (e) { /* the date is kept with the next save */ }
+    }
+    document.addEventListener('change', function (e) { if (e.target && BAL_ACCTS.some(a => a.id === e.target.id)) balOnChange(e.target.id); });
+
+    // Called after every plan run: remember what the plan expects each balance to be, year by year from today.
+    function balRecordForecast(p, run) {
+        if (!p || p.calcMode === 'couple' || !run || !run.accum) return;
+        const n = run.accum.yearsToRet, r = run.accum.preRate, rows = [];
+        const g = (init, c, k) => Math.round(growAsset(init || 0, c || 0, k, r));
+        for (let k = 0; k <= BAL_YEARS; k++) {
+            if (k < n) { rows.push([g(p.currentRrsp, p.contribRrsp, k), g(p.currentTfsa, p.contribTfsa, k), g(p.liraBalance, p.contribLira, k), g(p.bellDcBalance, p.contribBellDc, k), g(p.currentNonReg, p.contribNonReg, k), g(p.ftqBalance, p.contribFtq, k)]); continue; }
+            const row = p.returnModel === 'montecarlo' ? null : run.scheduleRows.find(x => Math.round(x.age) === Math.round(p.currentAge) + k);
+            rows.push(row ? [Math.round((row.oRrsp || 0) + (row.oRlif || 0)), Math.round(row.oTfsa || 0), Math.max(0, Math.round((row.oLira || 0) - (row.oBell || 0))), Math.round(row.oBell || 0), Math.round(row.oNon || 0), Math.round(row.oFtq || 0)] : [null, null, null, null, null, null]);
+        }
+        BAL.fc = { savedOn: balIso(), keys: BAL_ACCTS.map(a => a.key), rows: rows, infl: p.inflationMode || 'none' };
+        balRender();
+    }
+
+    function balStatus() {
+        const today = balIso(), out = [];
+        BAL_ACCTS.forEach(a => {
+            const el = document.getElementById(a.id);
+            if (!el) return;
+            const v = balVal(a.id), d = BAL.dates[a.id] || null;
+            out.push({ id: a.id, key: a.key, label: a.label, value: v, date: d, days: d ? balDays(d, today) : null, stale: v > 0 && (!d || balDays(d, today) > BAL_STALE_DAYS) });
+        });
+        return out;
+    }
+
+    function balConfirmAll() {
+        BAL_ACCTS.forEach(a => { if (document.getElementById(a.id) && balVal(a.id) > 0) balOnChange(a.id); });
+    }
+    function balGoImport() {
+        showStep(2);
+        const b = document.getElementById('trackerImportBlock');
+        if (b) { try { setCardCollapsed(b, false); } catch (e) { /* already open */ } setTimeout(() => b.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
+    }
+
+    function balLatestLog() {
+        const m = {};
+        BAL.log.forEach(e => { if (!m[e.key] || e.date >= m[e.key].date) m[e.key] = e; });
+        return m;
+    }
+
+    function balDiffHtml(onlyDate) {
+        const latest = balLatestLog();
+        const list = BAL_ACCTS.map(a => latest[a.key]).filter(e => e && (!onlyDate || e.date === onlyDate));
+        if (!list.length) return '';
+        let sa = 0, sf = 0, st = 0, rows = '';
+        list.forEach(e => {
+            const a = BAL_ACCTS.find(x => x.key === e.key), diff = e.actual - e.forecast, pct = e.forecast > 0 ? diff / e.forecast * 100 : null;
+            sa += e.actual; sf += e.forecast; st += e.t;
+            rows += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(a.label) + '</span><br><span style="color:#64748b;">' + escHtml(balDateText(e.date)) + '</span></td><td style="text-align:right;">' + balMoney(e.forecast) + '</td><td style="text-align:right;">' + balMoney(e.actual) + '</td><td style="text-align:right;color:' + (diff < 0 ? '#b45309' : '#166534') + ';">' + (diff >= 0 ? '+' : '−') + balMoney(Math.abs(diff)) + (pct === null ? '' : '<br>' + (pct >= 0 ? '+' : '−') + Math.abs(pct).toFixed(1) + '%') + '</td></tr>';
+        });
+        let h = '<div style="font-weight:600;margin:10px 0 4px;">Forecast vs actual</div><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="text-align:left;color:#64748b;"><th>Account</th><th style="text-align:right;">Plan said</th><th style="text-align:right;">Actual</th><th style="text-align:right;">Difference</th></tr>' + rows + '</table>';
+        if (sf > 0) {
+            const gap = sa / sf - 1, years = st / list.length;
+            if (Math.abs(gap) < 0.005) h += '<div style="margin-top:6px;"><span>Overall you are right on the plan.</span></div>';
+            else {
+                h += '<div style="margin-top:6px;"><span>Overall your accounts are</span> <strong><span>' + Math.abs(gap * 100).toFixed(1) + '%</span> <span>' + (gap > 0 ? 'ahead of' : 'behind') + '</span></strong> <span>the plan.</span></div>';
+                if (years >= 0.5) h += '<div style="margin-top:4px;"><span>' + (years >= 1.5 ? 'Spread over about ' + years.toFixed(1) + ' years, that is roughly' : 'Spread over about ' + years.toFixed(1) + ' year, that is roughly') + '</span> <strong><span>' + (gap > 0 ? '+' : '−') + Math.abs(gap * 100 / years).toFixed(1) + '</span> <span>points a year</span></strong> <span>compared with the return in your plan (Step 3). It is a hint, not a verdict: one year of markets is noisy.</span></div>';
+            }
+            h += '<div style="color:#64748b;margin-top:4px;"><span>The forecast assumes the savings and withdrawals in your plan, so saving more or less than planned also shows up here.</span></div>';
+            if (BAL.fc && BAL.fc.infl === 'none') h += '<div style="color:#64748b;margin-top:4px;"><span>Your plan is in today\'s dollars while real balances include inflation, so actual amounts tend to look higher.</span></div>';
+        }
+        return h;
+    }
+
+    function balPanelHtml() {
+        if (!balOn()) return '';
+        const st = balStatus().filter(s => s.value > 0 || s.date);
+        if (!st.length) return '';
+        const stale = st.filter(s => s.stale);
+        const dated = st.filter(s => s.date).map(s => s.date).sort();
+        let h = '<div style="border:1px solid ' + (stale.length ? '#d97706' : '#cbd5e1') + ';border-radius:8px;padding:10px 12px;background:' + (stale.length ? '#fffbeb' : '#f8fafc') + ';font-size:13px;margin:10px 0;">';
+        h += '<div style="font-weight:700;"><span>Balance check-up</span></div>';
+        h += '<div style="margin:4px 0;"><span>Once a year, replace each balance with the real amount from your statement. The plan then shows how far it was from the forecast, so it can be adjusted.</span></div>';
+        if (stale.length) h += '<div style="color:#92400e;margin:4px 0;"><strong><span>Time to refresh:</span></strong> ' + stale.map(s => '<span>' + escHtml(s.label) + '</span>').join('<span>, </span>') + ' <span>' + (stale.some(s => !s.date) ? '(some have no update date yet)' : '(last updated over a year ago)') + '</span></div>';
+        else if (dated.length) h += '<div style="color:#166534;margin:4px 0;"><span>Balances are up to date. Next refresh due about</span> <strong>' + escHtml(balDateText(balIso(new Date(Date.parse(dated[0] + 'T12:00:00') + BAL_STALE_DAYS * 86400000)))) + '</strong></div>';
+        h += '<table style="width:100%;border-collapse:collapse;font-size:12px;">';
+        st.forEach(s => { h += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(s.label) + '</span></td><td style="text-align:right;">' + balMoney(s.value) + '</td><td style="text-align:right;color:' + (s.stale ? '#b45309' : '#64748b') + ';">' + (s.date ? escHtml(balDateText(s.date)) : '<span>no date yet</span>') + '</td></tr>'; });
+        h += '</table>';
+        h += balDiffHtml(null);
+        if (BAL.log.length && BAL.fc && BAL.fc.savedOn < BAL.log[BAL.log.length - 1].date) h += '<div style="color:#64748b;margin-top:6px;"><span>Press “Show my plan” again so the new forecast starts from these updated balances.</span></div>';
+        h += '<div style="margin-top:8px;">' + (document.getElementById('trackerImportBlock') ? '<button type="button" class="secondary" onclick="balGoImport()">Import from my ETF tracker</button> ' : '') + '<button type="button" class="secondary" onclick="balConfirmAll()">My balances above are right today</button></div>';
+        return h + '</div>';
+    }
+
+    function balRender() {
+        BAL_ACCTS.forEach(a => {
+            const el = document.getElementById(a.id);
+            if (!el) return;
+            let line = document.getElementById('balDate_' + a.id);
+            if (!line) { line = document.createElement('div'); line.id = 'balDate_' + a.id; line.className = 'bal-date'; line.style.cssText = 'font-size:12px;margin:2px 0 6px;'; el.insertAdjacentElement('afterend', line); }
+            const d = BAL.dates[a.id], v = balVal(a.id);
+            if (!balOn() || (!d && !(v > 0))) { line.textContent = ''; return; }
+            if (!d) { line.style.color = '#64748b'; line.innerHTML = '<span>No update date yet. It is set when you change this figure or import it.</span>'; return; }
+            const days = balDays(d, balIso()), old = days > BAL_STALE_DAYS && v > 0;
+            line.style.color = old ? '#b45309' : '#64748b';
+            line.innerHTML = '<span>Balance updated</span> <span>' + balDateText(d) + '</span>' + (old ? ' <span>(over a year ago, please refresh from your statement)</span>' : '');
+        });
+        const html = balPanelHtml();
+        document.querySelectorAll('.balBox').forEach(b => { b.innerHTML = html; });
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
 
     function editProfile() { showStep(1); }
@@ -3457,7 +3629,8 @@ The numbers in that example are placeholders from a prior year — replace every
             lifeExpectancy: parseFloat(document.getElementById('lifeExpectancy').value) || 0,
             events: collectEvents(),
             recurringEvents: collectRecurringEvents(),
-            savedStep: currentStep
+            savedStep: currentStep,
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log
         };
     }
 
@@ -3711,7 +3884,7 @@ The numbers in that example are placeholders from a prior year — replace every
     const SYNC_KEY = 'csl_all_profiles_v2026_cloudsync';
     function planSig(p) {
         const c = Object.assign({}, p);
-        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty'].forEach(k => delete c[k]);
+        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty', 'balFc'].forEach(k => delete c[k]);
         const norm = v => Array.isArray(v) ? v.map(norm) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => (o[k] = norm(v[k]), o), {}) : v;
         const str = JSON.stringify(norm(c));
         let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
@@ -4951,7 +5124,7 @@ The numbers in that example are placeholders from a prior year — replace every
             afterTaxEstate: endPortfolio - estTax
         };
 
-        return { yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog };
+        return { yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog, accum: { yearsToRet, preRate } };
     }
 
     // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
@@ -5030,6 +5203,8 @@ The numbers in that example are placeholders from a prior year — replace every
 
         const finalRun = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, chosenQppAge, chosenOasAge, taxRules, true));
         lastFinalRun = finalRun;
+        balRecordForecast(p, finalRun);
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
         lastExportProfile = p;
         lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
         showStep(4);

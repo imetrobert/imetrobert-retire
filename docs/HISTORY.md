@@ -28,3 +28,6 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
 
 ## 2026-12-02: audit fix, tax on registered withdrawals
 - Audit found that retirees whose money was mostly in RRSP/LIF showed a permanent shortfall (and a depletion age) with money still left, because the tax on the RRSP draw was never withdrawn. Fixed with the "Registered gap-fill" block in `runSimulation`; regression test `scripts/test_registered_only.py`. Remaining known items from the audit: LIF minimum in the unlock year, one-year-conservative Ontario LIF maximum (Ontario/personal), QPP deferral beyond 70 (Quebec/personal).
+
+## 2026-12-02: balance dates and forecast vs actual
+- Robert asked for saved plans to record when each savings balance was last updated, recommend a yearly refresh, and compare actual balances with what the plan forecast so the forecast can be adjusted, with the ETF-tracker import refreshing the dates and feeding the comparison. Built as one block in `index.html` (recipe 20): date under each balance, stale flag over 365 days, forecast stored on every plan run, check-ins logged when a balance is updated, panel in Step 2 and on the results page. Not changed: the withdrawal strategy itself (it does not react to last year's return; spending is a fixed target). Household mode is not covered yet.

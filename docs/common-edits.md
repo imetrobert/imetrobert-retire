@@ -209,6 +209,13 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Change it in all of those places in all three planners, plus the guide (Step 2 chapter and the glossary row) and, in Quebec, the French entries. This planner has no French layer.
 - Test: `python3 scripts/test_home_sale.py` ends with a check that the Step 2 label says Everyday spending and the year cards no longer say living costs.
 
+## 20. Balance dates and forecast vs actual (Step 2 and results panel)
+- Code: block `// ---- Balance dates and forecast vs actual` in `index.html` (`BAL`, `BAL_ACCTS`, `balOnChange`, `balRecordForecast`, `balForecastAt`, `balPanelHtml`, `balRender`). Hooks: `getFormProfile` (balDates/balFc/balLog), `populateFormRaw` (`balLoad`), `calculateRetirementPlan` (`balRecordForecast` after the final run), `planSig` (ignores `balFc`), `runSimulation` returns `accum`. ETF import: `applyTrackerImport` sets `balAsOf` to the export's date.
+- To add an account: add a row to `BAL_ACCTS` (input id, key, label) and the same key position in the forecast row built in `balRecordForecast`.
+- To change when a balance counts as old: `BAL_STALE_DAYS` (365). Minimum gap before a comparison is logged: `BAL_MIN_T` (0.25 year).
+- Panel text sits in separate small elements on purpose (keep it that way if French is ever added).
+- Test: `python3 scripts/test_balance_dates.py` (forecast starts at the entered balances, stamping, comparison, stale flag, save/load, planSig, import, French).
+
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.
