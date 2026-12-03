@@ -110,6 +110,7 @@ EDIT SAFELY: change wording in the HTML only for labels; do not rename element i
         .brand-mark svg { width: 28px; height: 28px; }
         .brand-title { font-size: 1.1rem; font-weight: 700; line-height: 1.15; letter-spacing: -0.01em; }
         .brand-sub { font-size: 0.72rem; opacity: 0.88; font-weight: 500; }
+        .back-btn[hidden] { display: none !important; }
         .menu-btn {
             background: rgba(255,255,255,0.18) !important; color: #fff !important; border: 1px solid rgba(255,255,255,0.45) !important;
             box-shadow: none !important; padding: 0 1rem !important; min-height: 44px; border-radius: 999px; font-size: 0.9rem !important;
@@ -541,7 +542,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <div class="brand-sub">Personal · Quebec taxes</div>
             </div>
         </div>
-        <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="toolMenu" onclick="toggleMenu()">☰ Menu</button>
+        <button type="button" class="menu-btn back-btn" id="navBackBtn" onclick="navBack()" aria-label="Back" hidden>← Back</button>
+            <button type="button" class="menu-btn" id="menuBtn" aria-expanded="false" aria-controls="toolMenu" onclick="toggleMenu()">☰ Menu</button>
     </div>
     <div class="tool-menu" id="toolMenu" hidden>
         <button type="button" class="menu-item" onclick="closeMenu(); showStep(7)"><span class="mi-ico">🎉</span><span>Life events<small>One-time and yearly costs</small></span></button>
@@ -1114,6 +1116,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
             <div class="results-head">
                 <div class="step-head" style="margin:0;"><div class="eyebrow">Results</div><h2>Your retirement plan</h2></div>
                 <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
+                <button type="button" class="save-btn" id="saveScenarioTop" style="min-height:42px;padding:0 1rem;" onclick="saveScenario()">💾 Save scenario</button>
             </div>
             <div class="balBox" id="balBoxResults"></div>
             <div id="leanResultBox"></div>
@@ -3510,24 +3513,31 @@ The numbers in that example are placeholders from a prior year — replace every
         return h;
     }
 
-    function balPanelHtml() {
+    // where = 'step2' (collapsed with a green tick when up to date, open and red when a refresh is due)
+    //       | 'results' (shown only when a refresh is due).
+    function balPanelHtml(where) {
         if (!balOn()) return '';
         const st = balStatus().filter(s => s.value > 0 || s.date);
         if (!st.length) return '';
-        const stale = st.filter(s => s.stale);
+        const stale = st.filter(s => s.stale), due = stale.length > 0;
+        if (where === 'results' && !due) return '';
         const dated = st.filter(s => s.date).map(s => s.date).sort();
-        let h = '<div style="border:1px solid ' + (stale.length ? '#d97706' : '#cbd5e1') + ';border-radius:8px;padding:10px 12px;background:' + (stale.length ? '#fffbeb' : '#f8fafc') + ';font-size:13px;margin:10px 0;">';
-        h += '<div style="font-weight:700;"><span>Balance check-up</span></div>';
-        h += '<div style="margin:4px 0;"><span>Once a year, replace each balance with the real amount from your statement. The plan then shows how far it was from the forecast, so it can be adjusted.</span></div>';
-        if (stale.length) h += '<div style="color:#92400e;margin:4px 0;"><strong><span>Time to refresh:</span></strong> ' + stale.map(s => '<span>' + escHtml(s.label) + '</span>').join('<span>, </span>') + ' <span>' + (stale.some(s => !s.date) ? '(some have no update date yet)' : '(last updated over a year ago)') + '</span></div>';
-        else if (dated.length) h += '<div style="color:#166534;margin:4px 0;"><span>Balances are up to date. Next refresh due about</span> <strong>' + escHtml(balDateText(balIso(new Date(Date.parse(dated[0] + 'T12:00:00') + BAL_STALE_DAYS * 86400000)))) + '</strong></div>';
-        h += '<table style="width:100%;border-collapse:collapse;font-size:12px;">';
-        st.forEach(s => { h += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(s.label) + '</span></td><td style="text-align:right;">' + balMoney(s.value) + '</td><td style="text-align:right;color:' + (s.stale ? '#b45309' : '#64748b') + ';">' + (s.date ? escHtml(balDateText(s.date)) : '<span>no date yet</span>') + '</td></tr>'; });
-        h += '</table>';
-        h += balDiffHtml(null);
-        if (BAL.log.length && BAL.fc && BAL.fc.savedOn < BAL.log[BAL.log.length - 1].date) h += '<div style="color:#64748b;margin-top:6px;"><span>Press “Show my plan” again so the new forecast starts from these updated balances.</span></div>';
-        h += '<div style="margin-top:8px;">' + (document.getElementById('trackerImportBlock') ? '<button type="button" class="secondary" onclick="balGoImport()">Import from my ETF tracker</button> ' : '') + '<button type="button" class="secondary" onclick="balConfirmAll()">My balances above are right today</button></div>';
-        return h + '</div>';
+        const next = dated.length ? balDateText(balIso(new Date(Date.parse(dated[0] + 'T12:00:00') + BAL_STALE_DAYS * 86400000))) : '';
+        const col = due ? '#b91c1c' : '#166534', border = due ? '#dc2626' : '#16a34a', bg = due ? '#fef2f2' : '#f0fdf4';
+        let head = due
+            ? '<span style="color:' + col + ';font-weight:700;"><span>⚠</span> <span>Balance check-up: time to refresh</span></span>'
+            : '<span style="color:' + col + ';font-weight:700;"><span>✓</span> <span>Balance check-up: up to date</span></span>' + (next ? ' <span style="color:' + col + ';"><span>next refresh</span> <strong>' + escHtml(next) + '</strong></span>' : '');
+        let body = '<div style="margin:6px 0 4px;"><span>Once a year, replace each balance with the real amount from your statement. The plan then shows how far it was from the forecast, so it can be adjusted.</span></div>';
+        if (due) body += '<div style="color:' + col + ';margin:4px 0;"><strong><span>Time to refresh:</span></strong> ' + stale.map(s => '<span>' + escHtml(s.label) + '</span>').join('<span>, </span>') + ' <span>' + (stale.some(s => !s.date) ? '(some have no update date yet)' : '(last updated over a year ago)') + '</span></div>';
+        body += '<table style="width:100%;border-collapse:collapse;font-size:12px;">';
+        st.forEach(s => { body += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(s.label) + '</span></td><td style="text-align:right;">' + balMoney(s.value) + '</td><td style="text-align:right;color:' + (s.stale ? '#b91c1c' : '#64748b') + ';">' + (s.date ? escHtml(balDateText(s.date)) : '<span>no date yet</span>') + '</td></tr>'; });
+        body += '</table>';
+        body += balDiffHtml(null);
+        if (BAL.log.length && BAL.fc && BAL.fc.savedOn < BAL.log[BAL.log.length - 1].date) body += '<div style="color:#64748b;margin-top:6px;"><span>Press “Show my plan” again so the new forecast starts from these updated balances.</span></div>';
+        body += '<div style="margin-top:8px;">' + (document.getElementById('trackerImportBlock') ? '<button type="button" class="secondary" onclick="balGoImport()">Import from my ETF tracker</button> ' : '') + '<button type="button" class="secondary" onclick="balConfirmAll()">My balances above are right today</button></div>';
+        const box = 'border:1px solid ' + border + ';border-radius:8px;padding:10px 12px;background:' + bg + ';font-size:13px;margin:10px 0;';
+        if (where === 'results') return '<div style="' + box + '">' + head + body + '</div>';
+        return '<details class="bal-det" data-due="' + (due ? '1' : '0') + '" style="' + box + '"' + (due ? ' open' : '') + '><summary style="cursor:pointer;list-style-position:outside;">' + head + '</summary>' + body + '</details>';
     }
 
     function balRender() {
@@ -3543,8 +3553,13 @@ The numbers in that example are placeholders from a prior year — replace every
             line.style.color = old ? '#b45309' : '#64748b';
             line.innerHTML = '<span>Balance updated</span> <span>' + balDateText(d) + '</span>' + (old ? ' <span>(over a year ago, please refresh from your statement)</span>' : '');
         });
-        const html = balPanelHtml();
-        document.querySelectorAll('.balBox').forEach(b => { b.innerHTML = html; });
+        document.querySelectorAll('.balBox').forEach(b => {
+            const res = b.id === 'balBoxResults', prev = b.querySelector('details.bal-det');
+            b.innerHTML = balPanelHtml(res ? 'results' : 'step2');
+            // keep the box open if the person opened it, unless the status just changed
+            const now = b.querySelector('details.bal-det');
+            if (prev && now && prev.open && prev.dataset.due === now.dataset.due) now.open = true;
+        });
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
 
@@ -5903,6 +5918,39 @@ The numbers in that example are placeholders from a prior year — replace every
         b.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
     function closeMenu() { toggleMenu(false); }
+    // ---- Back button in the top bar ----
+    // Every screen (steps 1 to 7: You, Money, Returns, Results, Load scenario, Tax rules, Life events) records where you
+    // came from; "← Back" in the header returns there (or to the previous step), and closes the menu first if it is open.
+    // Hidden only on the first screen when there is nowhere to go back to.
+    const NAV_HIST = [];
+    let navBackBusy = false;
+    function navActiveStep() { const a = document.querySelector('.question-step.active'); return a ? parseInt(a.dataset.step, 10) : 1; }
+    function navBackUi() {
+        const b = document.getElementById('navBackBtn'); if (!b) return;
+        b.hidden = !(NAV_HIST.length || navActiveStep() > 1);
+    }
+    function navBack() {
+        const m = document.getElementById('toolMenu');
+        if (m && !m.hasAttribute('hidden')) { closeMenu(); return; }
+        const cur = navActiveStep();
+        let to = NAV_HIST.length ? NAV_HIST.pop() : (cur > 1 && cur <= 4 ? cur - 1 : 1);
+        while (to === cur && NAV_HIST.length) to = NAV_HIST.pop();
+        navBackBusy = true;
+        try { showStep(to); } finally { navBackBusy = false; }
+        navBackUi();
+    }
+    (function () {
+        const orig = showStep;
+        showStep = function (step) {
+            const cur = navActiveStep();
+            if (!navBackBusy && cur !== step) { NAV_HIST.push(cur); if (NAV_HIST.length > 30) NAV_HIST.shift(); }
+            const out = orig.apply(this, arguments);
+            navBackUi();
+            return out;
+        };
+        setTimeout(navBackUi, 0);
+    })();
+
 
     function updateStepper(step) {
         document.querySelectorAll('.step-pill').forEach(b => {

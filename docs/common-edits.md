@@ -212,6 +212,7 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 ## 20. Balance dates and forecast vs actual (Step 2 and results panel)
 - Code: block `// ---- Balance dates and forecast vs actual` in `index.html` (`BAL`, `BAL_ACCTS`, `balOnChange`, `balRecordForecast`, `balForecastAt`, `balPanelHtml`, `balRender`). Hooks: `getFormProfile` (balDates/balFc/balLog), `populateFormRaw` (`balLoad`), `calculateRetirementPlan` (`balRecordForecast` after the final run), `planSig` (ignores `balFc`), `runSimulation` returns `accum`. ETF import: `applyTrackerImport` sets `balAsOf` to the export's date.
 - To add an account: add a row to `BAL_ACCTS` (input id, key, label) and the same key position in the forecast row built in `balRecordForecast`.
+- Display: in Step 2 the box is collapsed with a green tick and the next refresh date while balances are up to date, and opens in red when a refresh is due; on the results page it appears only when a refresh is due (`balPanelHtml('step2' | 'results')`).
 - To change when a balance counts as old: `BAL_STALE_DAYS` (365). Minimum gap before a comparison is logged: `BAL_MIN_T` (0.25 year).
 - Panel text sits in separate small elements on purpose (keep it that way if French is ever added).
 - Test: `python3 scripts/test_balance_dates.py` (forecast starts at the entered balances, stamping, comparison, stale flag, save/load, planSig, import, French).
@@ -223,6 +224,11 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - Skipping Life events: each event card gets 'Skip it if that year is a lean year' (`leanSkipBox`, saved as `skipLean` on the event). It only works while the lower-spending option is on. In a lean year ticked events are dropped and their money counts toward the cut first: everyday cut = max(0, spending x percent - skipped events). Results list them as money not spent.
 - Flag logic: lean total = sum of each expense's `lean` (or its normal amount when blank); it must be at most the reduced target (normal total times (1 minus the percent)), with a 0.5% / $1 tolerance.
 - Test: `python3 scripts/test_lean_year.py`.
+
+## 22. Back button in the header and Save scenario at the top of the results
+- Back: button `#navBackBtn` ("← Back") in the header next to Menu; block `// ---- Back button in the top bar` (`NAV_HIST`, `navBack`, `navBackUi`) wraps `showStep` so every screen change records where you came from. Back closes an open menu first, otherwise returns to the last screen (or the previous step). Hidden only on the first screen with no history. Sheets (expense list, info notes) keep their own close buttons.
+- Results: a second "💾 Save scenario" button (`#saveScenarioTop`) sits next to "Test different returns"; it calls the same `saveScenario()` as the one at the bottom.
+- Test: `python3 scripts/test_nav_back.py`.
 
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
