@@ -22,8 +22,17 @@ Normally stay as they are (change only if the law or regulator changed them): `f
 Check the yearly tax check script too: `scripts/test_tax.py` has its own copy of the numbers (block "2026 PARAMETERS"); change it to the same new values or the Actions run turns red. Also search the page text for "2026" and update the year. Never guess a number: if the official 2027 table is not published yet, wait and keep the old one.
 
 ## 2. Change wording of a label or note
-grep the English text in `index.html`, change it in the HTML. Do not touch ids.
-- English only: there is no French layer in this app.
+Use ONE replace-everywhere block with the exact old text as it shows on screen (it also renames the matching entries in the tests):
+```
+@@@ REPLACE ALL IN: index.html, scripts/*.py
+@@@ FIND
+Show my plan
+@@@ REPLACE
+Show my retirement plan
+@@@ END
+```
+English only: there is no French layer in this app.
+Do not touch ids or `onrp_`/`qcrp_`/`csl_` keys. The robot runs every test before keeping the change; if it refuses, read `changes/failed/NAME.why.txt`.
 
 ## 3. Add a question (field) to the form
 1. Add the `<input id="newField">` in the right `data-step` block (grep `data-step="2"`).
