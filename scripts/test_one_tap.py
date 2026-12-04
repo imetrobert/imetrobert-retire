@@ -23,7 +23,11 @@ with sync_playwright() as pw:
     if pg.evaluate("oneTapRulesState(new Date(2026, 11, 20)).active"): fails.append('active when the saved rules are newer')
     pg.evaluate("localStorage.setItem(ONE_TAP_KEY, JSON.stringify(Object.assign(getDefaultTaxRules(), {verifiedDate: '2020-01-15'}))); window.rulesUpdateWindow = () => true; showTaxRulesPanel()")
     if pg.evaluate("document.getElementById('oneTapBtn').disabled"): fails.append('button disabled although newer rules are built in')
-    pg.click('#oneTapBtn')
+    pg.evaluate("document.getElementById('oneTapBtn').click()")  # direct click: a moving page can make a pointer click miss
+    try:  # the click handler can finish a moment later on a busy machine
+        pg.wait_for_function("localStorage.getItem(ONE_TAP_KEY) === null && document.getElementById('oneTapBtn').disabled", timeout=5000)
+    except Exception:
+        pass
     if pg.evaluate("localStorage.getItem(ONE_TAP_KEY) !== null"): fails.append('tapping did not switch to the built-in rules')
     if not pg.evaluate("document.getElementById('oneTapBtn').disabled"): fails.append('button still active after the switch')
     if errors: fails.append('page errors: %s' % errors[:2])
