@@ -248,3 +248,13 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.
 3. GIS and survivor figures are in the tax rules: `gisSingleMaxMonthly`, `gisCoupleMaxMonthly`, `gisSingleTopupCutoff`, `gisCoupleTopupCutoff`, `govSurvivorMaxMonthly`, `govCombinedMaxMonthly`.
+
+## A number in the results looks wrong (calculation bug)
+First get from Robert: the scenario (age, province planner, the inputs that matter for the number), the number shown,
+where (which year card or box) and the number he expected and why. Ask for exactly that, nothing more.
+Where the maths lives (find the piece in `https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/INDEX.md`,
+open only that piece): tax `calculateTax`, withholding `calcWithholdingTax`, RRIF/LIF `rrifMinFactor` and
+`federalLifMaxPct`, the year-by-year plan `runSimulation`, display `yearCardsHtml` / `renderResultsUi`, the
+yearly figures `getDefaultTaxRules`. If the figure itself is out of date, that is the yearly tax update (recipe 1),
+not a bug. Fix in one change file; the robot runs every test before keeping it (tax, household, home sale and the
+rest), so a fix that breaks another result is refused. Add a history line saying what was wrong and the expected value.
