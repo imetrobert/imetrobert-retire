@@ -6,7 +6,8 @@ by hand). Nothing changes for users until the pull request is merged.
 
 1. Reads the built-in rules (getDefaultTaxRules) and the planner's own update prompt (buildUpdatePrompt) from
    index.html with Node, so the request is the exact one users paste by hand.
-2. Asks Gemini (gemini-2.5-flash with Google search) for the figures plus an official source link per field.
+2. Asks Gemini (with Google search) for the figures plus an official source link per field. Models are tried in
+   order (MODELS below, or TAX_DRAFT_MODEL to force one); a busy answer (429/500/503) waits a minute and tries again.
 3. Checks the answer: every field present with the same shape, taxYear is this year or next, rates between 0
    and 1, dollar amounts within -10% / +20% of today's values. Anything odd stops the run with a plain message.
 4. If any figure changed: writes the new values into index.html (getDefaultTaxRules, verifiedDate, taxYear in the
@@ -14,13 +15,16 @@ by hand). Nothing changes for users until the pull request is merged.
    tax-rules-draft.md (old value, new value, change, source) used as the pull request text.
 Exit codes: 0 = pull request material written or nothing to change (see the last line), 1 = stopped, nothing written.
 """
-import json, os, re, subprocess, sys, urllib.request, datetime
+import json, os, re, subprocess, sys, time, urllib.error, urllib.request, datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INDEX = os.path.join(ROOT, "index.html")
 TEST = os.path.join(ROOT, "scripts", "test_tax.py")
 OUT = os.path.join(ROOT, "tax-rules-draft.md")
-MODEL = os.environ.get("TAX_DRAFT_MODEL", "gemini-2.5-flash")
+# The blog's model scout (imetrobert.github.io blog/model-config.json, "order") lists what answers on this key today;
+# these are the fallbacks. All three planners share one key, so their schedules are an hour apart.
+MODELS = [m for m in [os.environ.get("TAX_DRAFT_MODEL", "")] if m] or ["gemini-2.5-flash", "gemini-2.5-flash-lite"]
+CONFIG = "https://raw.githubusercontent.com/imetrobert/imetrobert.github.io/main/blog/model-config.json"
 
 NODE = r"""
 const fs = require('fs'); const s = fs.readFileSync(process.argv[1], 'utf8');
@@ -58,6 +62,17 @@ def current():
     return json.loads(out.stdout)
 
 
+def models():
+    """The scout's current order first (when reachable), then the fallbacks; never twice the same."""
+    order = []
+    if not os.environ.get("TAX_DRAFT_MODEL"):
+        try:
+            order = json.loads(urllib.request.urlopen(CONFIG, timeout=20).read()).get("order", [])
+        except Exception:
+            pass
+    return list(dict.fromkeys([m for m in order if isinstance(m, str) and m.startswith("gemini")] + MODELS))
+
+
 def ask_gemini(prompt):
     if os.environ.get("TAX_DRAFT_ANSWER"):          # offline test: a saved answer instead of a live request
         return json.load(open(os.environ["TAX_DRAFT_ANSWER"], encoding="utf-8"))
@@ -70,13 +85,28 @@ def ask_gemini(prompt):
                'retraitequebec.gouv.qc.ca, osfi-bsif.gc.ca) where the figure is published.')
     body = {"contents": [{"role": "user", "parts": [{"text": prompt}]}], "tools": [{"google_search": {}}],
             "generationConfig": {"temperature": 0.1}}
-    req = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent?key={key}",
-        data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
-    try:
-        res = json.loads(urllib.request.urlopen(req, timeout=180).read())
-    except Exception as e:
-        stop(f"Gemini did not answer ({str(e)[:200]}). A 429 means today's free quota is used: run again tomorrow.")
+    res, last = None, ""
+    for model in models():
+        for attempt in range(3):
+            req = urllib.request.Request(
+                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={key}",
+                data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+            try:
+                res = json.loads(urllib.request.urlopen(req, timeout=180).read())
+                print(f"Answered by {model}.")
+                break
+            except urllib.error.HTTPError as e:
+                last = f"{model}: HTTP {e.code}"
+                if e.code in (429, 500, 503) and attempt < 2:
+                    print(f"{last}, waiting a minute and trying again."); time.sleep(65); continue
+                break  # 404 (model gone), 403 or still busy: try the next model
+            except Exception as e:
+                last = f"{model}: {str(e)[:150]}"; break
+        if res is not None:
+            break
+    if res is None:
+        stop(f"Gemini did not answer ({last}). HTTP 429 = today's free quota is used: run the workflow again tomorrow "
+             "(Actions > Tax rules draft (free AI) > Run workflow).")
     text = "".join(p.get("text", "") for c in res.get("candidates", []) for p in c.get("content", {}).get("parts", []))
     m = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.S) or re.search(r"(\{.*\})", text, re.S)
     if not m:

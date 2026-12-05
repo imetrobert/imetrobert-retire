@@ -5,7 +5,7 @@ name: Tax rules draft (free AI)
 # scripts/draft_tax_rules.py. The PR is assigned to Robert and asks his review, so GitHub emails him. Recipe: docs/common-edits.md "Yearly tax rules: automatic draft".
 on:
   schedule:
-    - cron: '23 14 12 1,12 *'
+    - cron: '23 16 12 1,12 *'   # QC 14, ON 15, personal 16 UTC: the three share one Gemini key
   workflow_dispatch:
 permissions:
   contents: write
@@ -26,7 +26,9 @@ jobs:
       - name: Ask free AI for the new figures and check them
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-        run: python3 scripts/draft_tax_rules.py | tee draft.log
+        run: |
+          set -o pipefail   # without this the pipe hides a failed draft and the run shows green
+          python3 scripts/draft_tax_rules.py | tee draft.log
       - name: Open the pull request
         if: success()
         env:
@@ -40,4 +42,5 @@ jobs:
           git add index.html scripts/test_tax.py
           git commit -m "Draft: new tax rules from official sources (review before merging)"
           git push -u origin "$BR"
-          gh pr create --title "Tax rules draft $(date +%Y-%m-%d): review before merging" --body-file tax-rules-draft.md --base main --head "$BR" --assignee imetrobert --reviewer imetrobert
+          gh pr create --title "Tax rules draft $(date +%Y-%m-%d): review before merging" --body-file tax-rules-draft.md --base main --head "$BR" --assignee imetrobert --reviewer imetrobert \
+            || { echo "::error::The draft is ready on branch $BR, but GitHub did not let Actions open the pull request. Open https://github.com/${{ github.repository }}/compare/$BR and tap Create pull request (or allow it once: Settings > Actions > General > Allow GitHub Actions to create and approve pull requests)."; exit 1; }
