@@ -52,6 +52,8 @@ BRACKETS_MAP = {"fedBrackets": "fed_brackets", "qcBrackets": "qc_brackets", "onB
 
 def stop(msg):
     print("STOPPED: " + msg)
+    if os.environ.get("GITHUB_ACTIONS"):  # also as a GitHub annotation: the red-run page always shows it
+        print("::error::STOPPED: " + msg[:900])
     sys.exit(1)
 
 
