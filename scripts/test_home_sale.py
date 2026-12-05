@@ -5,7 +5,7 @@ Proves: the card is hidden until Yes; the net money (price - selling costs - mor
 (TFSA up to the room, the rest non-registered, or all non-registered); a rent plan invests the whole net and changes spending; nothing happens with No;
 save/reload keeps the answers; the plan with a sale ends with more savings than the plan without.
 WHEN THIS GOES RED: give Claude the FAIL lines and CLAUDE.md (docs/common-edits.md, home sale recipe 18)."""
-import os, sys
+import os, re, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
 fails = []
@@ -55,7 +55,9 @@ with sync_playwright() as pw:
     # TFSA room is respected: no room carried in, sale in the first retirement year -> only that year's limit fits
     pg.evaluate("document.getElementById('homeSaleDecl').value = 'downsize'; document.getElementById('homeSaleDest').value = 'tfsa'; document.getElementById('homeSaleAge').value = 62; document.getElementById('tfsaRoomNow').value = 0")
     d5 = run(); r5 = [r for r in d5['rows'] if r['age'] == 62][0]
-    check(abs(r5['t'] - 7000) < 1 and abs(r5['n'] - (r5['net'] - 7000)) < 1, 'TFSA part should be capped at the 7000 yearly limit: %s' % r5)
+    # the yearly limit is read from the page, so the January TFSA update (TFSA_ANNUAL_LIMIT) keeps this test valid
+    lim = int(re.search(r'const TFSA_ANNUAL_LIMIT = (\d+)', open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()).group(1))
+    check(abs(r5['t'] - lim) < 1 and abs(r5['n'] - (r5['net'] - lim)) < 1, 'TFSA part should be capped at the %d yearly limit: %s' % (lim, r5))
     pg.evaluate("document.getElementById('homeSaleDecl').value = 'rent'; document.getElementById('homeSaleAge').value = 75; document.getElementById('tfsaRoomNow').value = 20000")
     # results note
     pg.evaluate("calculateRetirementPlan()")
