@@ -118,43 +118,44 @@ def ask_gemini(prompt):
 
 
 def check(cur, new):
+    """Returns (field, problem) pairs."""
     problems = []
     year = datetime.date.today().year
     ty = new.get("taxYear")
     if not isinstance(ty, int) or ty not in (year, year + 1):
-        problems.append(f'taxYear is {ty!r}, expected {year} or {year + 1}')
+        problems.append(('taxYear', f'taxYear is {ty!r}, expected {year} or {year + 1}'))
     for k, v in cur.items():
         if k in ("verifiedDate",):
             continue
         n = new.get(k)
         if n is None:
-            problems.append(f"{k} is missing")
+            problems.append((k, f"{k} is missing"))
             continue
         if isinstance(v, list) and v and isinstance(v[0], dict):
             if not isinstance(n, list) or len(n) != len(v):
-                problems.append(f"{k} should have {len(v)} brackets")
+                problems.append((k, f"{k} should have {len(v)} brackets"))
                 continue
             for a, b in zip(v, n):
                 if not isinstance(b, dict) or not isinstance(b.get("rate"), (int, float)) or not 0 < b["rate"] < 1:
-                    problems.append(f"{k}: a bracket rate is invalid")
+                    problems.append((k, f"{k}: a bracket rate is invalid"))
                 if a.get("upTo") is not None and isinstance(b.get("upTo"), (int, float)) and not 0.9 * a["upTo"] <= b["upTo"] <= 1.2 * a["upTo"]:
-                    problems.append(f"{k}: bracket {a['upTo']} -> {b['upTo']} is a suspicious jump")
+                    problems.append((k, f"{k}: bracket {a['upTo']} -> {b['upTo']} is a suspicious jump"))
         elif isinstance(v, dict):
             if not isinstance(n, dict) or set(n) != set(v):
-                problems.append(f"{k} should have the same entries")
+                problems.append((k, f"{k} should have the same entries"))
         elif isinstance(v, list):
             if not isinstance(n, list) or len(n) != len(v):
-                problems.append(f"{k} should be a list of {len(v)}")
+                problems.append((k, f"{k} should be a list of {len(v)}"))
         elif isinstance(v, (int, float)):
             if not isinstance(n, (int, float)):
-                problems.append(f"{k} is not a number")
+                problems.append((k, f"{k} is not a number"))
             elif v < 1:
                 if not 0 <= n < 1:
-                    problems.append(f"{k} = {n} is not a rate between 0 and 1")
+                    problems.append((k, f"{k} = {n} is not a rate between 0 and 1"))
                 elif v and abs(n - v) / v > 0.25:
-                    problems.append(f"{k}: {v} -> {n} is a suspicious jump")
+                    problems.append((k, f"{k}: {v} -> {n} is a suspicious jump"))
             elif not 0.9 * v <= n <= 1.2 * v:
-                problems.append(f"{k}: {v} -> {n} is outside -10%..+20%")
+                problems.append((k, f"{k}: {v} -> {n} is outside -10%..+20%"))
     return problems
 
 
@@ -216,8 +217,12 @@ def main():
     cur, prompt = data["rules"], data["prompt"]
     new = ask_gemini(prompt)
     problems = check(cur, new)
-    if problems:
-        stop("the answer did not pass the checks, nothing was changed: " + "; ".join(problems[:12]))
+    bad = dict(problems)
+    if "taxYear" in bad or len(bad) > len(cur) // 3:
+        stop("the answer did not pass the checks, nothing was changed: " + "; ".join(m for _, m in problems[:12]))
+    for k in bad:  # a few odd fields: keep today's value for those and list them for a hand check
+        new[k] = cur[k]
+    kept = "".join(f"\n- `{k}`: {m}" for k, m in problems)
     today = datetime.date.today().isoformat()
     s = open(INDEX, encoding="utf-8").read()
     s2, changes = patch_index(s, cur, new, today)
@@ -245,10 +250,11 @@ How to review on your phone: open two or three of the source links and check the
 Tax test (scripts/test_tax.py, updated with the same figures): **{'PASS' if t.returncode == 0 else 'FAIL'}**
 {'' if t.returncode == 0 else chr(10) + '```' + chr(10) + (t.stdout + t.stderr)[-1500:] + chr(10) + '```'}
 
-Also check: January checklist in the hub (docs/JANUARY-CHECKLIST.md); figures not in this list (GIS and benefit amounts added later) follow the same rule.
+{('**Not changed by this draft** (the answer for these failed the sanity check, so today\'s value is kept; check them by hand in the official tables):' + kept + chr(10) + chr(10)) if kept else ''}Also check: January checklist in the hub (docs/JANUARY-CHECKLIST.md); figures not in this list (GIS and benefit amounts added later) follow the same rule.
 """
     open(OUT, "w", encoding="utf-8").write(body)
-    print(f"DRAFT READY: {len(changes)} figure(s) changed; tax test {'PASS' if t.returncode == 0 else 'FAIL'}.")
+    print(f"DRAFT READY: {len(changes)} figure(s) changed; tax test {'PASS' if t.returncode == 0 else 'FAIL'}"
+          + (f"; {len(bad)} field(s) kept for a hand check: {', '.join(bad)}." if bad else "."))
     return 0
 
 

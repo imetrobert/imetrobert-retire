@@ -46,3 +46,4 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
 - 2026-12-05: recipe notes that scripts/check_drift.py lives in the Quebec repo.
 - 2026-12-05: "Clean merged branches" now also runs by itself every Sunday (same file in every repo) and never deletes restore/* branches; before, it only ran when tapped, so about 30 merged branches had piled up across the repos.
 - 2026-12-05: first live change-file robot run in this repo (test from the final audit): applied, checked and committed by the robot.
+- 2026-12-05 (later): first hand run of the fixed Tax rules draft retried, fell back to the second model, and stopped honestly (red) because that model returned 0 for the GIS fields. A few bad fields no longer throw away the whole draft: they keep today's value and are listed in the pull request under "Not changed by this draft" for a hand check; a wrong tax year or more than a third of the fields bad still stops the run.
