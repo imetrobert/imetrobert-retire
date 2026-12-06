@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Regression: LIF minimum in the unlock year, and the federal (OSFI) LIF maximum age.
+"""Regression: LIF minimum in the unlock year, the federal (OSFI) LIF maximum age, and the CRA minimum age.
 1. The year the LIF opens (retired before 55) and half is unlocked: no minimum is forced on either part.
 2. A later unlock year: the unlocked part (a new account, nothing in it on January 1) owes no minimum;
    the LIF's minimum is based on its January 1 balance, before the transfer.
 3. Federal LIF maximum: OSFI's 2026 table is by age on December 31, 2025, so someone who reaches 71 in
    2026 gets the age-70 figure, 6.8508% (official). The planner's age is the age reached during the year.
+4. RRIF/LIF minimum: CRA uses the age on January 1, so someone reaching 72 this year withdraws 5.28% (CRA table, age 71)
+   and someone reaching 65 withdraws 1/(90-64).
 Identical file in the three planners (the federal pool field is fedDcBalance, or bellDcBalance in the personal one).
 Run: python3 scripts/test_lif_limits.py   (needs: pip install playwright). CI runs it (Checks workflow).
 
@@ -24,7 +26,7 @@ BASE = dict(calcMode='single', alreadyRetired=True, spendFrequency='monthly', sp
 JS = """([o])=>{const p=Object.assign(getProfileData(),o);
  const res=runSimulation(p,p.currentAge,p.targetAge,getTaxRules(),false);
  return res.scheduleRows.map(r=>({age:r.age,lira:r.liraDraw||0,rlif:r.rlifUnlockedDraw||0,moved:r.rlifTransferThisYear||0,
-  endLira:r.simLira||0}))}"""
+  endLira:r.simLira||0,rrsp:r.rrspDraw||0,endRrsp:r.simRrsp||0}))}"""
 
 def rows(pg, case):
     return {r['age']: r for r in pg.evaluate(JS, [case])}
@@ -44,12 +46,12 @@ def main():
         if r['moved'] <= 0: bad.append('case 1: no unlock happened at 55 %s' % r)
         if r['lira'] > 1 or r['rlif'] > 1: bad.append('case 1: a minimum was forced in the LIF opening year %s' % r)
 
-        # 2. Retired at 60, unlock at 65: unlocked part owes nothing; LIF minimum = 1/(90-65) of its January 1 balance.
+        # 2. Retired at 60, unlock at 65: unlocked part owes nothing; LIF minimum = 1/(90-64) of its January 1 balance (CRA: age on January 1).
         r = rows(pg, dict(BASE, currentAge=60, targetAge=60, liraBalance=300000, liraJurisdiction=jur, rlifUnlockAge=65,
                           rlifUnlockAgeEntered=65))[65]
         jan1 = r['moved'] * 2  # 50% was moved, all of it eligible
         if r['rlif'] > 1: bad.append('case 2: minimum forced on the newly unlocked part %s' % r)
-        if abs(r['lira'] - jan1 / 25) > 2: bad.append('case 2: LIF minimum %.0f, expected %.0f %s' % (r['lira'], jan1 / 25, r))
+        if abs(r['lira'] - jan1 / 26) > 2: bad.append('case 2: LIF minimum %.0f, expected %.0f %s' % (r['lira'], jan1 / 26, r))
 
         # 3. Federal pool only, big spending, 0% return: the draw at 71 is the OSFI 2026 maximum for age 70 (6.8508%).
         pool = 'bellDcBalance' if pg.evaluate("!!document.getElementById('bellDcBalance')") else 'fedDcBalance'
@@ -61,9 +63,14 @@ def main():
         start71 = rr[70]['endLira']
         pct = rr[71]['lira'] / start71 if start71 else 0
         if abs(pct - 0.068508) > 0.0002: bad.append('case 3: federal LIF max at 71 is %.4f%%, OSFI 2026 says 6.8508%%' % (pct * 100))
+        # 4. RRSP only, spending covered, 0% return: the forced draw is the CRA minimum for the January 1 age.
+        rr = rows(pg, dict(BASE, currentAge=63, targetAge=63, currentRrsp=400000, rlifUnlockEnabled=False))
+        for age, want in ((65, 1 / 26), (72, 0.0528)):
+            got = rr[age]['rrsp'] / rr[age - 1]['endRrsp'] if rr[age - 1]['endRrsp'] else 0
+            if abs(got - want) > 0.0002: bad.append('case 4: minimum at %d is %.4f%%, CRA says %.4f%%' % (age, got * 100, want * 100))
         br.close()
     for b in bad: print('FAIL', b)
-    print('OK: LIF unlock-year minimum and federal LIF maximum age' if not bad else 'FAIL: %d problem(s)' % len(bad))
+    print('OK: LIF unlock-year minimum, federal LIF maximum age and CRA minimum age' if not bad else 'FAIL: %d problem(s)' % len(bad))
     sys.exit(1 if bad else 0)
 
 main()
