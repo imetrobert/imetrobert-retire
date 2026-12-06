@@ -1,4 +1,4 @@
-[index.html lines 4449-4801; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4449-4803; generated piece: copy FIND text from here; the change file names index.html]
     function togglePurposeCell(td) { td.classList.toggle('expanded'); }
     function togglePurposeRow(btn, ev) {
         if (ev) ev.stopPropagation();
@@ -310,10 +310,12 @@
             const lifJurisdiction = (p.liraJurisdiction === 'quebec') ? 'quebec' : 'federal';
             const lifOpen = currentAgeSim >= LIF_OPEN_AGE[lifJurisdiction];
             let forcedRrsp = simRrsp * rrifMinFactor(currentAgeSim, taxRules);
-            let forcedRlifUnlocked = simRlifUnlocked * rrifMinFactor(currentAgeSim, taxRules);
+            // Money unlocked this year sits in a new account that held nothing on January 1, so it owes no
+            // minimum this year; the LIF's minimum stays based on its January 1 balance (before the transfer).
+            let forcedRlifUnlocked = Math.max(0, simRlifUnlocked - rlifTransferThisYear) * rrifMinFactor(currentAgeSim, taxRules);
             // A LIF opened during the simulation (retirement before 55) has no minimum in its first year.
             const lifFirstYear = (currentAgeSim === LIF_OPEN_AGE[lifJurisdiction]) && (p.targetAge < LIF_OPEN_AGE[lifJurisdiction]);
-            let forcedLira = (lifOpen && !lifFirstYear) ? simLira * rrifMinFactor(currentAgeSim, taxRules) : 0;
+            let forcedLira = (lifOpen && !lifFirstYear) ? Math.min(simLira, (simLira + rlifTransferThisYear) * rrifMinFactor(currentAgeSim, taxRules)) : 0;
 
             let clawbackHeuristicCap = Math.max(0, taxRules.oasClawbackThreshold - totalPublicPens);
             let rrspDraw = Math.min(simRrsp, Math.max(forcedRrsp, Math.min(taxableNeeded, clawbackHeuristicCap)));
@@ -336,14 +338,14 @@
             const bellBal = Math.min(simBell, simLira);
             const otherBal = Math.max(0, simLira - bellBal);
             const lifMinOn = lifOpen && !lifFirstYear;
-            const forcedBell = lifMinOn ? bellBal * rrifMinFactor(currentAgeSim, taxRules) : 0;
+            const forcedBell = lifMinOn ? Math.min(bellBal, (bellBal + (rlifTransferThisYear ? ul.fB : 0)) * rrifMinFactor(currentAgeSim, taxRules)) : 0;
             const forcedOther = Math.max(0, forcedLira - forcedBell);
             let fedMaxPct = 0;
             if (lifOpen) {
                 // Federal (PBSA/OSFI) LIFs always have a maximum: your own entered %
                 // if given, otherwise the OSFI formula. The minimum always wins if
                 // it were ever higher than the maximum.
-                fedMaxPct = (p.lifMaxPct && p.lifMaxPct > 0) ? p.lifMaxPct / 100 : federalLifMaxPct(currentAgeSim, taxRules.fedLifReferenceRate);
+                fedMaxPct = (p.lifMaxPct && p.lifMaxPct > 0) ? p.lifMaxPct / 100 : federalLifMaxPct(currentAgeSim - 1, taxRules.fedLifReferenceRate) /* OSFI table is by age on Dec 31 of the previous year = age reached this year - 1 */;
             }
             const capBell = lifOpen ? Math.min(bellBal, Math.max(forcedBell, bellBal * fedMaxPct)) : 0;
             const capOther = !lifOpen ? 0
