@@ -244,6 +244,9 @@ The Step 2 field, the year cards and the help note use ONE phrase so the labels 
 - No inputs on the results page. The optional Step 2 card "Health and care costs" (`#careCostBox`, field `careCostAnnual`, saved with the scenario) feeds the credit shown in the results card `#careCard` (`careResultHtml`, formula `careCredit`, figures in `CARE`). Empty field: the card tells the person where to enter it.
 - Test: `python3 scripts/test_care.py` (credit formula, no input on the card, automatic credit, folding, calendar closed).
 
+## 24. RRSP vs RRIF (Step 2 RRSP box)
+Fields `rrifAlready`, `rrifConvAge`, `rrifConvAmt`, `rrifSpouseAge` (saved with the scenario; blank spouse form resets `rrifAlready`/`rrifConvAmt`). Engine: grep `simRrifPart`, `rrifConvThisYear`, `pensionElig` and `whtNow` in `runSimulation`. A plain RRSP has no minimum, is withheld in full and is never pension income; a RRIF has the CRA minimum (age on January 1, or the younger spouse's), no withholding on the minimum, and counts as pension income from 65. Change the default conversion age by editing the input's `value` (71 is the legal deadline; `rrifConvAge` is clamped 55-71). After any change run `python3 scripts/test_rrif_rrsp.py`, `test_tax.py` and `test_lif_limits.py`.
+
 ## Yearly figures to refresh (December to January)
 1. Run Actions > Tax rules draft (or wait for the January run). Check the PR's `tax-rules-draft.md` against the official tables, then merge.
 2. Figures outside `getDefaultTaxRules()`, checked by hand (grep the name in index.html): `CARE` (RAMQ changes on July 1), `OAS_FULL_MONTHLY` (Service Canada quarterly table). Change the number, then run `python3 scripts/test_care.py` and `python3 scripts/test_oas_years.py`.

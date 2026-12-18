@@ -63,8 +63,8 @@ def main():
         start71 = rr[70]['endLira']
         pct = rr[71]['lira'] / start71 if start71 else 0
         if abs(pct - 0.068508) > 0.0002: bad.append('case 3: federal LIF max at 71 is %.4f%%, OSFI 2026 says 6.8508%%' % (pct * 100))
-        # 4. RRSP only, spending covered, 0% return: the forced draw is the CRA minimum for the January 1 age.
-        rr = rows(pg, dict(BASE, currentAge=63, targetAge=63, currentRrsp=400000, rlifUnlockEnabled=False))
+        # 4. RRIF only (the balance is already a RRIF), spending covered, 0% return: the forced draw is the CRA minimum for the January 1 age.
+        rr = rows(pg, dict(BASE, currentAge=63, targetAge=63, currentRrsp=400000, rlifUnlockEnabled=False, rrifAlready='on'))
         for age, want in ((65, 1 / 26), (72, 0.0528)):
             got = rr[age]['rrsp'] / rr[age - 1]['endRrsp'] if rr[age - 1]['endRrsp'] else 0
             if abs(got - want) > 0.0002: bad.append('case 4: minimum at %d is %.4f%%, CRA says %.4f%%' % (age, got * 100, want * 100))

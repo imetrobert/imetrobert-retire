@@ -734,7 +734,31 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                         <input type="number" id="contribRrsp" value="5000" step="500">
                     </div>
                 </div>
-                <span class="note-text">Once withdrawals begin, a CRA-prescribed minimum RRIF withdrawal % (by age) is now enforced automatically — you can't leave it fully untouched even in low-need years.</span>
+                <span class="note-text">An RRSP has no yearly minimum. At the age you choose below (71 at the latest) it becomes a RRIF, which has a CRA-prescribed minimum withdrawal % (by age).</span>
+                <div id="rrifBox" style="margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="rrifAlready" style="width:auto; margin:0;" onchange="rrifUi()">
+                        <span>My balance above is already a RRIF</span>
+                    </label>
+                    <div id="rrifConvFields">
+                        <div class="row">
+                            <div>
+                                <label for="rrifConvAge">Turn it into a RRIF at age</label>
+                                <input type="number" id="rrifConvAge" value="71" min="55" max="71" step="1">
+                            </div>
+                            <div>
+                                <label for="rrifConvAmt">Only convert this much then (optional, today's dollars)</label>
+                                <input type="number" id="rrifConvAmt" value="" min="0" step="5000" placeholder="Everything">
+                            </div>
+                        </div>
+                        <span class="note-text">Leave the amount empty to convert it all. If you enter an amount and an age before 71, only that much becomes a RRIF at that age and the rest stays an RRSP until the year you turn 71 (the legal deadline).</span>
+                    </div>
+                    <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
+                        <input type="checkbox" id="rrifSpouseAge" style="width:auto; margin:0;">
+                        <span>Base the RRIF minimum on my younger spouse's age (lower yearly minimum)</span>
+                    </label>
+                    <span class="note-text">Why it matters: from age 65, money withdrawn from a RRIF counts as pension income (the $2,000 pension income credit and pension income splitting with a spouse). Money withdrawn directly from an RRSP never does, and the bank withholds tax on every dollar of it. Only the yearly RRIF minimum is free of withholding. The younger-spouse choice must be made before the first RRIF payment and only matters when you have a spouse.</span>
+                </div>
             </div>
 
             <div class="asset-row">
@@ -2169,7 +2193,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v33 (compare and stress-test tools, one-page summary, text size, life-event presets; v32: optional other income in retirement; plain-language phone redesign, yearly action plan; couple-mode Quebec credit fix; imetrobert.com branding, mobile-first layout, results summary + year cards; v28 calculation fixes)';
+    const APP_VERSION = 'v34 (RRSP and RRIF are separate accounts: conversion age, partial conversion, withholding and pension income follow; v33: compare and stress-test tools, one-page summary, text size, life-event presets; v32: optional other income in retirement; plain-language phone redesign, yearly action plan; couple-mode Quebec credit fix; imetrobert.com branding, mobile-first layout, results summary + year cards; v28 calculation fixes)';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -2786,6 +2810,11 @@ The numbers in that example are placeholders from a prior year — replace every
         return 1 / pv;
     }
 
+    // Hides the conversion age and amount when the balance is already a RRIF.
+    function rrifUi() {
+        const a = document.getElementById('rrifAlready'), f = document.getElementById('rrifConvFields');
+        if (a && f) f.style.display = a.checked ? 'none' : 'block';
+    }
     function rrifMinFactor(age, rules) {
         if (age < 71) return 1 / (90 - age);
         const r = rules || getDefaultTaxRules();
@@ -2875,6 +2904,11 @@ The numbers in that example are placeholders from a prior year — replace every
 
         document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
         document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
+        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
+        document.getElementById('rrifConvAge').value = p.rrifConvAge > 0 ? p.rrifConvAge : 71;
+        document.getElementById('rrifConvAmt').value = p.rrifConvAmt > 0 ? p.rrifConvAmt : '';
+        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
+        rrifUi();
         document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
         document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
         document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
@@ -3678,7 +3712,11 @@ The numbers in that example are placeholders from a prior year — replace every
             savedStep: currentStep,
             balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
             careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
-            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
+            rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
+            rrifConvAge: Math.min(71, Math.max(55, parseFloat((document.getElementById('rrifConvAge') || {}).value) || 71)),
+            rrifConvAmt: Math.max(0, parseFloat((document.getElementById('rrifConvAmt') || {}).value) || 0),
+            rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off'
         };
     }
 
@@ -4241,7 +4279,7 @@ The numbers in that example are placeholders from a prior year — replace every
         r.qcBrackets = sb(rules.qcBrackets);
         return r;
     }
-    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
+    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'rrifConvThisYear', 'rrifDraw', 'simRrifPart', 'rrifMin', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
         'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
         'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
 
@@ -4542,6 +4580,11 @@ The numbers in that example are placeholders from a prior year — replace every
         let simBell = bellFuture; // the Bell DC (federal) part of simLira
         let simRlifUnlocked = 0; // receives the tax-free 50% transfer out of a federal LIRA/LIF
         let rlifTransferDone = false, rlifTransferAge = null, rlifTransferAmount = 0;
+        // RRSP vs RRIF. simRrsp is the whole "RRSP / RRIF" balance; simRrifPart is the part of it that is already a RRIF.
+        // Only that part has a yearly minimum, is free of withholding up to the minimum, and counts as pension income from 65.
+        // The rest is a plain RRSP: no minimum, withheld in full, never pension income.
+        let simRrifPart = (p.rrifAlready === 'on') ? simRrsp : 0;
+        let rrifFirstDone = (p.rrifAlready === 'on'), rrifFullDone = (p.rrifAlready === 'on');
 
         let cgRatio = (p.nonRegCapitalGainsPct / 100) * 0.50;
         // Capital gains are TRACKED: the account starts with the unrealized-gain share you
@@ -4592,6 +4635,22 @@ The numbers in that example are placeholders from a prior year — replace every
                 const sv = p.hhSurv, f = idxY / (sv.idx || 1);
                 simRrsp += sv.rrsp * f; simRlifUnlocked += sv.rlif * f; simLira += sv.lira * f; simBell += sv.pool * f;
                 simNonReg += sv.non * f; nonRegACB += sv.acb * f; simFtq += sv.ftq * f; simTfsa += sv.tfsa * f;
+                simRrifPart += (sv.rrif || 0) * f;
+                if (rrifFullDone) simRrifPart = simRrsp;   // this person already has a RRIF, so what rolls over joins it
+            }
+            // Turn RRSP money into a RRIF (a tax-free switch, not income). The earliest is the chosen age; whatever is
+            // left becomes a RRIF in the year you turn 71 (the legal deadline). A RRIF owes no minimum in the year it is
+            // set up, so converted money starts its minimum the next year. Someone already past 71 has a RRIF all along.
+            let rrifConvThisYear = 0;
+            if (!rrifFullDone) {
+                const convAge = Math.min(71, Math.max(55, p.rrifConvAge || 71));
+                const partial = (p.rrifConvAmt || 0) > 0 && convAge < 71;
+                if (currentAgeSim > 71) { simRrifPart = simRrsp; rrifFirstDone = rrifFullDone = true; }
+                else if (currentAgeSim >= 71) { rrifConvThisYear = Math.max(0, simRrsp - simRrifPart); simRrifPart = simRrsp; rrifFirstDone = rrifFullDone = true; }
+                else if (!rrifFirstDone && currentAgeSim >= convAge) {
+                    rrifConvThisYear = partial ? Math.min(Math.max(0, simRrsp - simRrifPart), p.rrifConvAmt * idxY) : Math.max(0, simRrsp - simRrifPart);
+                    simRrifPart += rrifConvThisYear; rrifFirstDone = true; if (!partial) rrifFullDone = true;
+                }
             }
             const tfsaLimitY = tfsaLimitAtAge(currentAgeSim);
             tfsaRoom += tfsaLimitY + lastTfsaDraw;
@@ -4757,8 +4816,12 @@ The numbers in that example are placeholders from a prior year — replace every
             const lifJurisdiction = (p.liraJurisdiction === 'quebec') ? 'quebec' : 'federal';
             const lifOpen = currentAgeSim >= LIF_OPEN_AGE[lifJurisdiction];
             // CRA bases the RRIF/LIF minimum on the age on January 1; currentAgeSim is the age reached this year.
-            const minAgeJan1 = currentAgeSim - 1;
-            let forcedRrsp = simRrsp * rrifMinFactor(minAgeJan1, taxRules);
+            const minAgeOwn = currentAgeSim - 1;
+            // Optional: base the minimum on the younger spouse's age (a lower minimum). Needs a spouse's age.
+            const otherAgeSim = (p.calcMode === 'couple' && spouseAgeSim !== null) ? spouseAgeSim : (p.hhOtherAge > 0 ? p.hhOtherAge + (currentAgeSim - p.currentAge) : null);
+            const minAgeJan1 = (p.rrifSpouseAge === 'on' && otherAgeSim !== null) ? Math.min(minAgeOwn, otherAgeSim - 1) : minAgeOwn;
+            // Only the part that is already a RRIF has a minimum (none in the year it was set up).
+            let forcedRrsp = Math.max(0, simRrifPart - rrifConvThisYear) * rrifMinFactor(minAgeJan1, taxRules);
             // Money unlocked this year sits in a new account that held nothing on January 1, so it owes no
             // minimum this year; the LIF's minimum stays based on its January 1 balance (before the transfer).
             let forcedRlifUnlocked = Math.max(0, simRlifUnlocked - rlifTransferThisYear) * rrifMinFactor(minAgeJan1, taxRules);
@@ -4860,15 +4923,16 @@ The numbers in that example are placeholders from a prior year — replace every
             // the draw is withheld on its gross amount. What differs by
             // jurisdiction is the LIF MAXIMUM (Quebec uncapped from 55,
             // federal capped per OSFI), not the withholding rule.
-            const whtMinApplies = currentAgeSim >= 71;
+            // The minimum is exempt wherever it exists: forcedRrsp is only the converted (RRIF) part, so a plain RRSP
+            // is withheld on every dollar, and a RRIF only above its minimum.
             const whtLifMinApplies = lifOpen;
-            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - (whtMinApplies ? forcedRrsp : 0)), taxRules)
-                + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - ((whtMinApplies && !rlifTransferThisYear) ? forcedRlifUnlocked : 0)), taxRules)
+            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules)
+                + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules)
                 + calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules)
                 + calcWithholdingTax(ftqDraw, taxRules);
             const whtParts = () => ({
-                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - (whtMinApplies ? forcedRrsp : 0)), taxRules),
-                whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - ((whtMinApplies && !rlifTransferThisYear) ? forcedRlifUnlocked : 0)), taxRules),
+                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules),
+                whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules),
                 whtLira: calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules),
                 whtFtq: calcWithholdingTax(ftqDraw, taxRules)
             });
@@ -4888,7 +4952,9 @@ The numbers in that example are placeholders from a prior year — replace every
             // RLIF-unlocked pool) only qualify once 65+. RRIF withdrawals (including the unlocked-via-RLIF pool,
             // which is now a regular RRIF for tax purposes) only qualify once
             // you're 65+ — one real trade-off of unlocking before 65.
-            let pensionEligibleIncome = annualRregop + (currentAgeSim >= 65 ? (liraDraw + rrspDraw + rlifUnlockedDraw) : 0);
+            // The RRSP / RRIF withdrawal is taken from the RRIF part first; only that part is pension income (direct RRSP money never is).
+            const pensionElig = () => annualRregop + (currentAgeSim >= 65 ? (liraDraw + rlifUnlockedDraw + Math.min(simRrifPart, rrspDraw)) : 0);
+            let pensionEligibleIncome = pensionElig();
             let personCount = p.calcMode === 'couple' ? 2 : 1;
             // Tax + OAS clawback for a given household taxable income.
             // - Clawback is tested on each person's NET income (before the
@@ -5036,7 +5102,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     const xU = Math.min(g - xR, aU); rlifUnlockedDraw += xU;
                     const xL = g - xR - xU; liraDraw += xL;
                     refillR += xR; refillU += xU; refillL += xL;
-                    pensionEligibleIncome = annualRregop + (currentAgeSim >= 65 ? (liraDraw + rrspDraw + rlifUnlockedDraw) : 0);
+                    pensionEligibleIncome = pensionElig();
                     const r = evalG(g);
                     standardTaxable = r.std;
                     tcResult = r.tc; taxResult = tcResult.tax; taxPaid = taxResult.totalTax;
@@ -5090,7 +5156,9 @@ The numbers in that example are placeholders from a prior year — replace every
                 depletionAge = currentAgeSim;
             }
 
+            const rrifDrawY = Math.min(simRrifPart, rrspDraw);   // the RRIF part is drawn first
             simRrsp = growWithPeriodicWithdrawals(simRrsp, rrspDraw, yearRate, periodsPerYear);
+            simRrifPart = Math.min(simRrsp, growWithPeriodicWithdrawals(simRrifPart, rrifDrawY, yearRate, periodsPerYear));
             simRlifUnlocked = growWithPeriodicWithdrawals(simRlifUnlocked, rlifUnlockedDraw, yearRate, periodsPerYear);
             // Take the year's LIF draw from the unrestricted money first and only as much
             // from the Bell pool as it has to give (its own minimum at least), never more
@@ -5137,6 +5205,7 @@ The numbers in that example are placeholders from a prior year — replace every
                 age: currentAgeSim, rate: yearRate, homeSaleNet: hsNet, homeSaleTfsa: hsTfsa, homeSaleNon: hsNon,
                 rrspDraw, simRrsp, liraDraw, simLira, nonRegDraw, simNonReg,
                 ftqDraw, simFtq, tfsaDraw, simTfsa,
+                rrifConvThisYear, rrifDraw: rrifDrawY, simRrifPart, rrifMin: forcedRrsp,
                 rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
                 qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
                 taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, leanCut: leanCutY, leanSaved: leanCutAmtY, leanSkipped: leanSkipEv.map(e => ({ name: e.name || 'Unnamed event', amount: e.amount * idxY })), leanSkippedTotal: leanSkippedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
@@ -5187,7 +5256,7 @@ The numbers in that example are placeholders from a prior year — replace every
             afterTaxEstate: endPortfolio - estTax
         };
 
-        return { yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog, accum: { yearsToRet, preRate } };
+        return { yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rrif: simRrifPart, rlif: simRlifUnlocked, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog, accum: { yearsToRet, preRate } };
     }
 
     // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
@@ -6382,6 +6451,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
             const body =
                 '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
+                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
                 (has(unlock) ? ('<div class="yp-unlock"><b>' + unlockTxt + '</b><div class="yp-ulsub">This year you moved ' + ulPct + '% of your locked-in money into an unlocked RRSP / RRIF. No tax is due on the transfer.</div>' +
                     '<div class="yp-ulh">1) Locked-in accounts: before → after</div>' +
                     (r.ulBellBefore > 0.5 ? '<div class="yp-ul"><span>Bell pension (DC)</span><b>' + fmtNum(r.ulBellBefore) + ' → ' + fmtNum(r.ulBellBefore - r.ulFromBell) + '</b></div>' : '') +
@@ -6901,6 +6971,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
         ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
             .forEach(k => { if (k in s) s[k] = 0; });
+        s.rrifAlready = 'off'; s.rrifConvAmt = 0;
         s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
         return s;
     }
@@ -7013,6 +7084,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const total = opts.total != null ? opts.total : me.spendAmount, freq = opts.freq || me.spendFrequency;
         const out = { me: hhMk(me, pct, total, freq, 'You'), sp: hhMk(sp, 100 - pct, total, freq, 'Your spouse') };
         out.me.hhKey = 'me'; out.sp.hhKey = 'sp';
+        out.me.hhOtherAge = parseFloat(sp.currentAge) || 0; out.sp.hhOtherAge = parseFloat(me.currentAge) || 0;   // for "RRIF minimum on the younger spouse's age"
         const ev = hhShareEvents(me, sp);
         out.me.events = ev.a.events; out.me.recurringEvents = ev.a.recurringEvents; out.sp.events = ev.b.events; out.sp.recurringEvents = ev.b.recurringEvents;
         return out;
@@ -7112,7 +7184,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const dead = nA < nB ? 'me' : 'sp', live = dead === 'me' ? 'sp' : 'me', d = Math.min(nA, nB);
         const D = hhRerun(HH.plans[dead], rules, { hhRollover: true }), e = D.run.endState;
         const pct = Math.min(100, Math.max(40, parseFloat(HH.survPct) || 75));
-        const sv = { yr: d, need: getAnnualNetNeed(HH.me) * pct / 100, idx: e.idx, rrsp: e.rrsp, rlif: e.rlif, lira: e.lira, pool: e.pool, non: e.non, acb: e.acb, ftq: e.ftq, tfsa: e.tfsa };
+        const sv = { yr: d, need: getAnnualNetNeed(HH.me) * pct / 100, idx: e.idx, rrsp: e.rrsp, rrif: e.rrif || 0, rlif: e.rlif, lira: e.lira, pool: e.pool, non: e.non, acb: e.acb, ftq: e.ftq, tfsa: e.tfsa };
         // Survivor pension: 60% of the deceased's government pension, at most the survivor maximum, and own + survivor at
         // most the combined cap (official 2026 maximums in getDefaultTaxRules). Uses the pre-rollover runs for the amounts.
         try {
