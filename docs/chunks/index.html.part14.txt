@@ -1,4 +1,51 @@
-[index.html lines 4806-5146; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4822-5188; generated piece: copy FIND text from here; the change file names index.html]
+            const minAgeJan1 = (p.rrifSpouseAge === 'on' && otherAgeSim !== null) ? Math.min(minAgeOwn, otherAgeSim - 1) : minAgeOwn;
+            // Only the part that is already a RRIF has a minimum (none in the year it was set up).
+            let forcedRrsp = Math.max(0, simRrifPart - rrifConvThisYear) * rrifMinFactor(minAgeJan1, taxRules);
+            // Money unlocked this year sits in a new account that held nothing on January 1, so it owes no
+            // minimum this year; the LIF's minimum stays based on its January 1 balance (before the transfer).
+            let forcedRlifUnlocked = Math.max(0, simRlifUnlocked - rlifTransferThisYear) * rrifMinFactor(minAgeJan1, taxRules);
+            // A LIF opened during the simulation (retirement before 55) has no minimum in its first year.
+            const lifFirstYear = (currentAgeSim === LIF_OPEN_AGE[lifJurisdiction]) && (p.targetAge < LIF_OPEN_AGE[lifJurisdiction]);
+            let forcedLira = (lifOpen && !lifFirstYear) ? Math.min(simLira, (simLira + rlifTransferThisYear) * rrifMinFactor(minAgeJan1, taxRules)) : 0;
+
+            let clawbackHeuristicCap = Math.max(0, taxRules.oasClawbackThreshold - totalPublicPens);
+            let rrspDraw = Math.min(simRrsp, Math.max(forcedRrsp, Math.min(taxableNeeded, clawbackHeuristicCap)));
+            // Sweep leftover dust: if a tiny balance (< $250) would remain, take it now.
+            if (simRrsp - rrspDraw > 0 && simRrsp - rrspDraw < 250) rrspDraw = simRrsp;
+            const rrspNeedBase = Math.min(simRrsp, Math.min(taxableNeeded, clawbackHeuristicCap)); // purposes only
+            let remainingTaxableNeeded = Math.max(0, taxableNeeded - rrspDraw);
+
+            // Unlocked-via-RLIF pool: same rules as regular RRSP/RRIF (CRA
+            // minimum only, no LIF maximum, freely drawable in a lump sum) —
+            // tracked separately from the original RRSP purely for reporting.
+            let rlifUnlockedDraw = Math.min(simRlifUnlocked, Math.max(forcedRlifUnlocked, remainingTaxableNeeded));
+            const rlifNeedBase = Math.min(simRlifUnlocked, remainingTaxableNeeded); // purposes only
+            let remainingAfterRlif = Math.max(0, remainingTaxableNeeded - rlifUnlockedDraw);
+
+            // Two locked-in pools with different rules: the Bell DC pension is always
+            // federal (OSFI maximum applies); the rest follows the chosen jurisdiction
+            // (a Quebec LIF has no legislated maximum). Together they cap what can
+            // be drawn this year.
+            const bellBal = Math.min(simBell, simLira);
+            const otherBal = Math.max(0, simLira - bellBal);
+            const lifMinOn = lifOpen && !lifFirstYear;
+            const forcedBell = lifMinOn ? Math.min(bellBal, (bellBal + (rlifTransferThisYear ? ul.fB : 0)) * rrifMinFactor(minAgeJan1, taxRules)) : 0;
+            const forcedOther = Math.max(0, forcedLira - forcedBell);
+            let fedMaxPct = 0;
+            if (lifOpen) {
+                // Federal (PBSA/OSFI) LIFs always have a maximum: your own entered %
+                // if given, otherwise the OSFI formula. The minimum always wins if
+                // it were ever higher than the maximum.
+                fedMaxPct = (p.lifMaxPct && p.lifMaxPct > 0) ? p.lifMaxPct / 100 : federalLifMaxPct(currentAgeSim - 1, taxRules.fedLifReferenceRate) /* OSFI table is by age on Dec 31 of the previous year = age reached this year - 1 */;
+            }
+            const capBell = lifOpen ? Math.min(bellBal, Math.max(forcedBell, bellBal * fedMaxPct)) : 0;
+            const capOther = !lifOpen ? 0
+                : (lifJurisdiction === 'federal' ? Math.min(otherBal, Math.max(forcedOther, otherBal * fedMaxPct)) : otherBal);
+            let liraCap = capBell + capOther;
+            let liraDraw = Math.min(liraCap, Math.max(forcedLira, remainingAfterRlif));
+            const liraNeedBase = Math.min(liraCap, remainingAfterRlif); // purposes only
+            let remainingTaxableNeeded2 = Math.max(0, remainingAfterRlif - liraDraw);
 
             // Extra registered withdrawals ("melt-down"): pull more out of the
             // RRSP, then the unlocked RLIF pool, then the LIF (within its cap)
@@ -56,15 +103,16 @@
             // the draw is withheld on its gross amount. What differs by
             // jurisdiction is the LIF MAXIMUM (Quebec uncapped from 55,
             // federal capped per OSFI), not the withholding rule.
-            const whtMinApplies = currentAgeSim >= 71;
+            // The minimum is exempt wherever it exists: forcedRrsp is only the converted (RRIF) part, so a plain RRSP
+            // is withheld on every dollar, and a RRIF only above its minimum.
             const whtLifMinApplies = lifOpen;
-            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - (whtMinApplies ? forcedRrsp : 0)), taxRules)
-                + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - ((whtMinApplies && !rlifTransferThisYear) ? forcedRlifUnlocked : 0)), taxRules)
+            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules)
+                + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules)
                 + calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules)
                 + calcWithholdingTax(ftqDraw, taxRules);
             const whtParts = () => ({
-                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - (whtMinApplies ? forcedRrsp : 0)), taxRules),
-                whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - ((whtMinApplies && !rlifTransferThisYear) ? forcedRlifUnlocked : 0)), taxRules),
+                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules),
+                whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules),
                 whtLira: calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules),
                 whtFtq: calcWithholdingTax(ftqDraw, taxRules)
             });
@@ -84,7 +132,9 @@
             // RLIF-unlocked pool) only qualify once 65+. RRIF withdrawals (including the unlocked-via-RLIF pool,
             // which is now a regular RRIF for tax purposes) only qualify once
             // you're 65+ — one real trade-off of unlocking before 65.
-            let pensionEligibleIncome = annualRregop + (currentAgeSim >= 65 ? (liraDraw + rrspDraw + rlifUnlockedDraw) : 0);
+            // The RRSP / RRIF withdrawal is taken from the RRIF part first; only that part is pension income (direct RRSP money never is).
+            const pensionElig = () => annualRregop + (currentAgeSim >= 65 ? (liraDraw + rlifUnlockedDraw + Math.min(simRrifPart, rrspDraw)) : 0);
+            let pensionEligibleIncome = pensionElig();
             let personCount = p.calcMode === 'couple' ? 2 : 1;
             // Tax + OAS clawback for a given household taxable income.
             // - Clawback is tested on each person's NET income (before the
@@ -232,7 +282,7 @@
                     const xU = Math.min(g - xR, aU); rlifUnlockedDraw += xU;
                     const xL = g - xR - xU; liraDraw += xL;
                     refillR += xR; refillU += xU; refillL += xL;
-                    pensionEligibleIncome = annualRregop + (currentAgeSim >= 65 ? (liraDraw + rrspDraw + rlifUnlockedDraw) : 0);
+                    pensionEligibleIncome = pensionElig();
                     const r = evalG(g);
                     standardTaxable = r.std;
                     tcResult = r.tc; taxResult = tcResult.tax; taxPaid = taxResult.totalTax;
@@ -286,7 +336,9 @@
                 depletionAge = currentAgeSim;
             }
 
+            const rrifDrawY = Math.min(simRrifPart, rrspDraw);   // the RRIF part is drawn first
             simRrsp = growWithPeriodicWithdrawals(simRrsp, rrspDraw, yearRate, periodsPerYear);
+            simRrifPart = Math.min(simRrsp, growWithPeriodicWithdrawals(simRrifPart, rrifDrawY, yearRate, periodsPerYear));
             simRlifUnlocked = growWithPeriodicWithdrawals(simRlifUnlocked, rlifUnlockedDraw, yearRate, periodsPerYear);
             // Take the year's LIF draw from the unrestricted money first and only as much
             // from the Bell pool as it has to give (its own minimum at least), never more
@@ -314,29 +366,3 @@
             nonRegACB = Math.min(nonRegACB, simNonReg);
             simFtq = growWithPeriodicWithdrawals(simFtq, ftqDraw, yearRate, periodsPerYear);
             simTfsa = growWithPeriodicWithdrawals(tfsaBalanceAtStartOfYear, tfsaDraw - reinvestToTfsa, yearRate, periodsPerYear);
-
-            // What each account's withdrawal was FOR. Attribution only: it re-labels the
-            // amounts above and never feeds back into any of them.
-            // Only the run that is shown needs this; the Monte Carlo trials and optimizer passes skip it.
-            const purposes = !wantPurposes ? null : attributeWithdrawalPurposes({
-                draws: { rrsp: rrspDraw, rlif: rlifUnlockedDraw, lira: liraDraw, nonReg: nonRegDraw, ftq: ftqDraw, tfsa: tfsaDraw },
-                need: { rrsp: rrspNeedBase, rlif: rlifNeedBase, lira: liraNeedBase },
-                melt: { rrsp: meltR, rlif: meltU, lira: meltL },
-                refill: { rrsp: refillR, rlif: refillU, lira: refillL },
-                eventNonReg: eventNonRegDraw, eventTfsa: eventTfsaDraw, eventRegisteredNeed: eventRegisteredNeed,
-                gapNonReg: nonRegGapExtra, refillNonReg: nonRegRefillExtra,
-                tax: taxPaid + yearClawback, pensionExcess: Math.max(0, totalPublicPens - annualNetNeedY),
-                rlifUnlock: rlifTransferThisYear, reinvestToTfsa: reinvestToTfsa, reinvestToNonReg: reinvestToNonReg,
-                eventNames: eventNamesThisYear, eventDetails: eventDetailsThisYear
-            });
-            scheduleRows.push({
-                age: currentAgeSim, rate: yearRate, homeSaleNet: hsNet, homeSaleTfsa: hsTfsa, homeSaleNon: hsNon,
-                rrspDraw, simRrsp, liraDraw, simLira, nonRegDraw, simNonReg,
-                ftqDraw, simFtq, tfsaDraw, simTfsa,
-                rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
-                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
-                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, leanCut: leanCutY, leanSaved: leanCutAmtY, leanSkipped: leanSkipEv.map(e => ({ name: e.name || 'Unnamed event', amount: e.amount * idxY })), leanSkippedTotal: leanSkippedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
-                splitBase: standardTaxable, splitElig: pensionEligibleIncome, splitAdj,
-                eventTotalThisYear, eventNamesThisYear, eventDetailsThisYear, purposes
-            });
-        }
