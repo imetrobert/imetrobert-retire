@@ -87,13 +87,13 @@ with sync_playwright() as pw:
         over = dict(calcMode='single', currentAge=random.choice([62, 66, 70]), alreadyRetired=True, spendFrequency='monthly', spendAmount=random.choice([3000, 6000, 10000]),
                     currentRrsp=random.choice([300000, 900000]), currentTfsa=random.choice([0, 100000]), currentNonReg=0, contribNonReg=0, contribRrsp=0, contribTfsa=0,
                     liraBalance=0, fedDcBalance=0, ftqBalance=0, ownPensionAnnual=random.choice([0, 30000]), ownPensionStartAge=60, inflationMode='none',
-                    returnPre=4, returnPost=4, lifeExpectancy=92, livesAlone='yes', returnModel='flat', events=[], recurringEvents=[], extraRegAmt=0)
+                    returnPre=4, returnPost=4, lifeExpectancy=92, livesAlone='yes', returnModel='flat', events=[], recurringEvents=[], extraRegAmt=0, rrifAlready=random.choice(['on', 'off']))
         over['targetAge'] = over['currentAge']; over[key] = 1000; over['oasMonthlyAmt'] = 740
         rows = pg.evaluate("""([o]) => { const p = Object.assign(getProfileData(), o), rules = getTaxRules();
             return runSimulation(p, 65, 65, rules, false).scheduleRows.map(r => {
               const reg = r.rrspDraw + r.liraDraw + r.rlifUnlockedDraw + r.ftqDraw, gov = r.qppInc || r.cppInc || 0;
               const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + (r.nonRegYieldIncome || 0); // surplus reinvested outside registered accounts earns taxable yield
-              const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg + r.pensionInc : r.pensionInc, rules, {alone: true}).totalTax;
+              const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg - r.rrspDraw + r.rrifDraw + r.pensionInc : r.pensionInc, rules, {alone: true}).totalTax;
               const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + (r.gisInc || 0);
               return {age: r.age, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
@@ -107,13 +107,13 @@ with sync_playwright() as pw:
         over = dict(calcMode='single', currentAge=70, alreadyRetired=True, spendFrequency='monthly', spendAmount=random.choice([4000, 8000]), currentRrsp=900000, currentTfsa=0,
                     currentNonReg=0, contribNonReg=0, contribRrsp=0, contribTfsa=0, liraBalance=0, fedDcBalance=0, ftqBalance=0, ownPensionAnnual=random.choice([0, 30000]),
                     ownPensionStartAge=60, inflationMode='none', returnPre=4, returnPost=4, lifeExpectancy=90, livesAlone='no', returnModel='flat', events=[], recurringEvents=[], extraRegAmt=0,
-                    hhTaxAdj=[random.choice([-6000, -2500, 0, 3000, 7000]) for _ in range(25)])
+                    hhTaxAdj=[random.choice([-6000, -2500, 0, 3000, 7000]) for _ in range(25)], rrifAlready='on')
         over['targetAge'] = 70; over[key] = 1000; over['oasMonthlyAmt'] = 740
         rows = pg.evaluate("""([o]) => { const p = Object.assign(getProfileData(), o), rules = getTaxRules();
             return runSimulation(p, 65, 65, rules, false).scheduleRows.map(r => {
               const reg = r.rrspDraw + r.liraDraw + r.rlifUnlockedDraw + r.ftqDraw, gov = r.qppInc || r.cppInc || 0, adj = r.splitAdj || 0;
               const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + (r.nonRegYieldIncome || 0) + adj;
-              const tax = calculateTax(taxable, r.age, Math.max(0, (r.age >= 65 ? reg + r.pensionInc : r.pensionInc) + adj), rules, {alone: false}).totalTax;
+              const tax = calculateTax(taxable, r.age, Math.max(0, (r.age >= 65 ? reg - r.rrspDraw + r.rrifDraw + r.pensionInc : r.pensionInc) + adj), rules, {alone: false}).totalTax;
               const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + (r.gisInc || 0);
               return {age: r.age, adj: adj, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
@@ -130,14 +130,15 @@ with sync_playwright() as pw:
         over = dict(calcMode='single', currentAge=68, alreadyRetired=True, spendFrequency='monthly', spendAmount=random.choice([3000, 6000]), currentRrsp=900000, currentTfsa=0,
                     currentNonReg=0, contribNonReg=0, contribRrsp=0, contribTfsa=0, liraBalance=0, fedDcBalance=0, ftqBalance=0, ownPensionAnnual=0, ownPensionStartAge=60,
                     inflationMode=infl, returnPre=4, returnPost=4, lifeExpectancy=92, livesAlone='yes', returnModel='flat', events=[], recurringEvents=[], extraRegAmt=0,
-                    otherIncOn=(i != 11), otherIncAmt=flat if i != 11 else 15000, otherIncBasis=basis, otherIncListOn=(i % 2 == 1), otherIncList=lst)
+                    otherIncOn=(i != 11), otherIncAmt=flat if i != 11 else 15000, otherIncBasis=basis, otherIncListOn=(i % 2 == 1), otherIncList=lst, rrifAlready=random.choice(['on', 'off']))
         over['targetAge'] = 68; over[key] = 1000; over['oasMonthlyAmt'] = 740
         rows = pg.evaluate("""([o]) => { const p = Object.assign(getProfileData(), o), rules = getTaxRules();
             return runSimulation(p, 65, 65, rules, false).scheduleRows.map(r => {
               const reg = r.rrspDraw + r.liraDraw + r.rlifUnlockedDraw + r.ftqDraw, gov = r.qppInc || r.cppInc || 0, oth = r.otherInc || 0;
               const want = !o.otherIncOn ? 0 : (o.otherIncListOn ? (o.otherIncList[r.age] || 0) : o.otherIncAmt) * (o.otherIncBasis === 'year' ? 1 : r.inflationIndex);
-              const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + oth + (r.nonRegYieldIncome || 0);
-              const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg + r.pensionInc : r.pensionInc, scaleTaxRules(rules, r.inflationIndex), {alone: true}).totalTax;
+              const nrGain = r.splitBase - (reg + gov + r.oasIncGross + r.pensionInc + oth + (r.nonRegYieldIncome || 0)); // taxable gain on a non-registered sale (surplus reinvested earlier can be drawn once there is no forced minimum)
+              const taxable = reg + gov + (r.oasIncGross - r.clawback) + r.pensionInc + oth + (r.nonRegYieldIncome || 0) + nrGain;
+              const tax = calculateTax(taxable, r.age, r.age >= 65 ? reg - r.rrspDraw + r.rrifDraw + r.pensionInc : r.pensionInc, scaleTaxRules(rules, r.inflationIndex), {alone: true}).totalTax;
               const inn = r.rrspDraw + r.liraDraw + r.nonRegDraw + r.ftqDraw + r.tfsaDraw + r.rlifUnlockedDraw + gov + r.oasIncGross + r.pensionInc + oth + (r.gisInc || 0);
               return {age: r.age, dother: oth - want, resid: inn - (r.actualNetTakeHome + r.taxPaid + r.clawback + r.reinvested), dtax: r.taxPaid - tax}; }); }""", [over])
         for r in rows:
