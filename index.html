@@ -741,17 +741,10 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                         <span>My balance above is already a RRIF</span>
                     </label>
                     <div id="rrifConvFields">
-                        <div class="row">
-                            <div>
-                                <label for="rrifConvAge">Turn it into a RRIF at age</label>
-                                <input type="number" id="rrifConvAge" value="71" min="55" max="71" step="1">
-                            </div>
-                            <div>
-                                <label for="rrifConvAmt">Only convert this much then (optional, today's dollars)</label>
-                                <input type="number" id="rrifConvAmt" value="" min="0" step="5000" placeholder="Everything">
-                            </div>
-                        </div>
-                        <span class="note-text">Leave the amount empty to convert it all. If you enter an amount and an age before 71, only that much becomes a RRIF at that age and the rest stays an RRSP until the year you turn 71 (the legal deadline).</span>
+                        <label>Move money from your RRSP into a RRIF</label>
+                        <div id="rrifConvRows"></div>
+                        <button type="button" class="secondary" onclick="rrifAddRow()">+ Add a conversion</button>
+                        <span class="note-text">Each row moves money at the age you choose (tax-free, it is not income). Leave the amount empty to move everything that is left. You can add several, for example some at 65 and the rest at 68. Whatever is still an RRSP becomes a RRIF in the year you turn 71 (the legal deadline), so with no rows everything converts at 71.</span>
                     </div>
                     <label style="display:flex; align-items:center; gap:8px; margin-top:8px;">
                         <input type="checkbox" id="rrifSpouseAge" style="width:auto; margin:0;">
@@ -2193,7 +2186,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v34 (RRSP and RRIF are separate accounts: conversion age, partial conversion, withholding and pension income follow; v33: compare and stress-test tools, one-page summary, text size, life-event presets; v32: optional other income in retirement; plain-language phone redesign, yearly action plan; couple-mode Quebec credit fix; imetrobert.com branding, mobile-first layout, results summary + year cards; v28 calculation fixes)';
+    const APP_VERSION = 'v35 (RRSP and RRIF shown as two accounts, list of conversions, pension credit note; v34: RRSP and RRIF are separate accounts: conversion age, partial conversion, withholding and pension income follow; v33: compare and stress-test tools, one-page summary, text size, life-event presets; v32: optional other income in retirement; plain-language phone redesign, yearly action plan; couple-mode Quebec credit fix; imetrobert.com branding, mobile-first layout, results summary + year cards; v28 calculation fixes)';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -2815,6 +2808,36 @@ The numbers in that example are placeholders from a prior year — replace every
         const a = document.getElementById('rrifAlready'), f = document.getElementById('rrifConvFields');
         if (a && f) f.style.display = a.checked ? 'none' : 'block';
     }
+    // Conversion list: rows of { age, amt } (amt in today's dollars, 0 = everything that is left).
+    function rrifAddRow(age, amt) {
+        const box = document.getElementById('rrifConvRows'); if (!box) return;
+        const d = document.createElement('div'); d.className = 'row rrif-row'; d.style.alignItems = 'flex-end';
+        d.innerHTML = '<div><label>At age</label><input type="number" class="rc-age" min="55" max="71" step="1" inputmode="numeric"></div>' +
+            '<div><label>Amount (today\'s dollars)</label><input type="number" class="rc-amt" min="0" step="5000" inputmode="decimal" placeholder="Everything left"></div>' +
+            '<div><button type="button" class="secondary" onclick="rrifDelRow(this)">Remove</button></div>';
+        d.querySelector('.rc-age').value = age > 0 ? age : 65;
+        d.querySelector('.rc-amt').value = amt > 0 ? amt : '';
+        box.appendChild(d);
+    }
+    function rrifDelRow(btn) { const r = btn.closest('.rrif-row'); if (r) r.remove(); }
+    function rrifRowsRead() {
+        return Array.from(document.querySelectorAll('#rrifConvRows .rrif-row')).map(r => ({
+            age: Math.min(71, Math.max(55, parseFloat(r.querySelector('.rc-age').value) || 65)),
+            amt: Math.max(0, parseFloat(r.querySelector('.rc-amt').value) || 0)
+        }));
+    }
+    function rrifRowsLoad(p) {
+        const box = document.getElementById('rrifConvRows'); if (!box) return;
+        box.innerHTML = '';
+        rrifConvListOf(p || {}).forEach(e => rrifAddRow(e.age, e.amt));
+    }
+    // The list the engine uses. Plans saved before the list existed had one age (rrifConvAge) and one optional amount (rrifConvAmt).
+    function rrifConvListOf(p) {
+        let l = (Array.isArray(p.rrifConvList) && p.rrifConvList.length) ? p.rrifConvList : null;
+        if (!l && (p.rrifConvAmt > 0 || (p.rrifConvAge > 0 && p.rrifConvAge < 71))) l = [{ age: p.rrifConvAge || 71, amt: p.rrifConvAmt || 0 }];
+        return (l || []).map(e => ({ age: Math.min(71, Math.max(55, parseFloat(e.age) || 71)), amt: Math.max(0, parseFloat(e.amt) || 0) }))
+            .filter(e => e.age < 71 || e.amt > 0).sort((a, b) => a.age - b.age);
+    }
     function rrifMinFactor(age, rules) {
         if (age < 71) return 1 / (90 - age);
         const r = rules || getDefaultTaxRules();
@@ -2905,8 +2928,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
         document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
         document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
-        document.getElementById('rrifConvAge').value = p.rrifConvAge > 0 ? p.rrifConvAge : 71;
-        document.getElementById('rrifConvAmt').value = p.rrifConvAmt > 0 ? p.rrifConvAmt : '';
+        rrifRowsLoad(p);
         document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
         rrifUi();
         document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
@@ -3714,8 +3736,7 @@ The numbers in that example are placeholders from a prior year — replace every
             careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
             leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
             rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
-            rrifConvAge: Math.min(71, Math.max(55, parseFloat((document.getElementById('rrifConvAge') || {}).value) || 71)),
-            rrifConvAmt: Math.max(0, parseFloat((document.getElementById('rrifConvAmt') || {}).value) || 0),
+            rrifConvList: rrifRowsRead(),
             rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off'
         };
     }
@@ -4279,7 +4300,7 @@ The numbers in that example are placeholders from a prior year — replace every
         r.qcBrackets = sb(rules.qcBrackets);
         return r;
     }
-    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'rrifConvThisYear', 'rrifDraw', 'simRrifPart', 'rrifMin', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
+    const MONEY_FIELDS = ['splitAdj', 'rrspDraw', 'simRrsp', 'rrifConvThisYear', 'rrifDraw', 'simRrifPart', 'rrifMin', 'rrspOnlyDraw', 'simRrspOnly', 'oRrspOnly', 'oRrif', 'pensionCredFed', 'pensionCredMissed', 'whtRrif', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
         'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
         'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
 
@@ -4299,23 +4320,33 @@ The numbers in that example are placeholders from a prior year — replace every
     // Each account's draw is split into pieces by the step that drew it, so
     // the four purposes always add back to that account's draw exactly.
     // ============================================================
-    const PURPOSE_ACCOUNTS = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+    const PURPOSE_ACCOUNTS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
     function attributeWithdrawalPurposes(c) {
         const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
         const acct = {};
         PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
-        const draw = k => Math.max(0, c.draws[k] || 0);
+        // c.draws.rrsp is the whole RRSP / RRIF withdrawal and c.draws.rrif the RRIF part of it (drawn first).
+        const dRrif = Math.max(0, c.draws.rrif || 0);
+        const draw = k => k === 'rrsp' ? Math.max(0, (c.draws.rrsp || 0) - dRrif) : (k === 'rrif' ? dRrif : Math.max(0, c.draws[k] || 0));
+        const drawAll = Math.max(0, c.draws.rrsp || 0);
 
         // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
         // the draw that was sized to meet spending, and whatever the minimum forced on top.
         ['rrsp', 'rlif', 'lira'].forEach(k => {
-            const a = acct[k], d = draw(k);
+            const a = acct[k], d = k === 'rrsp' ? drawAll : draw(k);
             a.refill = Math.min(d, c.refill[k] || 0);
             a.melt = Math.min(d - a.refill, c.melt[k] || 0);
             const base = d - a.refill - a.melt;
             a.need = Math.min(base, c.need[k] || 0);
             a.forced = base - a.need;
         });
+        {   // Split the whole RRSP / RRIF withdrawal: the yearly minimum belongs to the RRIF; the rest is shared in proportion to what each part gave.
+            const all = acct.rrsp, forcedR = Math.min(all.forced, dRrif), restR = dRrif - forcedR, base = drawAll - all.forced;
+            const fr = base > 0 ? Math.min(1, restR / base) : 0, r = acct.rrif, pl = z();
+            ['refill', 'melt', 'need'].forEach(f => { r[f] = all[f] * fr; pl[f] = all[f] * (1 - fr); });
+            r.forced = forcedR; pl.forced = all.forced - forcedR;
+            acct.rrif = r; acct.rrsp = pl;
+        }
         acct.ftq.need = draw('ftq');
         {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
             const a = acct.nonReg, d = draw('nonReg');
@@ -4331,7 +4362,7 @@ The numbers in that example are placeholders from a prior year — replace every
         }
 
         // Spending-sized draws: living costs first, the registered part of an event after.
-        const order = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
+        const order = ['rrif', 'rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
         const needTotal = order.reduce((t, k) => t + acct[k].need, 0);
         const eventFromNeed = Math.min(needTotal, Math.max(0, c.eventRegisteredNeed || 0));
         let incomeLeft = needTotal - eventFromNeed;
@@ -4430,7 +4461,7 @@ The numbers in that example are placeholders from a prior year — replace every
 
 
     // ---- Withdrawal purposes: the table's expandable detail ----
-    const DRAW_FIELD = { rrsp: 'rrspDraw', rlif: 'rlifUnlockedDraw', lira: 'liraDraw', nonReg: 'nonRegDraw', ftq: 'ftqDraw', tfsa: 'tfsaDraw' };
+    const DRAW_FIELD = { rrsp: 'rrspOnlyDraw', rrif: 'rrifDraw', rlif: 'rlifUnlockedDraw', lira: 'liraDraw', nonReg: 'nonRegDraw', ftq: 'ftqDraw', tfsa: 'tfsaDraw' };
     const PURPOSE_LABEL = { income: 'Income', event: 'Event', tax: 'Tax', transfer: 'Transfer' };
 
     // Whole-dollar parts that add to the cell's displayed total.
@@ -4471,7 +4502,7 @@ The numbers in that example are placeholders from a prior year — replace every
             (r.eventTotalThisYear > 0 ? '<span class="evt-dot" title="Life event this year — expand to see it">🎉</span>' : '') +
             (any ? '<button type="button" class="row-expand" aria-expanded="false" title="Show what every withdrawal this year is for" onclick="togglePurposeRow(this, event)">⊞</button>' : '') + '</td>';
     }
-    const PURPOSE_KEYS = ['rrsp', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+    const PURPOSE_KEYS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
 
     function purposeToolbarHtml() {
         return '<div class="purpose-toolbar">' +
@@ -4584,7 +4615,8 @@ The numbers in that example are placeholders from a prior year — replace every
         // Only that part has a yearly minimum, is free of withholding up to the minimum, and counts as pension income from 65.
         // The rest is a plain RRSP: no minimum, withheld in full, never pension income.
         let simRrifPart = (p.rrifAlready === 'on') ? simRrsp : 0;
-        let rrifFirstDone = (p.rrifAlready === 'on'), rrifFullDone = (p.rrifAlready === 'on');
+        let rrifFullDone = (p.rrifAlready === 'on');
+        const rrifConvList = rrifConvListOf(p), rrifConvDone = rrifConvList.map(() => false);
 
         let cgRatio = (p.nonRegCapitalGainsPct / 100) * 0.50;
         // Capital gains are TRACKED: the account starts with the unrealized-gain share you
@@ -4643,14 +4675,15 @@ The numbers in that example are placeholders from a prior year — replace every
             // set up, so converted money starts its minimum the next year. Someone already past 71 has a RRIF all along.
             let rrifConvThisYear = 0;
             if (!rrifFullDone) {
-                const convAge = Math.min(71, Math.max(55, p.rrifConvAge || 71));
-                const partial = (p.rrifConvAmt || 0) > 0 && convAge < 71;
-                if (currentAgeSim > 71) { simRrifPart = simRrsp; rrifFirstDone = rrifFullDone = true; }
-                else if (currentAgeSim >= 71) { rrifConvThisYear = Math.max(0, simRrsp - simRrifPart); simRrifPart = simRrsp; rrifFirstDone = rrifFullDone = true; }
-                else if (!rrifFirstDone && currentAgeSim >= convAge) {
-                    rrifConvThisYear = partial ? Math.min(Math.max(0, simRrsp - simRrifPart), p.rrifConvAmt * idxY) : Math.max(0, simRrsp - simRrifPart);
-                    simRrifPart += rrifConvThisYear; rrifFirstDone = true; if (!partial) rrifFullDone = true;
-                }
+                const avail = () => Math.max(0, simRrsp - simRrifPart);
+                if (currentAgeSim > 71) { simRrifPart = simRrsp; rrifFullDone = true; }
+                else if (currentAgeSim >= 71) { rrifConvThisYear = avail(); simRrifPart = simRrsp; rrifFullDone = true; }
+                else rrifConvList.forEach((e, i) => {
+                    if (rrifConvDone[i] || currentAgeSim < e.age) return;
+                    rrifConvDone[i] = true;
+                    const c = e.amt > 0 ? Math.min(avail(), e.amt * idxY) : avail();
+                    rrifConvThisYear += c; simRrifPart += c;
+                });
             }
             const tfsaLimitY = tfsaLimitAtAge(currentAgeSim);
             tfsaRoom += tfsaLimitY + lastTfsaDraw;
@@ -4665,7 +4698,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     simNonReg += hsNon; nonRegACB += hsNon;
                 }
             }
-            const opn = { rrsp: simRrsp, rlif: simRlifUnlocked, lira: simLira, bell: simBell, non: simNonReg, ftq: simFtq, tfsa: simTfsa };
+            const opn = { rrsp: simRrsp, rrspOnly: simRrsp - simRrifPart + rrifConvThisYear, rrif: simRrifPart - rrifConvThisYear, rlif: simRlifUnlocked, lira: simLira, bell: simBell, non: simNonReg, ftq: simFtq, tfsa: simTfsa };
 
             // RREGOP only pays out once the spouse has actually reached her
             // own retirement age, and the ~15% QPP-coordination cut only
@@ -4926,12 +4959,15 @@ The numbers in that example are placeholders from a prior year — replace every
             // The minimum is exempt wherever it exists: forcedRrsp is only the converted (RRIF) part, so a plain RRSP
             // is withheld on every dollar, and a RRIF only above its minimum.
             const whtLifMinApplies = lifOpen;
-            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules)
+            const rrifPartDraw = () => Math.min(simRrifPart, rrspDraw);
+            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - rrifPartDraw()), taxRules)
+                + calcWithholdingTax(Math.max(0, rrifPartDraw() - forcedRrsp), taxRules)
                 + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules)
                 + calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules)
                 + calcWithholdingTax(ftqDraw, taxRules);
             const whtParts = () => ({
-                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - forcedRrsp), taxRules),
+                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - rrifPartDraw()), taxRules),
+                whtRrif: calcWithholdingTax(Math.max(0, rrifPartDraw() - forcedRrsp), taxRules),
                 whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules),
                 whtLira: calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules),
                 whtFtq: calcWithholdingTax(ftqDraw, taxRules)
@@ -5191,7 +5227,7 @@ The numbers in that example are placeholders from a prior year — replace every
             // amounts above and never feeds back into any of them.
             // Only the run that is shown needs this; the Monte Carlo trials and optimizer passes skip it.
             const purposes = !wantPurposes ? null : attributeWithdrawalPurposes({
-                draws: { rrsp: rrspDraw, rlif: rlifUnlockedDraw, lira: liraDraw, nonReg: nonRegDraw, ftq: ftqDraw, tfsa: tfsaDraw },
+                draws: { rrsp: rrspDraw, rrif: rrifDrawY, rlif: rlifUnlockedDraw, lira: liraDraw, nonReg: nonRegDraw, ftq: ftqDraw, tfsa: tfsaDraw },
                 need: { rrsp: rrspNeedBase, rlif: rlifNeedBase, lira: liraNeedBase },
                 melt: { rrsp: meltR, rlif: meltU, lira: meltL },
                 refill: { rrsp: refillR, rlif: refillU, lira: refillL },
@@ -5206,9 +5242,12 @@ The numbers in that example are placeholders from a prior year — replace every
                 rrspDraw, simRrsp, liraDraw, simLira, nonRegDraw, simNonReg,
                 ftqDraw, simFtq, tfsaDraw, simTfsa,
                 rrifConvThisYear, rrifDraw: rrifDrawY, simRrifPart, rrifMin: forcedRrsp,
+                rrspOnlyDraw: Math.max(0, rrspDraw - rrifDrawY), simRrspOnly: Math.max(0, simRrsp - simRrifPart), oRrspOnly: opn.rrspOnly, oRrif: opn.rrif,
+                pensionCredFed: Math.min(taxRules.fedPensionAmountMax, Math.max(0, pensionEligibleIncome)) * taxRules.fedCreditRate,
+                pensionCredMissed: currentAgeSim >= 65 ? Math.min(Math.max(0, taxRules.fedPensionAmountMax - pensionEligibleIncome), Math.max(0, rrspDraw - rrifDrawY)) * taxRules.fedCreditRate : 0,
                 rlifTransferThisYear, rlifUnlockedDraw, simRlifUnlocked, oRrsp: opn.rrsp, oRlif: opn.rlif, oLira: opn.lira, oBell: opn.bell, oNon: opn.non, oFtq: opn.ftq, oTfsa: opn.tfsa, ulBellBefore: ul.bB, ulOtherBefore: ul.oB, ulFromBell: ul.fB, ulFromOther: ul.fO, ulOtherElig: ul.elig,
                 qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, simBellBal: simBell, clawback: yearClawback,
-                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, leanCut: leanCutY, leanSaved: leanCutAmtY, leanSkipped: leanSkipEv.map(e => ({ name: e.name || 'Unnamed event', amount: e.amount * idxY })), leanSkippedTotal: leanSkippedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
+                taxPaid, withholdingTax, whtRrsp: whtP.whtRrsp, whtRrif: whtP.whtRrif, whtRlif: whtP.whtRlif, whtLira: whtP.whtLira, whtFtq: whtP.whtFtq, actualNetTakeHome, reinvested, nonRegYieldIncome, targetSpend: annualNetNeedY, leanCut: leanCutY, leanSaved: leanCutAmtY, leanSkipped: leanSkipEv.map(e => ({ name: e.name || 'Unnamed event', amount: e.amount * idxY })), leanSkippedTotal: leanSkippedY, inflationIndex: idxY, extraRegWithdrawal: extraRegThisYear, tfsaContribution: reinvestToTfsa, tfsaSkippedLossYear: !!(tfsaSkipThisYear && tfsaRoom > 1 && p.tfsaMaxMode && p.tfsaMaxMode !== 'off'), tfsaAnnualLimit: tfsaLimitY, tfsaRoomLeft: tfsaRoom, nonRegGainFraction: nonRegGainFrac, nonRegCostBase: nonRegACB,
                 splitBase: standardTaxable, splitElig: pensionEligibleIncome, splitAdj,
                 eventTotalThisYear, eventNamesThisYear, eventDetailsThisYear, purposes
             });
@@ -5413,6 +5452,8 @@ The numbers in that example are placeholders from a prior year — replace every
                     <th class="col-neutral">Post Ret Rate</th>
                     <th class="col-income">RRSP Draw</th>
                     <th class="col-balance">RRSP Bal</th>
+                    <th class="col-income">RRIF Draw</th>
+                    <th class="col-balance">RRIF Bal</th>
                     ${showRlifCols ? '<th class="col-special">RLIF Transfer</th><th class="col-income">Unlk. RRIF Draw</th><th class="col-balance">Unlk. RRIF Bal</th>' : ''}
                     <th class="col-income">LIRA/LIF Draw</th>
                     <th class="col-balance">LIRA/LIF Bal</th>
@@ -5444,7 +5485,9 @@ The numbers in that example are placeholders from a prior year — replace every
                     <td class="col-total" style="font-weight:bold;">${fmtNum((r.targetSpend ?? annualTargetSpend) / 12)}</td>
                     <td class="col-neutral" style="color: ${r.rate < 0 ? '#dc2626' : 'inherit'}">${(r.rate * 100).toFixed(1)}%</td>
                     ${drawCellHtml(r, 'rrsp')}
-                    <td class="col-balance">${fmtNum(r.simRrsp)}</td>
+                    <td class="col-balance">${fmtNum(r.simRrspOnly)}</td>
+                    ${drawCellHtml(r, 'rrif')}
+                    <td class="col-balance">${fmtNum(r.simRrifPart)}</td>
                     ${showRlifCols ? `<td class="col-special" style="${r.rlifTransferThisYear > 0 ? 'font-weight:bold' : ''}">${r.rlifTransferThisYear > 0 ? fmtNum(r.rlifTransferThisYear) : '—'}</td>${drawCellHtml(r, 'rlif')}<td class="col-balance">${fmtNum(r.simRlifUnlocked)}</td>` : ''}
                     ${drawCellHtml(r, 'lira')}
                     <td class="col-balance">${fmtNum(r.simLira)}</td>
@@ -5567,7 +5610,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const p = lastExportProfile;
         const showRlifCols = !!p.rlifUnlockEnabled;
 
-        let headers = ['Age', 'Monthly Spend (after inflation)', 'Event Name(s)', 'Event Lump Sum', 'Event Lump Sum (today\'s dollars)', 'Post-Ret Return %', 'RRSP Draw', 'RRSP Balance'];
+        let headers = ['Age', 'Monthly Spend (after inflation)', 'Event Name(s)', 'Event Lump Sum', 'Event Lump Sum (today\'s dollars)', 'Post-Ret Return %', 'RRSP Draw', 'RRSP Balance', 'RRIF Draw', 'RRIF Balance'];
         if (showRlifCols) headers = headers.concat(['RLIF Transfer', 'Unlocked RRIF Draw', 'Unlocked RRIF Balance']);
         headers = headers.concat([
             'LIRA/LIF Draw', 'LIRA/LIF Balance', 'Non-Reg Draw', 'Non-Reg Balance',
@@ -5584,7 +5627,7 @@ The numbers in that example are placeholders from a prior year — replace every
         // it's already part of Estimated Tax, so summing it in would double-count.
         const rows = scaleRowsForDisplay(lastFinalRun.scheduleRows, lastExportProfile.showRealDollars).map(r => {
             const csvEscape = (s) => '"' + String(s).replace(/"/g, '""') + '"';
-            let row = [r.age, Math.round((r.targetSpend ?? getAnnualNetNeed(p)) / 12), csvEscape((r.eventNamesThisYear || []).join('; ')), Math.round(r.eventTotalThisYear || 0), Math.round((r.eventDetailsThisYear || []).reduce((a, e) => a + e.today, 0)), (r.rate * 100).toFixed(2), -Math.round(r.rrspDraw), Math.round(r.simRrsp)];
+            let row = [r.age, Math.round((r.targetSpend ?? getAnnualNetNeed(p)) / 12), csvEscape((r.eventNamesThisYear || []).join('; ')), Math.round(r.eventTotalThisYear || 0), Math.round((r.eventDetailsThisYear || []).reduce((a, e) => a + e.today, 0)), (r.rate * 100).toFixed(2), -Math.round(r.rrspOnlyDraw), Math.round(r.simRrspOnly), -Math.round(r.rrifDraw), Math.round(r.simRrifPart)];
             if (showRlifCols) row = row.concat([Math.round(r.rlifTransferThisYear), -Math.round(r.rlifUnlockedDraw), Math.round(r.simRlifUnlocked)]);
             row = row.concat([
                 -Math.round(r.liraDraw), Math.round(r.simLira),
@@ -5603,7 +5646,7 @@ The numbers in that example are placeholders from a prior year — replace every
             // After each account's Draw column: Income, Event, Tax, Transfer (negative, like the draw, and
             // adding up to it exactly) and a short note. Built right-to-left so earlier positions stay valid.
             const esc = (t) => '"' + String(t).replace(/"/g, '""') + '"';
-            const accts = [['RRSP Draw', 'rrsp', 'RRSP'], ['Unlocked RRIF Draw', 'rlif', 'Unlocked RRIF'], ['LIRA/LIF Draw', 'lira', 'LIRA/LIF'],
+            const accts = [['RRSP Draw', 'rrsp', 'RRSP'], ['RRIF Draw', 'rrif', 'RRIF'], ['Unlocked RRIF Draw', 'rlif', 'Unlocked RRIF'], ['LIRA/LIF Draw', 'lira', 'LIRA/LIF'],
                            ['Non-Reg Draw', 'nonReg', 'Non-Reg'], ['FTQ Draw', 'ftq', 'FTQ'], ['TFSA Draw', 'tfsa', 'TFSA']];
             accts.slice().reverse().forEach(a => {
                 const at = outHeaders.indexOf(a[0]);
@@ -5723,7 +5766,7 @@ The numbers in that example are placeholders from a prior year — replace every
             },
             columnGuide: {
                 rate: 'Post-retirement return used that year (decimal)',
-                rrspDraw: 'RRSP/RRIF withdrawal', simRrsp: 'RRSP/RRIF year-end balance',
+                rrspDraw: 'RRSP and RRIF withdrawals together', simRrsp: 'RRSP and RRIF year-end balances together', rrspOnlyDraw: 'RRSP withdrawal (plain RRSP, withheld in full, never pension income)', simRrspOnly: 'RRSP year-end balance', rrifDraw: 'RRIF withdrawal (minimum is free of withholding; pension income from 65)', simRrifPart: 'RRIF year-end balance', rrifConvThisYear: 'Moved from RRSP to RRIF this year (no tax)', whtRrsp: 'Withholding on RRSP withdrawals', whtRrif: 'Withholding on RRIF withdrawals above the minimum', pensionCredFed: 'Federal pension income credit this year', pensionCredMissed: 'Federal credit lost because RRSP money is not pension income',
                 liraDraw: 'LIRA/LIF withdrawal', simLira: 'LIRA/LIF year-end balance',
                 nonRegDraw: 'Non-registered withdrawal', simNonReg: 'Non-registered year-end balance',
                 ftqDraw: 'FTQ withdrawal', simFtq: 'FTQ year-end balance',
@@ -6247,9 +6290,9 @@ The numbers in that example are placeholders from a prior year — replace every
     }
 
     function yearCardsHtml(rows, p, annualTarget) {
-        const ACC = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
+        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
                      ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const BAL = [['RRSP / RRIF', 'simRrsp'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
+        const BAL = [['RRSP', 'simRrspOnly'], ['RRIF', 'simRrifPart'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
         const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
         const has = v => Math.round(v || 0) !== 0;
         return rows.map(r => {
@@ -6272,7 +6315,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const pu = (function (src) {
                 const out = {};
                 ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
-                const WHT = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
+                const WHT = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
                 const keys = ACC.map(a => a[0]).filter(k => out[k]);
                 keys.forEach(k => {
                     let need = (WHT[k] || 0) - (out[k].tax || 0);
@@ -6325,7 +6368,7 @@ The numbers in that example are placeholders from a prior year — replace every
             }
             // 2) Taxes
             const taxPen = Math.max(0, taxBill - sumP('tax'));
-            const WH = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
+            const WH = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
             const whLines = accLines(k => WH[k] || 0);
             const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
             // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
@@ -6334,6 +6377,8 @@ The numbers in that example are placeholders from a prior year — replace every
             let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
             if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
             if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
+            if (has(r.pensionCredFed)) s2 += R('Federal pension income credit: your RRIF and pension income saves you about ' + fmtNum(r.pensionCredFed) + ' of tax this year.', null, true);
+            if (has(r.pensionCredMissed)) s2 += R('Your RRSP withdrawal does not count as pension income. If that money were in a RRIF, the federal credit would be about ' + fmtNum(r.pensionCredMissed) + ' higher (and the provincial credit too).', null, true);
             if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
                 s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
             }
@@ -6362,6 +6407,11 @@ The numbers in that example are placeholders from a prior year — replace every
             const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
             if (has(toTfsa)) blk('TFSA').recv += toTfsa;
             if (has(toNon)) blk('Non-registered savings').recv += toNon;
+            if (has(r.rrifConvThisYear)) {
+                blk('RRSP').note.push('Moved ' + fmtNum(r.rrifConvThisYear) + ' into your RRIF (no tax)');
+                blk('RRIF').recv += r.rrifConvThisYear;
+                blk('RRIF').note.push('Created from your RRSP (no tax when converted)');
+            }
             if (has(unlock)) {
                 const PN = 'Bell pension (DC)';
                 blk('Unlocked RRSP / RRIF').recv += unlock;
@@ -6370,12 +6420,12 @@ The numbers in that example are placeholders from a prior year — replace every
             }
             const balOf = lbl => {
                 const L = r[SPLB] || 0;
-                if (lbl === 'RRSP / RRIF') return r.simRrsp; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
+                if (lbl === 'RRSP') return r.simRrspOnly; if (lbl === 'RRIF') return r.simRrifPart; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
                 if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
                 if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
                 if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
             };
-            const order = ['RRSP / RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
+            const order = ['RRSP', 'RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
             const trDen = srcTot + penMove;
             let acctHtml = '';
             const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
@@ -6424,7 +6474,8 @@ The numbers in that example are placeholders from a prior year — replace every
                 x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
                 const RF = (() => {
                     const L = r.oBell || 0;
-                    if (lbl === 'RRSP / RRIF') return [r.oRrsp, 0, x.wd, 0];
+                    if (lbl === 'RRSP') return [r.oRrspOnly, 0, x.wd, r.rrifConvThisYear || 0];
+                    if (lbl === 'RRIF') return [r.oRrif, r.rrifConvThisYear || 0, x.wd, 0];
                     if (lbl === 'Unlocked RRSP / RRIF') return [r.oRlif, unlock, x.wd, 0];
                     if (lbl === 'Bell pension') return [L, 0, x.wd, r.ulFromBell || 0];
                     if (lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, r.ulFromOther || 0];
@@ -6441,13 +6492,13 @@ The numbers in that example are placeholders from a prior year — replace every
                         rl('Start of year', RF[0]) +
                         (has(RF[1]) ? rl('+ Moved in', RF[1]) : '') +
                         (has(RF[2]) ? rl('− Withdrawn', RF[2]) : '') +
-                        (has(RF[3]) ? rl('− Unlocked into the new RRSP / RRIF', RF[3]) : '') +
+                        (has(RF[3]) ? rl(lbl === 'RRSP' ? '− Moved into your RRIF' : '− Unlocked into the new RRSP / RRIF', RF[3]) : '') +
                         rl((gr < 0 ? '− ' : '+ ') + 'Market ' + (gr < 0 ? 'loss' : 'growth') + ' (' + (r.rate * 100).toFixed(1) + '% for the year)', gr) +
                         '<div class="yp-rl tot"><span>= Left in this account</span><b>' + fmtNum(bv) + '</b></div></details></div>';
                 } else acctHtml += '<div class="yp-ab">Left after growth <b>' + fmtNum(bv) + '</b></div></div>';
             });
             if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
-            acctHtml += '<div class="yp-idle">Only RRSP/RRIF and LIF/LIRA withdrawals have tax held back at source, and only above the yearly minimum. Non-registered and TFSA never do.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
+            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
             const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
             const body =
                 '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
@@ -6482,7 +6533,7 @@ The numbers in that example are placeholders from a prior year — replace every
 
     // Bar chart for the results top: one stacked bar per year, one colour per account you withdraw from that year,
     // the year's total above the bar. Wider than the screen on purpose: it scrolls sideways (bars keep a readable width).
-    const WD_COLORS = { rrsp: '#2563eb', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
+    const WD_COLORS = { rrsp: '#2563eb', rrif: '#1e3a8a', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
     function withdrawChartSvg(list, ACCS, PA, OA, pn) {
         if (!list.length) return '';
         // Solid lines where the government pensions start (they pay part of the spending, so withdrawals drop after them)
@@ -6746,7 +6797,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('oasMonthlyAmt').value = oasPartial(y).toFixed(2);
     }
     function planSummaryHtml(rows, p, PA, OA, shortAge) {
-        const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+        const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
         const has = v => Math.round(v || 0) !== 0;
         const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
         if (!list.length) return '';
@@ -6971,7 +7022,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
         ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
             .forEach(k => { if (k in s) s[k] = 0; });
-        s.rrifAlready = 'off'; s.rrifConvAmt = 0;
+        s.rrifAlready = 'off'; s.rrifConvAmt = 0; s.rrifConvAge = 71; s.rrifConvList = [];
         s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
         return s;
     }
@@ -7258,7 +7309,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const n = Math.max(rA.length, rB.length), y0 = new Date().getFullYear();
         const annual = getAnnualNetNeed(me), pct = HH.shareMe, nm = hhEsc(hhLabel('me')), ns = hhEsc(hhLabel('sp'));
         const take = r => ['rrspDraw', 'liraDraw', 'rlifUnlockedDraw', 'ftqDraw', 'nonRegDraw', 'tfsaDraw'].reduce((s, k) => s + (r[k] || 0), 0);
-        const acc = r => [['RRSP/RRIF', r.rrspDraw], ['Locked-in', r.liraDraw], ['Unlocked', r.rlifUnlockedDraw], ['FTQ', r.ftqDraw], ['Non-reg.', r.nonRegDraw], ['TFSA', r.tfsaDraw]]
+        const acc = r => [['RRSP', r.rrspOnlyDraw], ['RRIF', r.rrifDraw], ['Locked-in', r.liraDraw], ['Unlocked', r.rlifUnlockedDraw], ['FTQ', r.ftqDraw], ['Non-reg.', r.nonRegDraw], ['TFSA', r.tfsaDraw]]
             .filter(x => (x[1] || 0) > 0.5).map(x => '<span class="hh-ac"><i>' + x[0] + '</i> <span>' + fmt(x[1]) + '</span></span>').join('<span> · </span>');
         const gov = r => (r.qppInc != null ? r.qppInc : 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0);
         const cell = r => r ? '<td><b>' + fmt(take(r)) + '</b><small>' + (acc(r) || '–') + '</small><small><i>' + (r.otherInc > 0 ? 'Benefits, pension &amp; other income' : 'Benefits &amp; pension') + '</i> <span>' + fmt(gov(r)) + '</span></small></td>' : '<td>–</td>';
@@ -8114,7 +8165,7 @@ The numbers in that example are placeholders from a prior year — replace every
     };
 
     // ---- 6. One-page summary ----
-    const ACCS = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+    const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
     function onePageHtml() {
         const f = lastFinalRun, p = lastExportProfile, q = (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o = lastAuditMeta.chosenOasAge;
         const infl = (p.inflationMode || 'none') !== 'none';
