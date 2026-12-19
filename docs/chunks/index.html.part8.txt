@@ -1,4 +1,4 @@
-[index.html lines 2556-2945; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2549-2908; generated piece: copy FIND text from here; the change file names index.html]
     function rulesUpdateWindow(d) { const m = d.getMonth(); return (m === 11 && d.getDate() >= 12) || m <= 2; }
     function oneTapRulesState(today) {
         const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
@@ -261,6 +261,36 @@
         const a = document.getElementById('rrifAlready'), f = document.getElementById('rrifConvFields');
         if (a && f) f.style.display = a.checked ? 'none' : 'block';
     }
+    // Conversion list: rows of { age, amt } (amt in today's dollars, 0 = everything that is left).
+    function rrifAddRow(age, amt) {
+        const box = document.getElementById('rrifConvRows'); if (!box) return;
+        const d = document.createElement('div'); d.className = 'row rrif-row'; d.style.alignItems = 'flex-end';
+        d.innerHTML = '<div><label>At age</label><input type="number" class="rc-age" min="55" max="71" step="1" inputmode="numeric"></div>' +
+            '<div><label>Amount (today\'s dollars)</label><input type="number" class="rc-amt" min="0" step="5000" inputmode="decimal" placeholder="Everything left"></div>' +
+            '<div><button type="button" class="secondary" onclick="rrifDelRow(this)">Remove</button></div>';
+        d.querySelector('.rc-age').value = age > 0 ? age : 65;
+        d.querySelector('.rc-amt').value = amt > 0 ? amt : '';
+        box.appendChild(d);
+    }
+    function rrifDelRow(btn) { const r = btn.closest('.rrif-row'); if (r) r.remove(); }
+    function rrifRowsRead() {
+        return Array.from(document.querySelectorAll('#rrifConvRows .rrif-row')).map(r => ({
+            age: Math.min(71, Math.max(55, parseFloat(r.querySelector('.rc-age').value) || 65)),
+            amt: Math.max(0, parseFloat(r.querySelector('.rc-amt').value) || 0)
+        }));
+    }
+    function rrifRowsLoad(p) {
+        const box = document.getElementById('rrifConvRows'); if (!box) return;
+        box.innerHTML = '';
+        rrifConvListOf(p || {}).forEach(e => rrifAddRow(e.age, e.amt));
+    }
+    // The list the engine uses. Plans saved before the list existed had one age (rrifConvAge) and one optional amount (rrifConvAmt).
+    function rrifConvListOf(p) {
+        let l = (Array.isArray(p.rrifConvList) && p.rrifConvList.length) ? p.rrifConvList : null;
+        if (!l && (p.rrifConvAmt > 0 || (p.rrifConvAge > 0 && p.rrifConvAge < 71))) l = [{ age: p.rrifConvAge || 71, amt: p.rrifConvAmt || 0 }];
+        return (l || []).map(e => ({ age: Math.min(71, Math.max(55, parseFloat(e.age) || 71)), amt: Math.max(0, parseFloat(e.amt) || 0) }))
+            .filter(e => e.age < 71 || e.amt > 0).sort((a, b) => a.age - b.age);
+    }
     function rrifMinFactor(age, rules) {
         if (age < 71) return 1 / (90 - age);
         const r = rules || getDefaultTaxRules();
@@ -329,63 +359,3 @@
     }
     ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
     document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
-    function populateFormRaw(p) {
-        setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
-        document.getElementById('profileName').value = p.name || '';
-        document.getElementById('calcMode').value = p.calcMode || 'single';
-        document.getElementById('currentAge').value = p.currentAge ?? 55;
-        document.getElementById('targetAge').value = p.targetAge ?? 65;
-        document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
-        toggleAlreadyRetired();
-        document.getElementById('spouseAge').value = p.spouseAge ?? 55;
-        document.getElementById('spendFrequency').value = p.spendFrequency ?? 'monthly';
-        document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
-        updateSpendFrequencyLabel();
-        expLoad(p);
-        balLoad(p);
-        leanLoad(p);
-        document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
-        oiLoad(p);
-        hsLoad(p);
-
-        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
-        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
-        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
-        document.getElementById('rrifConvAge').value = p.rrifConvAge > 0 ? p.rrifConvAge : 71;
-        document.getElementById('rrifConvAmt').value = p.rrifConvAmt > 0 ? p.rrifConvAmt : '';
-        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
-        rrifUi();
-        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
-        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
-        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
-        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
-        document.getElementById('contribLira').value = p.contribLira ?? 0;
-        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
-        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
-        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
-        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
-        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
-        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
-        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
-        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
-        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
-        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
-        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
-        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
-        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
-        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
-        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
-        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
-        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
-        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
-        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
-        document.getElementById('inflationMode').value = p.inflationMode || 'none';
-        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
-        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
-        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
-        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
-        toggleInflationFields();
-        setTimeout(updateEventFutureHints, 0);
-        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
-        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
-        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';

@@ -1,4 +1,324 @@
-[index.html lines 6130-6424; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5853-6227; generated piece: copy FIND text from here; the change file names index.html]
+
+    function toggleInflationFields() {
+        const m = document.getElementById('inflationMode').value;
+        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
+    }
+
+    // ---- Live "what is this in future dollars?" hints under each life event ----
+    function updateEventFutureHints() {
+        let p, rules;
+        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
+        const on = (p.inflationMode || 'none') !== 'none';
+        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const setHint = (cardId, hintId, text) => {
+            const card = document.getElementById(cardId);
+            if (!card) return;
+            let el = document.getElementById(hintId);
+            if (!el) {
+                el = document.createElement('span');
+                el.id = hintId;
+                el.className = 'note-text';
+                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
+                card.appendChild(el);
+            }
+            el.textContent = text;
+        };
+        const tl = document.getElementById('tfsaLimitHint');
+        if (tl) {
+            const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
+            const a0 = Math.max(p.targetAge, p.currentAge + 1);
+            tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('event' + i + 'Amount') || {}).value) || 0;
+            const age = parseInt((document.getElementById('event' + i + 'Age') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && age > 0) {
+                text = on ? ('📈 ' + fmt(amt) + ' today\'s dollars ≈ ' + fmt(amt * idx(age)) + ' in future dollars at age ' + age)
+                          : ('Inflation is off, so this stays ' + fmt(amt) + ' at age ' + age);
+            }
+            setHint('eventCard' + i, 'eventHint' + i, text);
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('recur' + i + 'Amount') || {}).value) || 0;
+            const a1 = parseInt((document.getElementById('recur' + i + 'StartAge') || {}).value) || 0;
+            const a2 = parseInt((document.getElementById('recur' + i + 'EndAge') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && a1 > 0 && a2 >= a1) {
+                if (on) {
+                    let total = 0;
+                    for (let a = a1; a <= a2; a++) total += amt * idx(a);
+                    text = '📈 ' + fmt(amt) + '/yr today ≈ ' + fmt(amt * idx(a1)) + '/yr at age ' + a1 + (a2 > a1 ? ' rising to ' + fmt(amt * idx(a2)) + '/yr at age ' + a2 : '') + ' — about ' + fmt(total) + ' in total (vs ' + fmt(amt * (a2 - a1 + 1)) + ' in today\'s dollars)';
+                } else {
+                    text = 'Inflation is off, so this stays ' + fmt(amt) + '/yr';
+                }
+            }
+            setHint('recurCard' + i, 'recurHint' + i, text);
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationPct)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+    document.addEventListener('change', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationMode|inflationPct|calcMode)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+
+    // "I am already retired": the plan starts now, at the current age, with today's balances.
+    function toggleAlreadyRetired() {
+        const on = document.getElementById('alreadyRetired').checked;
+        const t = document.getElementById('targetAge');
+        const room = document.querySelector('label[for="tfsaRoomNow"]');
+        document.getElementById('alreadyRetiredNote').style.display = on ? 'block' : 'none';
+        if (on) {
+            t.value = document.getElementById('currentAge').value;
+            t.disabled = true;
+            if (room) room.textContent = 'Unused TFSA contribution room today ($) — see CRA My Account:';
+        } else {
+            t.disabled = false;
+            if (room) room.textContent = 'Unused TFSA room when you retire ($, 0 if your TFSA is full)';
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'currentAge' && document.getElementById('alreadyRetired').checked) document.getElementById('targetAge').value = e.target.value;
+    });
+
+    // ---- Find the highest spending the plan can sustain ----
+    // 1) Deterministic: highest spending with no shortfall at your assumed (average) return.
+    // 2) Monte Carlo: highest spending that still succeeds in at least the chosen share of
+    //    simulated futures (same random numbers every test so the search is repeatable).
+    // Everything else stays as calculated: events, balances, QPP/OAS ages, inflation, rules.
+    async function findMaxSpending() {
+        const box = document.getElementById('maxSpendBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p0 = lastExportProfile, rules = getTaxRules();
+        const qa = lastAuditMeta.chosenQppAge, oa = lastAuditMeta.chosenOasAge;
+        const target = (parseFloat(document.getElementById('maxSpendTarget').value) || 85) / 100;
+        const avg = p0.returnModel === 'montecarlo' ? p0.mcAvgReturn : p0.returnPost;
+        const vol = p0.mcVolatility > 0 ? p0.mcVolatility : 8;
+        const base = p0.spendAmount;
+        const unit = freqWord(p0.spendFrequency);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const mk = (f, over) => Object.assign({}, p0, { spendAmount: base * f }, over);
+        const yieldUi = () => new Promise(r => setTimeout(r, 15));
+        const status = (t) => { box.innerHTML = '<p class="note-text">⏳ ' + t + '</p>'; };
+        const origRandom = Math.random;
+        const seeded = () => { let a = 123456789; Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+        try {
+            // 1) deterministic
+            status('Testing your plan at your average return…');
+            await yieldUi();
+            const okFlat = (f) => runSimulation(mk(f, { returnModel: 'flat', returnPost: avg }), qa, oa, rules).depletionAge === null;
+            let lo = 0.2, hi = 3.0;
+            if (!okFlat(lo)) { box.innerHTML = '<p class="note-text">Even 20% of your current spending runs short — the plan cannot be sustained as entered.</p>'; return; }
+            for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (okFlat(mid)) lo = mid; else hi = mid; }
+            const fDet = lo;
+            // 2) Monte Carlo
+            const trials = 200;
+            const succ = (f) => { seeded(); return runMonteCarlo(mk(f, { returnModel: 'montecarlo', mcAvgReturn: avg, mcVolatility: vol }), qa, oa, rules, trials).successRate; };
+            status('Testing your current spending in ' + trials + ' simulated futures…');
+            await yieldUi();
+            const sNow = succ(1);
+            let mlo = fDet * 0.35, mhi = Math.max(fDet * 1.1, 1.05), fMc = null, sFinal = null;
+            status('Searching for the spending that gives ' + Math.round(target * 100) + '% success (about 8 steps)…');
+            await yieldUi();
+            if (succ(mlo) < target) { fMc = null; }
+            else if (succ(mhi) >= target) { fMc = mhi; sFinal = succ(mhi); }
+            else {
+                for (let i = 0; i < 9; i++) {
+                    status('Searching… step ' + (i + 1) + ' of 9');
+                    await yieldUi();
+                    const mid = (mlo + mhi) / 2;
+                    if (succ(mid) >= target) mlo = mid; else mhi = mid;
+                }
+                fMc = mlo; sFinal = succ(mlo);
+            }
+            const line = (label, f) => {
+                const per = base * f;
+                const yr = getAnnualNetNeed(Object.assign({}, p0, { spendAmount: per }));
+                return '<tr><td style="text-align:left;">' + label + '</td><td>' + fmt(per) + '/' + unit + '</td><td>' + fmt(per * (unit === 'week' ? 52 / 12 : 1)) + '/mo</td><td>' + fmt(yr) + '/yr</td></tr>';
+            };
+            const diff = (f) => { const pct = Math.round((f - 1) * 100); return pct === 0 ? 'about what you entered' : (pct > 0 ? pct + '% more than' : Math.abs(pct) + '% less than') + ' what you entered'; };
+            let html = '<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;"><strong>🎯 Highest sustainable spending (today\'s dollars)</strong>' +
+                '<div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;"><tr style="text-align:right;"><th style="text-align:left;"></th><th>Per ' + unit + '</th><th>Per month</th><th>Per year</th></tr>' +
+                line('You entered', 1) + line('No shortfall at ' + avg + '% return', fDet) +
+                (fMc !== null ? line('≥' + Math.round(target * 100) + '% of futures succeed', fMc) : '') + '</table></div>' +
+                '<p style="font-size:13px; margin:8px 0 4px;">• At <strong>' + fmt(base) + '/' + unit + '</strong> your plan succeeds in <strong>' + Math.round(sNow * 100) + '%</strong> of ' + trials + ' simulated futures (average return ' + avg + '%, volatility ' + vol + '%).</p>' +
+                (fMc !== null ? '<p style="font-size:13px; margin:4px 0;">• To reach <strong>' + Math.round(target * 100) + '%</strong> success you could spend about <strong>' + fmt(base * fMc) + '/' + unit + '</strong> — ' + diff(fMc) + (sFinal !== null ? ' (tested success: ' + Math.round(sFinal * 100) + '%)' : '') + '.</p>' : '<p style="font-size:13px; margin:4px 0;">• Even 35% of the no-shortfall amount does not reach ' + Math.round(target * 100) + '% success at this volatility.</p>') +
+                '<span class="note-text">Uses your current events, balances, QPP/OAS start ages (' + qa + '/' + oa + '), inflation and tax rules. The spending is held at this level (rising with inflation) for the whole plan. Monte Carlo uses ' + trials + ' futures with the same random numbers each test, so results repeat but are estimates. Set your volatility on the Returns screen (8–10% is typical for a balanced portfolio).</span></div>';
+            box.innerHTML = html;
+        } finally {
+            Math.random = origRandom;
+        }
+    }
+
+    // mode: 'summary' = totals only (Level 1); 'purposes' = every withdrawal's purpose (Level 2);
+    // omitted = exactly what is on screen (so purposes appear only if the user has expanded them).
+    function exportSchedulePdf(mode) {
+        if (!lastFinalRun) {
+            alert('Calculate a plan first, then export.');
+            return;
+        }
+        const classes = [];
+        if (mode === 'summary') classes.push('print-summary');
+        else if (mode === 'purposes') classes.push('print-purposes');
+        else if (purposesAreOpen()) classes.push('print-key');
+        classes.forEach(c => document.body.classList.add(c));
+        // Closed <details> don't print, so open them for the print and restore afterwards.
+        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
+        wasOpen.forEach(([d]) => { d.open = true; });
+        const cleanup = () => {
+            wasOpen.forEach(([d, o]) => { d.open = o; });
+            ['print-summary', 'print-purposes', 'print-key'].forEach(c => document.body.classList.remove(c));
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        // Some mobile browsers never report afterprint; don't leave the page stuck in print mode.
+        setTimeout(cleanup, 60000);
+    }
+
+    // ============================================================
+    // UI LAYER (v29) — navigation, collapsible cards, and the
+    // mobile-first results view. Presentation only: nothing here
+    // changes any calculation; it reads the finished simulation.
+    // ============================================================
+    function toggleMenu(force) {
+        const m = document.getElementById('toolMenu'), b = document.getElementById('menuBtn');
+        const open = (typeof force === 'boolean') ? force : m.hasAttribute('hidden');
+        if (open) m.removeAttribute('hidden'); else m.setAttribute('hidden', '');
+        if (open && typeof refreshLoadItem === 'function') refreshLoadItem();
+        b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    function closeMenu() { toggleMenu(false); }
+    // ---- Back button in the top bar ----
+    // Every screen (steps 1 to 7: You, Money, Returns, Results, Load scenario, Tax rules, Life events) records where you
+    // came from; "← Back" in the header returns there (or to the previous step), and closes the menu first if it is open.
+    // Hidden only on the first screen when there is nowhere to go back to.
+    const NAV_HIST = [];
+    let navBackBusy = false;
+    function navActiveStep() { const a = document.querySelector('.question-step.active'); return a ? parseInt(a.dataset.step, 10) : 1; }
+    function navBackUi() {
+        const b = document.getElementById('navBackBtn'); if (!b) return;
+        b.hidden = !(NAV_HIST.length || navActiveStep() > 1);
+    }
+    function navBack() {
+        const m = document.getElementById('toolMenu');
+        if (m && !m.hasAttribute('hidden')) { closeMenu(); return; }
+        const cur = navActiveStep();
+        let to = NAV_HIST.length ? NAV_HIST.pop() : (cur > 1 && cur <= 4 ? cur - 1 : 1);
+        while (to === cur && NAV_HIST.length) to = NAV_HIST.pop();
+        navBackBusy = true;
+        try { showStep(to); } finally { navBackBusy = false; }
+        navBackUi();
+    }
+    (function () {
+        const orig = showStep;
+        showStep = function (step) {
+            const cur = navActiveStep();
+            if (!navBackBusy && cur !== step) { NAV_HIST.push(cur); if (NAV_HIST.length > 30) NAV_HIST.shift(); }
+            const out = orig.apply(this, arguments);
+            navBackUi();
+            return out;
+        };
+        setTimeout(navBackUi, 0);
+    })();
+
+
+    function updateStepper(step) {
+        document.querySelectorAll('.step-pill').forEach(b => {
+            const n = parseInt(b.dataset.pill, 10);
+            b.classList.toggle('active', n === step);
+            b.classList.toggle('done', step <= 4 && n < step);
+            if (n === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current');
+        });
+        const st = document.getElementById('stepper');
+        if (st) st.classList.toggle('tools-mode', step > 4);
+        const f = document.getElementById('progressFill');
+        if (f && step <= 4) f.style.width = (step / 4 * 100) + '%';
+    }
+
+    function goStep(n) {
+        if (n === 4) {
+            if (lastFinalRun) showStep(4); else calculateRetirementPlan();
+        } else {
+            showStep(n);
+        }
+    }
+
+    // ---- Collapsible account / event cards --------------------------------
+    function cardIsCollapsed(card) { return card.classList.contains('collapsed'); }
+    function setCardCollapsed(card, collapsed) {
+        card.classList.toggle('collapsed', collapsed);
+        const h = card.firstElementChild;
+        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (collapsed) refreshCardSummary(card);
+    }
+    function setAllCards(open, scopeSel) {
+        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
+    }
+    function fmtInputMoney(id, v) {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+        if (/Balance|Amount|current|Salary|Amt|Draw|Rrsp|Tfsa|NonReg|Lira|Ftq/i.test(id)) return '$' + Math.round(n).toLocaleString() + (/Monthly/i.test(id) ? '/mo' : '');
+        return String(n);
+    }
+    function cardSummary(card) {
+        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+        if (gq) {
+            const sp = gq.id.indexOf('spouse') === 0;
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
+            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
+        }
+        if (/^(eventCard|recurCard)/.test(idm)) {
+            const nm = card.querySelector('input[type="text"]');
+            const am = card.querySelector('input[type="number"]');
+            const amt = am ? parseFloat(am.value) : 0;
+            const name = nm ? nm.value.trim() : '';
+            if (!(amt > 0) && !name) return 'Not used';
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
+            return nums.length ? 'Not used' : '';
+        }
+        let s = fmtInputMoney(first.id, first.value);
+        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
+        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
+        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
+        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
+        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
+        return s;
+    }
+    function refreshCardSummary(card) {
+        const el = card.querySelector(':scope > h4 .ch-sum');
+        if (el) el.textContent = cardSummary(card);
+    }
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // One plain sentence under each account name: what it is and where to find the number.
+    const ACCT_HELP = [
+            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
+            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
+            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
+            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
+            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
+            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
+            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
+            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
+            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
+            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
+    ];
     function updateReturnPresets() {
         const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
         document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
@@ -54,243 +374,3 @@
         if (a) a.classList.toggle('active', v !== 'table');
         if (b) b.classList.toggle('active', v === 'table');
     }
-
-    // Tap a bar in the withdrawal chart: show the year cards, open that year and scroll to it.
-    function goToYear(age) {
-        if (scheduleView === 'table') setScheduleView('cards');
-        const el = document.getElementById('yp-' + age);
-        if (!el) return;
-        el.open = true;
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        el.classList.add('yp-flash'); setTimeout(() => el.classList.remove('yp-flash'), 1600);
-    }
-
-    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
-    function heroIcon(level) {
-        if (level === 'all') return '';
-        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
-        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
-        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Money runs out' : 'Some risk';
-        return '<svg class="hero-ico" viewBox="0 0 48 48" role="img" aria-label="' + lab + '"><circle cx="24" cy="24" r="23" fill="' + c + '"/><path d="' + d + '" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-    }
-
-    function fmtCompact(n) {
-        const a = Math.abs(n), sign = n < 0 ? '-' : '';
-        if (a >= 1e6) return sign + '$' + (a / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
-        if (a >= 1e4) return sign + '$' + Math.round(a / 1e3) + 'k';
-        return sign + '$' + Math.round(a).toLocaleString();
-    }
-    function rowTotalBalance(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
-
-    function balanceChartSvg(rows, shortAge) {
-        const W = 340, H = 160, padL = 10, padR = 10, padT = 22, padB = 24;
-        if (!rows.length) return '';
-        const vals = rows.map(rowTotalBalance);
-        const maxV = Math.max.apply(null, vals.concat([1]));
-        const n = rows.length;
-        const x = i => padL + (W - padL - padR) * (n === 1 ? 0.5 : i / (n - 1));
-        const y = v => padT + (H - padT - padB) * (1 - Math.max(0, v) / maxV);
-        let line = '';
-        vals.forEach((v, i) => { line += (i ? ' L ' : 'M ') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); });
-        const area = line + ' L ' + x(n - 1).toFixed(1) + ' ' + (H - padB) + ' L ' + x(0).toFixed(1) + ' ' + (H - padB) + ' Z';
-        const peakI = vals.indexOf(maxV);
-        let marker = '';
-        if (shortAge !== null && shortAge !== undefined) {
-            const si = rows.findIndex(r => r.age === shortAge);
-            if (si >= 0) {
-                const sx = x(si).toFixed(1);
-                const anchor = si > n * 0.65 ? 'end' : 'start';
-                marker = '<line x1="' + sx + '" y1="' + padT + '" x2="' + sx + '" y2="' + (H - padB) + '" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>' +
-                    '<text x="' + sx + '" y="' + (padT - 6) + '" font-size="10" font-weight="700" fill="#dc2626" text-anchor="' + anchor + '">Short at ' + shortAge + '</text>';
-            }
-        }
-        const peakAnchor = peakI > n * 0.7 ? 'end' : (peakI < n * 0.15 ? 'start' : 'middle');
-        return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Portfolio balance by age">' +
-            '<defs><linearGradient id="bcGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.35"/><stop offset="100%" stop-color="#06b6d4" stop-opacity="0.03"/></linearGradient></defs>' +
-            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
-            '<path d="' + area + '" fill="url(#bcGrad)"/>' +
-            '<path d="' + line + '" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
-            marker +
-            '<circle cx="' + x(peakI).toFixed(1) + '" cy="' + y(maxV).toFixed(1) + '" r="3.5" fill="#fff" stroke="#2563eb" stroke-width="2"/>' +
-            '<text x="' + x(peakI).toFixed(1) + '" y="' + (y(maxV) - 7).toFixed(1) + '" font-size="10" font-weight="700" fill="#1e293b" text-anchor="' + peakAnchor + '">Peak ' + fmtCompact(maxV) + '</text>' +
-            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">Age ' + rows[0].age + '</text>' +
-            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">Age ' + rows[n - 1].age + ' · ' + fmtCompact(vals[n - 1]) + '</text>' +
-            '</svg>';
-    }
-
-    function yearCardsHtml(rows, p, annualTarget) {
-        const ACC = [['rrsp', 'RRSP / RRIF', 'rrspDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
-                     ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const BAL = [['RRSP / RRIF', 'simRrsp'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
-        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
-        const has = v => Math.round(v || 0) !== 0;
-        return rows.map(r => {
-            const tgt = (r.targetSpend ?? annualTarget);
-            const evt = r.eventTotalThisYear || 0;
-            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
-            const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
-            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
-            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
-            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
-            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
-            const unlock = r.rlifTransferThisYear || 0;
-            const ulPct = Math.round(p.rlifUnlockPct || 50);
-            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RRSP / RRIF';
-            // Step 1: what to take out, and what each piece is for.
-            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
-            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
-            // Totals per purpose stay the same; only which account pays what changes.
-            const pu = (function (src) {
-                const out = {};
-                ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
-                const WHT = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-                const keys = ACC.map(a => a[0]).filter(k => out[k]);
-                keys.forEach(k => {
-                    let need = (WHT[k] || 0) - (out[k].tax || 0);
-                    if (need <= 0.5) return;
-                    ['income', 'event', 'transfer'].forEach(pp => {
-                        keys.forEach(j => {
-                            if (j === k || need <= 0.005) return;
-                            const spare = (out[j].tax || 0) - (WHT[j] || 0);
-                            const x = Math.min(need, spare, out[k][pp] || 0);
-                            if (!(x > 0.005)) return;
-                            out[k][pp] -= x; out[k].tax = (out[k].tax || 0) + x;
-                            out[j][pp] = (out[j][pp] || 0) + x; out[j].tax -= x;
-                            need -= x;
-                        });
-                    });
-                });
-                return out;
-            })(r.purposes || {});
-            const SPLD = 'bellDraw', SPLB = 'simBellBal';
-            const accLines = fn => {
-                const out = [];
-                ACC.forEach(a => {
-                    const v = fn(a[0]); if (!has(v)) return;
-                    if (a[0] === 'lira' && (has(r[SPLB]) || has(r[SPLD])) && (r.liraDraw || 0) > 0) {
-                        const sh = Math.min(1, (r[SPLD] || 0) / r.liraDraw);
-                        if (sh > 0.0005) out.push(['Bell pension', v * sh]);
-                        if (sh < 0.9995) out.push(['LIRA', v * (1 - sh)]);
-                    } else out.push([a[1], v]);
-                });
-                return out;
-            };
-            const sumP = f => ACC.reduce((t, a) => t + (pu[a[0]] ? (pu[a[0]][f] || 0) : 0), 0);
-            const frm = arr => arr.map(x => R('From ' + x[0], x[1], true)).join('');
-            const living = Math.min(r.actualNetTakeHome, tgt);
-            // 1) Spending
-            const genPen = Math.max(0, living - sumP('income'));
-            let s1 = R('Everyday spending', living) + (r.leanCut > 0 ? R('Lean year: cut ' + Math.round(r.leanCut * 100) + '% after a losing year, saves ' + fmtNum(r.leanSaved), null, true) : '') + ((r.leanSkipped || []).map(e => R('Skipped (lean year): ' + e.name, e.amount, true)).join('')) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
-            if (has(evt)) {
-                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
-                const evPen = Math.max(0, evt - sumP('event'));
-                s1 += R('One-time costs', evt);
-                det.forEach(e => {
-                    const sh = (e.future || 0) / dsum;
-                    s1 += R(escHtml(e.name), evt * sh, true);
-                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
-                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
-                });
-            }
-            // 2) Taxes
-            const taxPen = Math.max(0, taxBill - sumP('tax'));
-            const WH = { rrsp: r.whtRrsp, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-            const whLines = accLines(k => WH[k] || 0);
-            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
-            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
-            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
-            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
-            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
-            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
-            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
-            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
-                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
-            }
-            // 3) Moved or reinvested
-            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
-            const dTot = dest.reduce((t, d) => t + d[1], 0);
-            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
-            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
-            const penMove = Math.max(0, dTot - srcTot);
-            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
-            let s3 = '';
-            srcLines.forEach(x => {
-                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
-                else s3 += R(x[0] + ' (moved on)', x[1]);
-            });
-            if (has(unlock)) s3 += R(unlockTxt, unlock);
-            const moveTot = toTfsa + toNon + unlock;
-            // ---- Account-first "Do this" view ----
-            const AB = {};
-            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
-            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
-            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
-            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
-            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
-            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
-            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
-            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
-            if (has(toNon)) blk('Non-registered savings').recv += toNon;
-            if (has(unlock)) {
-                const PN = 'Bell pension (DC)';
-                blk('Unlocked RRSP / RRIF').recv += unlock;
-                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
-                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
-            }
-            const balOf = lbl => {
-                const L = r[SPLB] || 0;
-                if (lbl === 'RRSP / RRIF') return r.simRrsp; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
-                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
-                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
-                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
-            };
-            const order = ['RRSP / RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
-            const trDen = srcTot + penMove;
-            let acctHtml = '';
-            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
-            if (has(pens)) {
-                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
-                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
-                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
-                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
-            }
-            const idle = [];
-            const splitOn = has(r[SPLB]) || has(r[SPLD]);
-            order.forEach(lbl => {
-                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
-                const x = AB[lbl];
-                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
-                const bv = balOf(lbl);
-                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
-                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
-                if (has(x.evt)) {
-                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
-                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
-                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
-                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
-                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
-                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
-                            const whoTxt = who;
-                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
-                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
-                        }
-                    });
-                }
-                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
-                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
-                if (has(x.tr)) {
-                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
-                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
-                }
-                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
-                if (has(x.recv) && trDen > 0) {
-                    const dd = dest.find(d => d[0] === lbl);
-                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
-                }
-                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });

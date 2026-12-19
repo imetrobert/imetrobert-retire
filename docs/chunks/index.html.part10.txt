@@ -1,4 +1,58 @@
-[index.html lines 3333-3676; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3301-3628; generated piece: copy FIND text from here; the change file names index.html]
+
+    // Run fn with a fixed random stream so the same inputs always give the same result (and different
+    // scenarios face the same random markets). Restores the real random source afterwards.
+    let mcSeedShift = 0, mcRerunN = 0;   // bumped by the Re-run another scenario button; both reset by Show my plan
+    function withRepeatableRandom(enabled, fn) {
+        if (!enabled) return fn();
+        const saved = Math.random;
+        let a = (0x2F6B1D + mcSeedShift * 0x9E3779B1) | 0;
+        Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+        try { return fn(); } finally { Math.random = saved; }
+    }
+
+    // ---- Import from the ETF tracker ----
+    // The tracker's "Send to retirement planner" export carries today's market
+    // value per account and the non-registered gain against real ACB. Nothing
+    // is applied until it has been previewed and each figure ticked.
+    const TRACKER_FORMAT = 'etf-tracker-portfolio';
+    const TRACKER_FIELDS = [
+        { key: 'currentRrsp', id: 'currentRrsp', label: 'RRSP / RRIF balance', kind: 'money' },
+        { key: 'currentTfsa', id: 'currentTfsa', label: 'TFSA balance', kind: 'money' },
+        { key: 'liraBalance', id: 'liraBalance', label: 'LIRA / LIF balance (Bell DC pension not included)', kind: 'money' },
+        { key: 'currentNonReg', id: 'currentNonReg', label: 'Non-registered balance', kind: 'money' },
+        { key: 'nonRegCapitalGainsPct', id: 'nonRegCapitalGainsPct', label: 'Non-registered unrealized gain (% of value)', kind: 'pct', optional: true, missing: 'No cost basis in the tracker' },
+        { key: 'bellDcBalance', id: 'bellDcBalance', label: 'Bell Canada DC pension balance', kind: 'money', optional: true, missing: 'No Bell DC snapshot in the tracker' },
+        { key: 'contribBellDc', id: 'contribBellDc', label: 'Bell DC annual contribution (you + Bell)', kind: 'money', optional: true, missing: 'No contribution figure in the tracker' },
+        { key: 'nonRegYieldPct', id: 'nonRegYieldPct', label: 'Non-registered taxable income each year (% of balance)', kind: 'pct', optional: true, max: 10, missing: 'No statement income in the tracker' },
+        { key: 'mcVolatility', id: 'mcVolatility', label: 'Monte Carlo volatility, measured from your holdings (%)', kind: 'pct', optional: true, max: 40, missing: 'Not measured yet', note: 'used when the return model is Monte Carlo; also locks the volatility to your portfolio\'s history' }
+    ];
+    let pendingTrackerImport = null;
+
+    function trackerFmt(kind, v) {
+        if (v === null || v === undefined || isNaN(v)) return '—';
+        return kind === 'pct' ? (Math.round(v * 100) / 100) + '%' : '$' + Math.round(v).toLocaleString();
+    }
+
+    function validateTrackerImport(obj) {
+        const errors = [];
+        if (!obj || typeof obj !== 'object') return { errors: ['that is not a portfolio export'] };
+        if (obj.format !== TRACKER_FORMAT) return { errors: ['this is not an ETF-tracker portfolio export (missing "format": "' + TRACKER_FORMAT + '")'] };
+        if (obj.version !== 1) errors.push('unsupported export version ' + obj.version);
+        const pl = obj.planner;
+        if (!pl || typeof pl !== 'object') return { errors: ['the export has no "planner" section'] };
+        const values = {};
+        TRACKER_FIELDS.forEach(f => {
+            const v = pl[f.key];
+            // Optional fields may be absent (an older export) or null (the tracker has nothing to say).
+            if (f.optional && (v === null || v === undefined)) { values[f.key] = null; return; }
+            if (typeof v !== 'number' || !isFinite(v) || v < 0) { errors.push(f.key + ' must be a number of 0 or more'); return; }
+            const cap = f.max || 100;
+            if (f.kind === 'pct' && v > cap) { errors.push(f.key + ' can\'t be over ' + cap); return; }
+            values[f.key] = v;
+        });
+        return { errors, values };
+    }
 
     function loadTrackerFile(input) {
         const file = input.files && input.files[0];
@@ -273,73 +327,3 @@
         });
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
-
-    function editProfile() { showStep(1); }
-
-    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
-    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
-
-    function getFormProfile() {
-        // Reuse the id of whatever profile is currently loaded so repeated
-        // "Save" clicks while working through the wizard update the SAME
-        // archived entry instead of creating a pile of partial in-progress
-        // saves. A new id is only minted the first time this browser saves,
-        // or after "New Scenario" is used to intentionally start a fresh one.
-        let existingId = null;
-        try {
-            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            if (existing && existing.id) existingId = existing.id;
-        } catch (e) { /* fall through to minting a new id */ }
-
-        return {
-            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
-            timestamp: new Date().toLocaleString(),
-            timestampMs: Date.now(),
-            name: (document.getElementById('profileName').value || '').trim(),
-            calcMode: document.getElementById('calcMode').value,
-            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
-            alreadyRetired: document.getElementById('alreadyRetired').checked,
-            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
-            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
-            spendFrequency: document.getElementById('spendFrequency').value,
-            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
-            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
-            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
-            ...hsProfile(),
-            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
-
-            currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
-            contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
-            currentTfsa: parseFloat(document.getElementById('currentTfsa').value) || 0,
-            contribTfsa: parseFloat(document.getElementById('contribTfsa').value) || 0,
-            liraJurisdiction: document.getElementById('liraJurisdiction').value,
-            liraBalance: parseFloat(document.getElementById('liraBalance').value) || 0,
-            contribLira: parseFloat(document.getElementById('contribLira').value) || 0,
-            bellDcBalance: parseFloat(document.getElementById('bellDcBalance').value) || 0,
-            contribBellDc: parseFloat(document.getElementById('contribBellDc').value) || 0,
-            lifMaxPct: parseFloat(document.getElementById('lifMaxPct').value) || 0,
-            rlifUnlockEnabled: document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0),
-            rlifUnlockAgeEntered: parseFloat(document.getElementById('rlifUnlockAge').value) || 65,
-            rlifUnlockAge: Math.max(55, parseFloat(document.getElementById('rlifUnlockAge').value) || 65, document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0)),
-            rlifUnlockPct: Math.min(50, Math.max(0, parseFloat(document.getElementById('rlifUnlockPct').value) || 0)),
-            ftqBalance: parseFloat(document.getElementById('ftqBalance').value) || 0,
-            contribFtq: parseFloat(document.getElementById('contribFtq').value) || 0,
-            currentNonReg: parseFloat(document.getElementById('currentNonReg').value) || 0,
-            contribNonReg: parseFloat(document.getElementById('contribNonReg').value) || 0,
-            nonRegCapitalGainsPct: (function () { const v = parseFloat(document.getElementById('nonRegCapitalGainsPct').value); return isNaN(v) ? 70 : v; })(),
-            nonRegYieldPct: (function () { const v = parseFloat(document.getElementById('nonRegYieldPct').value); return isNaN(v) ? 2 : v; })(),
-            taxFundingOrder: document.getElementById('taxFundingOrder').value || 'nonreg',
-            livesAlone: document.getElementById('livesAlone').value || 'yes',
-            tfsaMaxMode: document.getElementById('tfsaMaxMode').value || 'off',
-            tfsaClawbackGuard: document.getElementById('tfsaClawbackGuard').value || 'on',
-            tfsaSkipLossYears: document.getElementById('tfsaSkipLossYears').value || 'off',
-            tfsaRoomNow: parseFloat(document.getElementById('tfsaRoomNow').value) || 0,
-            cgMethod: document.getElementById('cgMethod').value || 'tracked',
-            inflationMode: document.getElementById('inflationMode').value || 'none',
-            inflationPct: parseFloat(document.getElementById('inflationPct').value) || 0,
-            returnBasis: document.getElementById('returnBasis').value || 'nominal',
-            showRealDollars: document.getElementById('showRealDollars').value === 'today',
-            rregopIndexPct: (function () { const v = parseFloat(document.getElementById('rregopIndexPct').value); return isNaN(v) ? 50 : v; })(),
-            extraRegAmt: parseFloat(document.getElementById('extraRegAmt').value) || 0,
-            extraRegStartAge: parseInt(document.getElementById('extraRegStartAge').value) || 0,
-            extraRegEndAge: parseInt(document.getElementById('extraRegEndAge').value) || 0,
