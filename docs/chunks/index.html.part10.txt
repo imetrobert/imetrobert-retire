@@ -1,329 +1,400 @@
-[index.html lines 3301-3628; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2990-3388; generated piece: copy FIND text from here; the change file names index.html]
+        function moveList(s) {
+            const out = [];
+            const add = (from, to, r) => out.push({ from: from, to: to, status: r.status, reasons: r.reasons || [] });
+            add('RRSP', 'RRIF', s.hasRrsp ? { status: 'eligible', reasons: ['Any age: a direct transfer, not income. The RRSP must mature by December 31 of the year you turn 71; turning it into a RRIF is this planner\'s default, not the only option (an annuity or taking it as cash are others).'] } : { status: 'blocked', reasons: ['No RRSP balance.'] });
+            add('RRIF', 'RRSP', { status: 'notmodelled', reasons: ['Not modelled. A qualifying direct transfer of RRIF money above the yearly minimum back into an RRSP can be allowed in some cases, when the owner is not over 71 at the end of the year. This planner does not do it, and it is not shown as prohibited. The minimum itself cannot be transferred.'] });
+            if (s.quebecLira) {
+                add('Quebec LIRA', 'Quebec LIF', { status: 'eligible', reasons: ['Stays locked in; the LIF minimum (and any maximum) applies.'] });
+                add('Quebec LIRA or LIF', 'RRSP or RRIF', { status: 'blocked', reasons: ['No standard direct transfer: Quebec locked-in money stays locked in (a LIRA becomes a LIF). A taxable cash withdrawal, where one is allowed, is a different thing from a direct transfer.'] });
+            }
+            if (s.federalLocked) {
+                const r = rlifUnlockCheck(s.rlif || {});
+                add('Federal LIRA/LIF', 'RLIF, then RRSP or RRIF (up to 50%)', r);
+            }
+            if (s.bell) {
+                const r = bellExitCheck(s.bell);
+                add('Bell DC pension', 'LIRA/LIF (leaving the pension)', r);
+                add('Bell DC pension', 'RRSP or RRIF', { status: 'blocked', reasons: ['Not a direct move: it goes to a locked-in account first.'] });
+            }
+            return out;
+        }
+        // Ranking: only feasible, complete scenarios compete; best = the most left to family after tax.
+        // c: {id, funded:boolean, incomplete:[...], estate:number}. Returns ids ranked, rejected [{id, why}].
+        function rank(cands) {
+            const ranked = [], rejected = [];
+            cands.forEach(c => {
+                if (c.incomplete && c.incomplete.length) rejected.push({ id: c.id, why: 'incomplete: ' + c.incomplete.join(', ') });
+                else if (c.blocked) rejected.push({ id: c.id, why: c.blocked });
+                else if (!c.funded) rejected.push({ id: c.id, why: 'does not fund your spending' });
+                else ranked.push(c);
+            });
+            ranked.sort((a, b) => b.estate - a.estate);
+            return { ranked: ranked.map(c => c.id), rejected: rejected };
+        }
+        return { RRSP_MATURITY_AGE, minAgeJan1, rrifMinimumDue, rrspMustMature, daysBetween, rlifUnlockCheck, bellExitCheck, moveList, rank };
+    })();
 
-    // Run fn with a fixed random stream so the same inputs always give the same result (and different
-    // scenarios face the same random markets). Restores the real random source afterwards.
-    let mcSeedShift = 0, mcRerunN = 0;   // bumped by the Re-run another scenario button; both reset by Show my plan
-    function withRepeatableRandom(enabled, fn) {
-        if (!enabled) return fn();
-        const saved = Math.random;
-        let a = (0x2F6B1D + mcSeedShift * 0x9E3779B1) | 0;
-        Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-        try { return fn(); } finally { Math.random = saved; }
+    // Withholding tax: what your financial institution deducts IMMEDIATELY
+    // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
+    // withdrawal (RRSP/RRIF/LIF above its minimum, or FTQ). It's a
+    // prepayment credited against the year's real tax bill (already in
+    // "Est. Tax" below) — it doesn't add to what you owe, but it does mean
+    // less cash lands in your account the moment you withdraw. Combined
+    // Quebec rates (reduced federal + flat 14% Quebec provincial, per
+    // Revenu Québec): 19% up to $5,000, 24% from $5,001–$15,000, 29% above
+    // $15,000, applied to the WHOLE payment (not marginally). Applied per
+    // account/institution, since different accounts (LIRA, personal RRSP,
+    // FTQ) are usually held separately and each institution withholds based
+    // only on what IT is paying out.
+    function calcWithholdingTax(amount, rules) {
+        if (amount <= 0) return 0;
+        const r = rules || getDefaultTaxRules();
+        const fed = amount <= r.withholdingTier1Max ? r.withholdingFedRate1
+                  : amount <= r.withholdingTier2Max ? r.withholdingFedRate2
+                  : r.withholdingFedRate3;
+        return amount * (fed + r.withholdingQcRate);
     }
 
-    // ---- Import from the ETF tracker ----
-    // The tracker's "Send to retirement planner" export carries today's market
-    // value per account and the non-registered gain against real ACB. Nothing
-    // is applied until it has been previewed and each figure ticked.
-    const TRACKER_FORMAT = 'etf-tracker-portfolio';
-    const TRACKER_FIELDS = [
-        { key: 'currentRrsp', id: 'currentRrsp', label: 'RRSP / RRIF balance', kind: 'money' },
-        { key: 'currentTfsa', id: 'currentTfsa', label: 'TFSA balance', kind: 'money' },
-        { key: 'liraBalance', id: 'liraBalance', label: 'LIRA / LIF balance (Bell DC pension not included)', kind: 'money' },
-        { key: 'currentNonReg', id: 'currentNonReg', label: 'Non-registered balance', kind: 'money' },
-        { key: 'nonRegCapitalGainsPct', id: 'nonRegCapitalGainsPct', label: 'Non-registered unrealized gain (% of value)', kind: 'pct', optional: true, missing: 'No cost basis in the tracker' },
-        { key: 'bellDcBalance', id: 'bellDcBalance', label: 'Bell Canada DC pension balance', kind: 'money', optional: true, missing: 'No Bell DC snapshot in the tracker' },
-        { key: 'contribBellDc', id: 'contribBellDc', label: 'Bell DC annual contribution (you + Bell)', kind: 'money', optional: true, missing: 'No contribution figure in the tracker' },
-        { key: 'nonRegYieldPct', id: 'nonRegYieldPct', label: 'Non-registered taxable income each year (% of balance)', kind: 'pct', optional: true, max: 10, missing: 'No statement income in the tracker' },
-        { key: 'mcVolatility', id: 'mcVolatility', label: 'Monte Carlo volatility, measured from your holdings (%)', kind: 'pct', optional: true, max: 40, missing: 'Not measured yet', note: 'used when the return model is Monte Carlo; also locks the volatility to your portfolio\'s history' }
-    ];
-    let pendingTrackerImport = null;
-
-    function trackerFmt(kind, v) {
-        if (v === null || v === undefined || isNaN(v)) return '—';
-        return kind === 'pct' ? (Math.round(v * 100) / 100) + '%' : '$' + Math.round(v).toLocaleString();
+    function randomNormal(mean, stdDev) {
+        let u = 0, v = 0;
+        while (u === 0) u = Math.random();
+        while (v === 0) v = Math.random();
+        return mean + Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v) * stdDev;
     }
 
-    function validateTrackerImport(obj) {
-        const errors = [];
-        if (!obj || typeof obj !== 'object') return { errors: ['that is not a portfolio export'] };
-        if (obj.format !== TRACKER_FORMAT) return { errors: ['this is not an ETF-tracker portfolio export (missing "format": "' + TRACKER_FORMAT + '")'] };
-        if (obj.version !== 1) errors.push('unsupported export version ' + obj.version);
-        const pl = obj.planner;
-        if (!pl || typeof pl !== 'object') return { errors: ['the export has no "planner" section'] };
-        const values = {};
-        TRACKER_FIELDS.forEach(f => {
-            const v = pl[f.key];
-            // Optional fields may be absent (an older export) or null (the tracker has nothing to say).
-            if (f.optional && (v === null || v === undefined)) { values[f.key] = null; return; }
-            if (typeof v !== 'number' || !isFinite(v) || v < 0) { errors.push(f.key + ' must be a number of 0 or more'); return; }
-            const cap = f.max || 100;
-            if (f.kind === 'pct' && v > cap) { errors.push(f.key + ' can\'t be over ' + cap); return; }
-            values[f.key] = v;
-        });
-        return { errors, values };
+    window.onload = function() {
+        toggleRlifBlock();
+        updateSpendFrequencyLabel();
+        updateMainRulesDateLabel();
+        // Always start a genuinely fresh session: clear the pointer to
+        // whatever was last calculated so a new scenario gets its own id
+        // instead of silently overwriting last session's save when it's
+        // eventually calculated. Archived scenarios in "Manage Saved
+        // Profiles" are untouched — this only clears the "what am I
+        // currently editing" pointer.
+        localStorage.removeItem('csl_retire_profile_v2026');
+    };
+
+    // The one-time unlock cannot come before retirement: keep the field at or above the retirement age.
+    function syncUnlockMin(fromChange) {
+        const u = document.getElementById('rlifUnlockAge'); if (!u) return;
+        const ar = document.getElementById('alreadyRetired');
+        const ra = (ar && ar.checked) ? parseFloat(document.getElementById('currentAge').value) : parseFloat(document.getElementById('targetAge').value);
+        const min = Math.max(55, ra || 0);
+        u.min = min;
+        let note = document.getElementById('rlifUnlockMinNote');
+        if (!note) { note = document.createElement('span'); note.id = 'rlifUnlockMinNote'; note.className = 'note-text'; u.insertAdjacentElement('afterend', note); }
+        const v = parseFloat(u.value);
+        if (v < min) { u.value = min; note.textContent = 'Moved up to ' + min + ': unlocking cannot happen before you retire.'; }
+        else if (fromChange !== true) { note.textContent = ''; }
+        else note.textContent = '';
+    }
+    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    function populateFormRaw(p) {
+        setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
+        document.getElementById('profileName').value = p.name || '';
+        document.getElementById('calcMode').value = p.calcMode || 'single';
+        document.getElementById('currentAge').value = p.currentAge ?? 55;
+        document.getElementById('targetAge').value = p.targetAge ?? 65;
+        document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
+        toggleAlreadyRetired();
+        document.getElementById('spouseAge').value = p.spouseAge ?? 55;
+        document.getElementById('spendFrequency').value = p.spendFrequency ?? 'monthly';
+        document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
+        updateSpendFrequencyLabel();
+        expLoad(p);
+        balLoad(p);
+        leanLoad(p);
+        document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
+        oiLoad(p);
+        hsLoad(p);
+
+        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
+        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
+        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
+        rrifRowsLoad(p);
+        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
+        document.getElementById('rrifOpenBal').value = (p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? '' : p.rrifOpenBal;
+        document.getElementById('rrifOpenYear').value = p.rrifOpenYear || '';
+        document.getElementById('workIncomeAmt').value = (p.workIncomeAmt === null || p.workIncomeAmt === undefined) ? '' : p.workIncomeAmt;
+        document.getElementById('lifOpenAge').value = p.lifOpenAge || '';
+        document.getElementById('rlifDest').value = p.rlifDest || 'pool';
+        document.getElementById('rlifHasSpouse').value = p.rlifHasSpouse || '';
+        document.getElementById('rlifSpouseAttest').checked = p.rlifSpouseAttest === 'yes';
+        document.getElementById('rlifDepositDate').value = p.rlifDepositDate || '';
+        document.getElementById('rlifUnlockDate').value = p.rlifUnlockDate || '';
+        document.getElementById('bellExitConfirmed').checked = p.bellExitConfirmed === 'on';
+        document.getElementById('bellExitDate').value = p.bellExitDate || '';
+        ['Rrif', 'Lif', 'Rlif', 'Extra'].forEach(k => { document.getElementById('cmpOpt' + k).checked = p['cmpOpt' + k] === 'on'; });
+        rrifUi();
+        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
+        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
+        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
+        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
+        document.getElementById('contribLira').value = p.contribLira ?? 0;
+        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
+        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
+        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
+        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
+        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
+        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
+        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
+        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
+        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
+        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
+        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
+        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
+        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
+        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
+        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
+        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
+        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
+        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
+        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
+        document.getElementById('inflationMode').value = p.inflationMode || 'none';
+        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
+        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
+        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
+        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
+        toggleInflationFields();
+        setTimeout(updateEventFutureHints, 0);
+        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
+        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
+        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';
+
+        document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
+        document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
+        document.getElementById('optimizerMode').value = p.optimizerMode ?? 'auto'; if (window.syncStartAgeFields) window.syncStartAgeFields();
+        document.getElementById('qppStartAge').value = p.qppStartAge ?? 65;
+        document.getElementById('oasStartAge').value = p.oasStartAge ?? 65;
+
+        document.getElementById('spouseQppMonthlyAmt').value = p.spouseQppMonthlyAmt ?? 1000;
+        document.getElementById('spouseOasMonthlyAmt').value = p.spouseOasMonthlyAmt ?? 762.50;
+        document.getElementById('spouseQppStartAge').value = p.spouseQppStartAge ?? 65;
+        document.getElementById('spouseOasStartAge').value = p.spouseOasStartAge ?? 65;
+        document.getElementById('spouseRregopSalary').value = p.spouseRregopSalary ?? 0;
+        document.getElementById('spouseRetirementAge').value = p.spouseRetirementAge ?? 65;
+        document.getElementById('spouseRregopStartYear').value = p.spouseRregopStartYear ?? 2010;
+        document.getElementById('spouseTfsa').value = p.spouseTfsa ?? 0;
+        document.getElementById('spouseContribTfsa').value = p.spouseContribTfsa ?? 0;
+
+        document.getElementById('returnPre').value = p.returnPre ?? 6.0;
+        document.getElementById('returnModel').value = p.returnModel ?? 'flat';
+        document.getElementById('returnPost').value = p.returnPost ?? 4.5;
+        document.getElementById('mcAvgReturn').value = p.mcAvgReturn ?? 4.5;
+        document.getElementById('mcVolatility').value = p.mcVolatility ?? 10.0;
+        portfolioStats = validatePortfolioStats(p.portfolioStats);
+        updateMcVolAvailability();
+        document.getElementById('mcVolBasis').value = p.mcVolBasis || 'recent';
+        document.getElementById('mcVolSource').value = p.mcVolSource || 'manual';
+        document.getElementById('mcRepeatable').checked = !!p.mcRepeatable;
+        applyMcVolSource();
+        document.getElementById('customSeqType').value = p.customSeqType ?? 'bear_early';
+        document.getElementById('customFallbackReturn').value = p.customFallbackReturn ?? 4.5;
+
+        document.getElementById('lifeExpectancy').value = p.lifeExpectancy ?? 90;
+        toggleSpouseMode();
+        toggleReturnSubConfigs();
+        toggleRlifBlock();
+        toggleRlifFields();
+        populateEvents(p.events || []);
+        populateRecurringEvents(p.recurringEvents || []);
     }
 
-    function loadTrackerFile(input) {
-        const file = input.files && input.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function () {
-            document.getElementById('trackerImportJson').value = String(reader.result || '');
-            previewTrackerImport();
+    // Life events: up to 10 fixed slots. populateEvents fills them from a
+    // saved profile; collectEvents reads them back for getProfileData().
+    function populateEvents(events) {
+        for (let n = 1; n <= 10; n++) {
+            const e = events[n - 1] || {};
+            document.getElementById('event' + n + 'Name').value = e.name || '';
+            document.getElementById('event' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('event' + n + 'Age').value = e.age || '';
+            document.getElementById('event' + n + 'Month').value = e.month || 1;
+            hhSetPct('event' + n + 'Pct', e.pct);
+            leanSkipBox('event', n).checked = !!e.skipLean;
+        }
+    }
+
+    function collectEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            events.push({
+                name: document.getElementById('event' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('event' + n + 'Amount').value) || 0,
+                age: parseFloat(document.getElementById('event' + n + 'Age').value) || 0,
+                month: parseFloat(document.getElementById('event' + n + 'Month').value) || 1,
+                pct: hhPctVal('event' + n + 'Pct'),
+                skipLean: leanSkipBox('event', n).checked
+            });
+        }
+        return events;
+    }
+
+    function clearEvent(n) {
+        document.getElementById('event' + n + 'Name').value = '';
+        document.getElementById('event' + n + 'Amount').value = 0;
+        document.getElementById('event' + n + 'Age').value = '';
+        document.getElementById('event' + n + 'Month').value = 1;
+        hhSetPct('event' + n + 'Pct', null);
+        leanSkipBox('event', n).checked = false;
+    }
+
+    // Recurring events: same idea as one-time events, but active for every
+    // year from startAge through endAge (inclusive) instead of a single age.
+    function populateRecurringEvents(recurringEvents) {
+        for (let n = 1; n <= 10; n++) {
+            const e = recurringEvents[n - 1] || {};
+            document.getElementById('recur' + n + 'Name').value = e.name || '';
+            document.getElementById('recur' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('recur' + n + 'StartAge').value = e.startAge || '';
+            document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
+            document.getElementById('recur' + n + 'Month').value = e.month || 1;
+            hhSetPct('recur' + n + 'Pct', e.pct);
+            leanSkipBox('recur', n).checked = !!e.skipLean;
+        }
+    }
+
+    function collectRecurringEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            const startAge = parseFloat(document.getElementById('recur' + n + 'StartAge').value) || 0;
+            let endAge = parseFloat(document.getElementById('recur' + n + 'EndAge').value) || 0;
+            // A mistakenly lower end age becomes a single-year event at
+            // startAge rather than silently matching no year at all.
+            if (endAge < startAge) endAge = startAge;
+            events.push({
+                name: document.getElementById('recur' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
+                startAge, endAge,
+                month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
+                pct: hhPctVal('recur' + n + 'Pct'),
+                skipLean: leanSkipBox('recur', n).checked
+            });
+        }
+        return events;
+    }
+
+    function clearRecurringEvent(n) {
+        document.getElementById('recur' + n + 'Name').value = '';
+        document.getElementById('recur' + n + 'Amount').value = 0;
+        document.getElementById('recur' + n + 'StartAge').value = '';
+        document.getElementById('recur' + n + 'EndAge').value = '';
+        document.getElementById('recur' + n + 'Month').value = 1;
+        hhSetPct('recur' + n + 'Pct', null);
+        leanSkipBox('recur', n).checked = false;
+    }
+
+    function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
+        document.getElementById('spouseBlock').style.display = 'none';
+        document.getElementById('spouseAssetBlock').style.display = 'none';
+        if (typeof hhOnMode === 'function') hhOnMode();
+    }
+
+    function toggleReturnSubConfigs() {
+        const model = document.getElementById('returnModel').value;
+        document.getElementById('flatConfigBox').style.display = model === 'flat' ? 'block' : 'none';
+        document.getElementById('mcConfigBox').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('mcImportHint').style.display = model === 'montecarlo' ? 'block' : 'none';
+        document.getElementById('customConfigBox').style.display = model === 'custom' ? 'block' : 'none';
+    }
+
+    function updateSpendFrequencyLabel() {
+        const freq = document.getElementById('spendFrequency').value;
+        document.getElementById('spendAmountLabel').innerText = 'Everyday spending you want each ' + freqWord(freq) + ', after tax ($)';
+        document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
+    }
+
+    function toggleRlifBlock() {
+        const jurisdiction = document.getElementById('liraJurisdiction').value;
+        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
+        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
+        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
+        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
+        if (!federalMoney) {
+            document.getElementById('rlifUnlockEnabled').checked = false;
+            toggleRlifFields();
+        }
+    }
+
+    function toggleRlifFields() {
+        const enabled = document.getElementById('rlifUnlockEnabled').checked;
+        document.getElementById('rlifUnlockFields').style.display = enabled ? 'block' : 'none';
+    }
+
+    function updateProgress() {
+        const progress = ((currentStep - 1) / totalSteps) * 100;
+        document.getElementById('progressFill').style.width = `${progress}%`;
+    }
+
+    // Life events screen: Save keeps the changes, Cancel puts back what was there when the screen was opened.
+    let evReturn = 1, evSnap = null;
+    function evFields() { return document.querySelectorAll('.question-step[data-step="7"] input, .question-step[data-step="7"] select'); }
+    function evOpen() {
+        const a = document.querySelector('.question-step.active'), from = a ? a.getAttribute('data-step') : '1';
+        if (from === '7') return;
+        evReturn = parseInt(from, 10) || 1; if (evReturn === 7) evReturn = 1;
+        evSnap = {}; evFields().forEach(el => { if (el.id) evSnap[el.id] = el.value; });
+    }
+    function evSave() {
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+        evSnap = null; showStep(evReturn);
+    }
+    function evCancel() {
+        if (evSnap) evFields().forEach(el => { if (el.id && el.id in evSnap && el.value !== evSnap[el.id]) { el.value = evSnap[el.id]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } });
+        evSnap = null; showStep(evReturn);
+    }
+
+    function showStep(step) {
+        if (step === 7) evOpen();
+        document.querySelectorAll('.question-step').forEach(el => el.classList.remove('active'));
+        const target = document.querySelector(`.question-step[data-step="${step}"]`);
+        if (target) {
+            target.classList.add('active');
+            if (typeof hhUi === 'function') hhUi();
+            currentStep = step > 3 ? 3 : step;
+            if (step <= 3) updateProgress();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (typeof updateStepper === 'function') { updateStepper(step); refreshCollapsibleSummaries(); }
+        }
+    }
+
+    function nextStep() { if (currentStep < totalSteps) showStep(currentStep + 1); }
+    function prevStep() { if (currentStep > 1) showStep(currentStep - 1); }
+    // ---- Monte Carlo volatility: lock it to the portfolio's own history ----
+    // The tracker measures how much the funds you hold today actually swung (as one blended portfolio,
+    // current weights, price history). Choosing "My portfolio's own history" fixes the standard deviation to
+    // that measured number — it is saved with the profile, so the same profile always uses the same figure.
+    let portfolioStats = null;
+
+    function validatePortfolioStats(ps) {
+        const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
+        const opt = (v, lo, hi) => v === null || v === undefined || num(v, lo, hi);
+        if (!ps || typeof ps !== 'object') return null;
+        if (!num(ps.volPct, 0.1, 60) || !opt(ps.volLongPct, 0.1, 60)) return null;
+        if (!opt(ps.rolling12VolPct, 0, 100) || !opt(ps.calendarYearVolPct, 0, 100) || !opt(ps.meanAnnualPct, -100, 500) || !opt(ps.geoAnnualPct, -100, 500) || !opt(ps.worst12mPct, -100, 500)) return null;
+        const years = Array.isArray(ps.calendarYears) ? ps.calendarYears : [];
+        if (years.length > 20 || !years.every(y => y && Number.isInteger(y.year) && y.year > 1950 && y.year < 2200 && num(y.returnPct, -100, 500))) return null;
+        return {
+            asOf: typeof ps.asOf === 'string' ? ps.asOf : null,
+            months: Number.isInteger(ps.months) ? ps.months : null,
+            window: typeof ps.window === 'string' ? ps.window.slice(0, 40) : '',
+            coveragePct: num(ps.coveragePct, 0, 100) ? ps.coveragePct : null,
+            ownCoveragePct: num(ps.ownCoveragePct, 0, 100) ? ps.ownCoveragePct : null,
+            proxyPct: num(ps.proxyPct, 0, 100) ? ps.proxyPct : null,
+            proxied: (Array.isArray(ps.proxied) ? ps.proxied : []).slice(0, 15)
+                .filter(x => x && typeof x.name === 'string' && typeof x.proxy === 'string')
+                .map(x => ({ name: x.name.slice(0, 80), proxy: x.proxy.slice(0, 20), sharePct: num(x.sharePct, 0, 100) ? x.sharePct : null })),
+            unmeasured: (Array.isArray(ps.unmeasured) ? ps.unmeasured : []).slice(0, 10).filter(x => typeof x === 'string').map(x => x.slice(0, 160)),
+            volPct: ps.volPct,
+            volLongPct: ps.volLongPct == null ? null : ps.volLongPct,
+            monthsLong: Number.isInteger(ps.monthsLong) ? ps.monthsLong : null,
+            rolling12VolPct: ps.rolling12VolPct == null ? null : ps.rolling12VolPct,
+            calendarYearVolPct: ps.calendarYearVolPct == null ? null : ps.calendarYearVolPct,
+            calendarYears: years.map(y => ({ year: y.year, returnPct: y.returnPct })),
+            meanAnnualPct: ps.meanAnnualPct == null ? null : ps.meanAnnualPct,
+            geoAnnualPct: ps.geoAnnualPct == null ? null : ps.geoAnnualPct,
+            worst12mPct: ps.worst12mPct == null ? null : ps.worst12mPct
         };
-        reader.readAsText(file);
-        input.value = '';
-    }
-
-    function previewTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        const applyBtn = document.getElementById('trackerApplyBtn');
-        pendingTrackerImport = null;
-        applyBtn.style.display = 'none';
-        const raw = document.getElementById('trackerImportJson').value.trim();
-        if (!raw) { box.innerHTML = '<span style="color:#dc2626;">Paste the portfolio export first.</span>'; return; }
-        let obj;
-        try { obj = JSON.parse(raw); } catch (e) {
-            box.innerHTML = '<span style="color:#dc2626;">That isn\'t valid JSON (' + escHtml(e.message) + '). Copy the whole block again, including the { at the start and } at the end.</span>';
-            return;
-        }
-        const check = validateTrackerImport(obj);
-        if (check.errors.length) {
-            box.innerHTML = '<span style="color:#dc2626;">Nothing imported: ' + escHtml(check.errors.join('; ')) + '.</span>';
-            return;
-        }
-        pendingTrackerImport = obj;
-        let html = '<div style="margin:6px 0;">Portfolio as of <strong>' + escHtml(new Date(obj.asOf).toLocaleString()) + '</strong>' +
-            (obj.pricesAsOf ? ' (oldest price ' + escHtml(obj.pricesAsOf) + ')' : '') + '.</div>';
-        html += '<table style="width:100%; border-collapse:collapse;"><tr style="text-align:left; color:#64748b;"><th></th><th>Field</th><th style="text-align:right;">Now</th><th style="text-align:right;">Import</th></tr>';
-        TRACKER_FIELDS.forEach(f => {
-            const incoming = check.values[f.key];
-            const current = parseFloat(document.getElementById(f.id).value);
-            const noData = incoming === null || incoming === undefined;
-            // A zero would wipe a balance the tracker simply doesn't hold (say a
-            // LIRA at another institution), so it starts unticked.
-            const wipes = !noData && incoming === 0 && current > 0;
-            const checked = !noData && !wipes;
-            html += '<tr style="border-top:1px solid #e2e8f0;"><td><input type="checkbox" class="trackerTick" data-key="' + f.key + '" style="width:auto; margin:0;"' +
-                (checked ? ' checked' : '') + (noData ? ' disabled' : '') + '></td><td>' + escHtml(f.label) +
-                (wipes ? '<br><span style="color:#a16207;">Tracker holds nothing here — unticked so it doesn\'t zero your ' + escHtml(trackerFmt(f.kind, current)) + '</span>' : '') +
-                (noData ? '<br><span style="color:#a16207;">' + escHtml(f.missing || 'Nothing in the tracker') + ' — your current figure is kept</span>' : '') +
-                (!noData && f.note ? '<br><span style="color:#64748b;">' + escHtml(f.note) + '</span>' : '') +
-                '</td><td style="text-align:right;">' + escHtml(trackerFmt(f.kind, current)) + '</td><td style="text-align:right;"><strong>' + escHtml(trackerFmt(f.kind, incoming)) + '</strong></td></tr>';
-        });
-        html += '</table>';
-        (obj.warnings || []).forEach(w => { html += '<div style="color:#a16207; margin-top:6px;">⚠ ' + escHtml(w) + '</div>'; });
-        if (obj.notTracked) html += '<div style="color:#64748b; margin-top:6px;">' + escHtml(obj.notTracked) + ' Adjust the figures below if your real totals differ.</div>';
-        box.innerHTML = html;
-        pendingTrackerImport = { obj: obj, values: check.values };
-        applyBtn.style.display = 'inline-block';
-    }
-
-    function applyTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        if (!pendingTrackerImport) { previewTrackerImport(); return; }
-        const applied = [], appliedKeys = [];
-        const asOfIso = balIso(new Date(pendingTrackerImport.obj.asOf));
-        balAsOf = asOfIso;
-        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
-            if (!tick.checked) return;
-            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
-            const v = pendingTrackerImport.values[f.key];
-            if (!f || v === null || v === undefined) return;
-            const el = document.getElementById(f.id);
-            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            applied.push(f.label);
-            appliedKeys.push(f.key);
-        });
-        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
-        let lockedVol = false;
-        if (appliedKeys.indexOf('mcVolatility') >= 0) {
-            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
-            if (ps) {
-                portfolioStats = ps;
-                updateMcVolAvailability();
-                document.getElementById('mcVolBasis').value = 'recent';
-                document.getElementById('mcVolSource').value = 'portfolio';
-                applyMcVolSource();
-                lockedVol = true;
-            }
-        }
-        balAsOf = null;
-        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
-        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
-        box.innerHTML = applied.length
-            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
-            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
-        if (applied.length) box.innerHTML += '<div style="margin-top:6px;">Balance dates refreshed to ' + escHtml(balDateText(asOfIso)) + '.</div>' + balDiffHtml(asOfIso);
-        document.getElementById('trackerApplyBtn').style.display = 'none';
-        pendingTrackerImport = null;
-        document.getElementById('trackerImportJson').value = '';
-    }
-
-    // ---- Balance dates and forecast vs actual ----
-    // Every account balance carries the date it was last updated (typed in, or imported with the tracker's own date).
-    // Each plan run stores a forecast: the balance of every account 0..12 years after that day. When a balance is
-    // updated later, the new figure is compared with what the plan forecast for that date, the check is kept in a log,
-    // and the panel shows forecast vs actual plus the yearly return gap it implies. Recipe 20 in docs/common-edits.md.
-    // Saved with the scenario as balDates / balFc / balLog. Single-person plans only (household mode hides it).
-    const BAL_ACCTS = [
-        { id: 'currentRrsp', key: 'rrsp', label: 'RRSP / RRIF' },
-        { id: 'currentTfsa', key: 'tfsa', label: 'TFSA' },
-        { id: 'liraBalance', key: 'lira', label: 'LIRA / LIF' },
-        { id: 'bellDcBalance', key: 'bell', label: 'Bell DC pension' },
-        { id: 'currentNonReg', key: 'non', label: 'Non-registered' },
-        { id: 'ftqBalance', key: 'ftq', label: 'FTQ / Fonds de solidarité' }
-    ];
-    const BAL_STALE_DAYS = 365, BAL_YEARS = 12, BAL_MIN_T = 0.25;
-    let BAL = { dates: {}, fc: null, log: [] };
-    let balAsOf = null; // an import stamps its own as-of date instead of today
-
-    function balIso(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-    function balDays(a, b) { return Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 86400000); }
-    function balDateText(iso) { return iso; } // YYYY-MM-DD reads the same in English and French
-    function balMoney(v) { return '$' + Math.round(v).toLocaleString(); }
-    function balVal(id) { const el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
-    function balOn() { return typeof hhIsCouple === 'function' ? !hhIsCouple() : true; }
-
-    function balLoad(p) {
-        BAL = { dates: Object.assign({}, (p && p.balDates) || {}), fc: (p && p.balFc) || null, log: ((p && p.balLog) || []).slice() };
-        setTimeout(balRender, 0);
-    }
-
-    function balForecastAt(key, iso) {
-        const fc = BAL.fc;
-        if (!fc || !fc.rows || !fc.rows.length) return null;
-        const ki = fc.keys.indexOf(key);
-        if (ki < 0) return null;
-        const t = balDays(fc.savedOn, iso) / 365.25;
-        if (t < BAL_MIN_T || t > fc.rows.length - 1) return null;
-        const i = Math.floor(t), f = t - i;
-        const a = fc.rows[i][ki], b = fc.rows[Math.min(i + 1, fc.rows.length - 1)][ki];
-        if (a === null || a === undefined) return null;
-        return { t: t, value: (b === null || b === undefined) ? a : a + (b - a) * f, base: fc.rows[0][ki] };
-    }
-
-    function balOnChange(id) {
-        if (!balOn()) return;
-        const a = BAL_ACCTS.find(x => x.id === id);
-        if (!a) return;
-        const iso = balAsOf || balIso();
-        const actual = balVal(id);
-        const f = balForecastAt(a.key, iso);
-        if (f && (f.value > 0 || actual > 0)) {
-            BAL.log = BAL.log.filter(e => !(e.key === a.key && e.date === iso));
-            BAL.log.push({ date: iso, key: a.key, actual: Math.round(actual), forecast: Math.round(f.value), t: Math.round(f.t * 100) / 100, base: Math.round(f.base || 0) });
-            BAL.log = BAL.log.slice(-30);
-        }
-        BAL.dates[id] = iso;
-        balRender();
-        try { if (!balAsOf) saveProfileProgress(); } catch (e) { /* the date is kept with the next save */ }
-    }
-    document.addEventListener('change', function (e) { if (e.target && BAL_ACCTS.some(a => a.id === e.target.id)) balOnChange(e.target.id); });
-
-    // Called after every plan run: remember what the plan expects each balance to be, year by year from today.
-    function balRecordForecast(p, run) {
-        if (!p || p.calcMode === 'couple' || !run || !run.accum) return;
-        const n = run.accum.yearsToRet, r = run.accum.preRate, rows = [];
-        const g = (init, c, k) => Math.round(growAsset(init || 0, c || 0, k, r));
-        for (let k = 0; k <= BAL_YEARS; k++) {
-            if (k < n) { rows.push([g(p.currentRrsp, p.contribRrsp, k), g(p.currentTfsa, p.contribTfsa, k), g(p.liraBalance, p.contribLira, k), g(p.bellDcBalance, p.contribBellDc, k), g(p.currentNonReg, p.contribNonReg, k), g(p.ftqBalance, p.contribFtq, k)]); continue; }
-            const row = p.returnModel === 'montecarlo' ? null : run.scheduleRows.find(x => Math.round(x.age) === Math.round(p.currentAge) + k);
-            rows.push(row ? [Math.round((row.oRrsp || 0) + (row.oRlif || 0)), Math.round(row.oTfsa || 0), Math.max(0, Math.round((row.oLira || 0) - (row.oBell || 0))), Math.round(row.oBell || 0), Math.round(row.oNon || 0), Math.round(row.oFtq || 0)] : [null, null, null, null, null, null]);
-        }
-        BAL.fc = { savedOn: balIso(), keys: BAL_ACCTS.map(a => a.key), rows: rows, infl: p.inflationMode || 'none' };
-        balRender();
-    }
-
-    function balStatus() {
-        const today = balIso(), out = [];
-        BAL_ACCTS.forEach(a => {
-            const el = document.getElementById(a.id);
-            if (!el) return;
-            const v = balVal(a.id), d = BAL.dates[a.id] || null;
-            out.push({ id: a.id, key: a.key, label: a.label, value: v, date: d, days: d ? balDays(d, today) : null, stale: v > 0 && (!d || balDays(d, today) > BAL_STALE_DAYS) });
-        });
-        return out;
-    }
-
-    function balConfirmAll() {
-        BAL_ACCTS.forEach(a => { if (document.getElementById(a.id) && balVal(a.id) > 0) balOnChange(a.id); });
-    }
-    function balGoImport() {
-        showStep(2);
-        const b = document.getElementById('trackerImportBlock');
-        if (b) { try { setCardCollapsed(b, false); } catch (e) { /* already open */ } setTimeout(() => b.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
-    }
-
-    function balLatestLog() {
-        const m = {};
-        BAL.log.forEach(e => { if (!m[e.key] || e.date >= m[e.key].date) m[e.key] = e; });
-        return m;
-    }
-
-    function balDiffHtml(onlyDate) {
-        const latest = balLatestLog();
-        const list = BAL_ACCTS.map(a => latest[a.key]).filter(e => e && (!onlyDate || e.date === onlyDate));
-        if (!list.length) return '';
-        let sa = 0, sf = 0, st = 0, rows = '';
-        list.forEach(e => {
-            const a = BAL_ACCTS.find(x => x.key === e.key), diff = e.actual - e.forecast, pct = e.forecast > 0 ? diff / e.forecast * 100 : null;
-            sa += e.actual; sf += e.forecast; st += e.t;
-            rows += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(a.label) + '</span><br><span style="color:#64748b;">' + escHtml(balDateText(e.date)) + '</span></td><td style="text-align:right;">' + balMoney(e.forecast) + '</td><td style="text-align:right;">' + balMoney(e.actual) + '</td><td style="text-align:right;color:' + (diff < 0 ? '#b45309' : '#166534') + ';">' + (diff >= 0 ? '+' : '−') + balMoney(Math.abs(diff)) + (pct === null ? '' : '<br>' + (pct >= 0 ? '+' : '−') + Math.abs(pct).toFixed(1) + '%') + '</td></tr>';
-        });
-        let h = '<div style="font-weight:600;margin:10px 0 4px;">Forecast vs actual</div><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="text-align:left;color:#64748b;"><th>Account</th><th style="text-align:right;">Plan said</th><th style="text-align:right;">Actual</th><th style="text-align:right;">Difference</th></tr>' + rows + '</table>';
-        if (sf > 0) {
-            const gap = sa / sf - 1, years = st / list.length;
-            if (Math.abs(gap) < 0.005) h += '<div style="margin-top:6px;"><span>Overall you are right on the plan.</span></div>';
-            else {
-                h += '<div style="margin-top:6px;"><span>Overall your accounts are</span> <strong><span>' + Math.abs(gap * 100).toFixed(1) + '%</span> <span>' + (gap > 0 ? 'ahead of' : 'behind') + '</span></strong> <span>the plan.</span></div>';
-                if (years >= 0.5) h += '<div style="margin-top:4px;"><span>' + (years >= 1.5 ? 'Spread over about ' + years.toFixed(1) + ' years, that is roughly' : 'Spread over about ' + years.toFixed(1) + ' year, that is roughly') + '</span> <strong><span>' + (gap > 0 ? '+' : '−') + Math.abs(gap * 100 / years).toFixed(1) + '</span> <span>points a year</span></strong> <span>compared with the return in your plan (Step 3). It is a hint, not a verdict: one year of markets is noisy.</span></div>';
-            }
-            h += '<div style="color:#64748b;margin-top:4px;"><span>The forecast assumes the savings and withdrawals in your plan, so saving more or less than planned also shows up here.</span></div>';
-            if (BAL.fc && BAL.fc.infl === 'none') h += '<div style="color:#64748b;margin-top:4px;"><span>Your plan is in today\'s dollars while real balances include inflation, so actual amounts tend to look higher.</span></div>';
-        }
-        return h;
-    }
-
-    // where = 'step2' (collapsed with a green tick when up to date, open and red when a refresh is due)
-    //       | 'results' (shown only when a refresh is due).
-    function balPanelHtml(where) {
-        if (!balOn()) return '';
-        const st = balStatus().filter(s => s.value > 0 || s.date);
-        if (!st.length) return '';
-        const stale = st.filter(s => s.stale), due = stale.length > 0;
-        if (where === 'results' && !due) return '';
-        const dated = st.filter(s => s.date).map(s => s.date).sort();
-        const next = dated.length ? balDateText(balIso(new Date(Date.parse(dated[0] + 'T12:00:00') + BAL_STALE_DAYS * 86400000))) : '';
-        const col = due ? '#b91c1c' : '#166534', border = due ? '#dc2626' : '#16a34a', bg = due ? '#fef2f2' : '#f0fdf4';
-        let head = due
-            ? '<span style="color:' + col + ';font-weight:700;"><span>⚠</span> <span>Balance check-up: time to refresh</span></span>'
-            : '<span style="color:' + col + ';font-weight:700;"><span>✓</span> <span>Balance check-up: up to date</span></span>' + (next ? ' <span style="color:' + col + ';"><span>next refresh</span> <strong>' + escHtml(next) + '</strong></span>' : '');
-        let body = '<div style="margin:6px 0 4px;"><span>Once a year, replace each balance with the real amount from your statement. The plan then shows how far it was from the forecast, so it can be adjusted.</span></div>';
-        if (due) body += '<div style="color:' + col + ';margin:4px 0;"><strong><span>Time to refresh:</span></strong> ' + stale.map(s => '<span>' + escHtml(s.label) + '</span>').join('<span>, </span>') + ' <span>' + (stale.some(s => !s.date) ? '(some have no update date yet)' : '(last updated over a year ago)') + '</span></div>';
-        body += '<table style="width:100%;border-collapse:collapse;font-size:12px;">';
-        st.forEach(s => { body += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(s.label) + '</span></td><td style="text-align:right;">' + balMoney(s.value) + '</td><td style="text-align:right;color:' + (s.stale ? '#b91c1c' : '#64748b') + ';">' + (s.date ? escHtml(balDateText(s.date)) : '<span>no date yet</span>') + '</td></tr>'; });
-        body += '</table>';
-        body += balDiffHtml(null);
-        if (BAL.log.length && BAL.fc && BAL.fc.savedOn < BAL.log[BAL.log.length - 1].date) body += '<div style="color:#64748b;margin-top:6px;"><span>Press “Show my plan” again so the new forecast starts from these updated balances.</span></div>';
-        body += '<div style="margin-top:8px;">' + (document.getElementById('trackerImportBlock') ? '<button type="button" class="secondary" onclick="balGoImport()">Import from my ETF tracker</button> ' : '') + '<button type="button" class="secondary" onclick="balConfirmAll()">My balances above are right today</button></div>';
-        const box = 'border:1px solid ' + border + ';border-radius:8px;padding:10px 12px;background:' + bg + ';font-size:13px;margin:10px 0;';
-        if (where === 'results') return '<div style="' + box + '">' + head + body + '</div>';
-        return '<details class="bal-det" data-due="' + (due ? '1' : '0') + '" style="' + box + '"' + (due ? ' open' : '') + '><summary style="cursor:pointer;list-style-position:outside;">' + head + '</summary>' + body + '</details>';
-    }
-
-    function balRender() {
-        BAL_ACCTS.forEach(a => {
-            const el = document.getElementById(a.id);
-            if (!el) return;
-            let line = document.getElementById('balDate_' + a.id);
-            if (!line) { line = document.createElement('div'); line.id = 'balDate_' + a.id; line.className = 'bal-date'; line.style.cssText = 'font-size:12px;margin:2px 0 6px;'; el.insertAdjacentElement('afterend', line); }
-            const d = BAL.dates[a.id], v = balVal(a.id);
-            if (!balOn() || (!d && !(v > 0))) { line.textContent = ''; return; }
-            if (!d) { line.style.color = '#64748b'; line.innerHTML = '<span>No update date yet. It is set when you change this figure or import it.</span>'; return; }
-            const days = balDays(d, balIso()), old = days > BAL_STALE_DAYS && v > 0;
-            line.style.color = old ? '#b45309' : '#64748b';
-            line.innerHTML = '<span>Balance updated</span> <span>' + balDateText(d) + '</span>' + (old ? ' <span>(over a year ago, please refresh from your statement)</span>' : '');
-        });
-        document.querySelectorAll('.balBox').forEach(b => {
-            const res = b.id === 'balBoxResults', prev = b.querySelector('details.bal-det');
-            b.innerHTML = balPanelHtml(res ? 'results' : 'step2');
-            // keep the box open if the person opened it, unless the status just changed
-            const now = b.querySelector('details.bal-det');
-            if (prev && now && prev.open && prev.dataset.due === now.dataset.due) now.open = true;
-        });
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }

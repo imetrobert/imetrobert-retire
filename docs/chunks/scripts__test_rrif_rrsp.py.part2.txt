@@ -1,0 +1,211 @@
+[scripts/test_rrif_rrsp.py lines 242-451; generated piece: copy FIND text from here; the change file names scripts/test_rrif_rrsp.py]
+
+        # 19. Form round trip with the new fields, and an old saved plan (no new keys) still loads and runs.
+        ui = pg.evaluate("""()=>{
+          const keep=getProfileData();
+          const set=Object.assign({}, keep, {rrifAlready:'on', rrifOpenBal:12345, rrifOpenYear:2026, workIncomeAmt:70000, lifOpenAge:60, rlifDest:'rrsp', rlifHasSpouse:'yes',
+            rlifSpouseAttest:'yes', rlifDepositDate:'2027-01-05', rlifUnlockDate:'2027-02-01', bellExitConfirmed:'on', bellExitDate:'2027-03-01'});
+          populateForm(set); const back=getProfileData();
+          const old=Object.assign({}, keep); ['rrifOpenBal','rrifOpenYear','workIncomeAmt','lifOpenAge','rlifDest','rlifHasSpouse','rlifSpouseAttest','rlifDepositDate','rlifUnlockDate','bellExitConfirmed','bellExitDate'].forEach(k=>delete old[k]);
+          populateForm(old); const oldBack=getProfileData();
+          const r=runSimulation(old,65,65,getTaxRules(),false);
+          return {keys:Object.keys(set).filter(k=>['rrifOpenBal','rrifOpenYear','workIncomeAmt','lifOpenAge','rlifDest','rlifHasSpouse','rlifSpouseAttest','rlifDepositDate','rlifUnlockDate','bellExitConfirmed','bellExitDate'].includes(k)).filter(k=>back[k]!==set[k]),
+            oldBlank: oldBack.rrifOpenBal===null && oldBack.workIncomeAmt===null && oldBack.rlifDest==='pool', ran: r.scheduleRows.length>0}}""")
+        if ui['keys']: bad.append('case 19: fields lost on save/load %s' % ui['keys'])
+        if not (ui['oldBlank'] and ui['ran']): bad.append('case 19: old plan %s' % ui)
+
+        # ---- Setup list, timeline, CSV and strategy comparison (cases 20-23), driven through the real page ----
+        def plan(over):
+            pg.evaluate("""([o])=>{populateForm(Object.assign(getProfileData(),o)); mcRerunN=0; mcSeedShift=0; calculateRetirementPlan();}""", [over])
+        # 20. Setup list: Quebec locked-in money cannot go to an ordinary RRSP/RRIF; the federal unlock needs confirmation until dates are given.
+        plan(dict(W, liraBalance=100000, liraJurisdiction='quebec', rlifUnlockEnabled=False))
+        mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
+        if 'Quebec LIRA or LIF>RRSP or RRIF:blocked' not in mv or 'Quebec LIRA>Quebec LIF:eligible' not in mv or 'RRSP>RRIF:eligible' not in mv: bad.append('case 20: moves list %s' % mv)
+        plan(dict(W, liraBalance=100000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifHasSpouse='no', rlifDepositDate='', rlifUnlockDate=''))
+        mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
+        if 'Federal LIRA/LIF>RLIF, then RRSP or RRIF (up to 50%):confirm' not in mv: bad.append('case 20: unconfirmed unlock %s' % mv)
+        plan(dict(W, liraBalance=100000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifHasSpouse='no', rlifDepositDate='2030-01-01', rlifUnlockDate='2030-03-15'))
+        mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
+        if 'RLIF, then RRSP or RRIF (up to 50%):blocked' not in mv: bad.append('case 20: out-of-window unlock %s' % mv)
+
+        # 21. Timeline on screen, its CSV and the schedule CSV all come from the same list, in the order Open, Transfer, Withdraw.
+        plan(W)
+        tv = pg.evaluate("""()=>{const t=lastFinalRun.acctTimeline, dom=[...document.querySelectorAll('#acctTimelineBox tr[data-move]')].map(r=>r.getAttribute('data-move')),
+          csv=acctMovesCsv().split('\\n'), sched=buildScheduleCsv('summary');
+          return {types:t.map(e=>e.type), dom, n:csv.length-1, tail:sched.split('\\n').slice(-(csv.length)), csv, years:t.map(e=>e.year+':'+e.type)}}""")
+        if tv['dom'] != tv['types']: bad.append('case 21: screen timeline %s differs from the data %s' % (tv['dom'], tv['types']))
+        if tv['n'] != len(tv['types']) or tv['tail'] != tv['csv']: bad.append('case 21: CSV differs from the timeline')
+        order = {'Open RRIF': 0, 'Open LIF': 0, 'Transfer': 1, 'Withdraw': 2}
+        byyear = {}
+        for e in tv['years']:
+            y, t = e.split(':'); byyear.setdefault(y, []).append(order[t])
+        if any(v != sorted(v) for v in byyear.values()): bad.append('case 21: events out of order %s' % tv['years'])
+
+        # 22. Comparison: an infeasible low-tax strategy cannot win; baseline and no-optional-transfers are always shown; nothing is applied.
+        plan(dict(BASE, currentAge=60, targetAge=60, alreadyRetired=True, currentRrsp=0, currentNonReg=0, liraBalance=300000, liraJurisdiction='federal', spendAmount=600,
+                  returnPre=0, returnPost=0, rrifAlready='off', rrifConvList=[], cmpOptLif='on', lifOpenAge=0, bellDcBalance=0, lifMaxPct=0))
+        before = pg.evaluate("(()=>{const o=getProfileData(); delete o.timestampMs; return JSON.stringify(o)})()")
+        pg.evaluate("ptAccountMoves()")
+        cm = pg.evaluate("""()=>[...document.querySelectorAll('#ptBoxMoves tr')].slice(1).map(r=>({t:r.children[0].textContent, lasts:r.children[3].textContent, rank:r.children[6].textContent, best:r.className==='best'}))""")
+        late = [r for r in cm if r['t'].startswith('Open the LIF at 70')]
+        if not late or late[0]['lasts'] == 'Yes' or not late[0]['rank'].startswith('Not ranked'): bad.append('case 22: an unfunded strategy was ranked %s' % cm)
+        if any(r['best'] and r['lasts'] != 'Yes' for r in cm): bad.append('case 22: the best row does not fund spending %s' % cm)
+        if not cm or not cm[0]['t'].startswith('Your plan as entered') or not any(r['t'].startswith('No optional transfers') for r in cm): bad.append('case 22: baseline or no-transfer row missing %s' % cm)
+        if pg.evaluate("(()=>{const o=getProfileData(); delete o.timestampMs; return JSON.stringify(o)})()") != before: bad.append('case 22: the comparison changed the plan')
+        txt = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if 'best of the strategies tested' not in txt: bad.append('case 22: wording')
+        # 22b. Bell balance not confirmed: nothing is ranked. Confirmed with a date: ranking returns.
+        plan(dict(BASE, currentAge=60, targetAge=60, alreadyRetired=True, currentRrsp=0, currentNonReg=0, liraBalance=0, bellDcBalance=300000, spendAmount=600, returnPre=0, returnPost=0,
+                  rrifAlready='off', rrifConvList=[], cmpOptLif='on', bellExitConfirmed='', bellExitDate=''))
+        pg.evaluate("ptAccountMoves()"); t1 = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if 'None of the strategies tested can be ranked' not in t1 or 'Bell' not in t1: bad.append('case 22b: unconfirmed Bell was ranked')
+        BELL = dict(BASE, currentAge=60, targetAge=60, alreadyRetired=True, currentRrsp=0, currentNonReg=0, liraBalance=0, bellDcBalance=300000, spendAmount=600, returnPre=0, returnPost=0,
+                    rrifAlready='off', rrifConvList=[], cmpOptLif='on')
+        def rows_of():
+            pg.evaluate("ptAccountMoves()")
+            return pg.evaluate("""()=>window.__movesDebug.map(k=>({id:k.id, funded:k.funded, usesUnlock:k.usesUnlock, rank:[...document.querySelectorAll('#ptBoxMoves tr')].slice(1).find(r=>r.children[0].textContent===k.label).children[6].textContent}))""")
+        # Bell confirmed, eligible date well in the past: every funded row ranks.
+        plan(dict(BELL, bellExitConfirmed='on', bellExitDate='2020-01-01')); r1 = rows_of()
+        if not any(r['rank'].startswith('#') for r in r1) or any(r['funded'] and not r['rank'].startswith('#') for r in r1): bad.append('case 22b: confirmed Bell with an old date should rank funded rows %s' % r1)
+        # Confirmed, but the eligible date is in the future: rows whose first Bell/LIF draw is earlier are Not ranked, later rows can still rank.
+        plan(dict(BELL, currentNonReg=300000, bellExitConfirmed='on', bellExitDate='2031-01-01')); r2 = rows_of()
+        early = [r for r in r2 if r['id'] in ('base', 'none', 'lif55', 'lif60')]; late2 = [r for r in r2 if r['id'] == 'lif70']
+        if not early or any(not r['rank'].startswith('Not ranked') or 'before the confirmed Bell eligible date' not in r['rank'] for r in early): bad.append('case 22b: a draw before the confirmed eligible date was ranked %s' % r2)
+        if not late2 or not late2[0]['rank'].startswith('#'): bad.append('case 22b: a LIF opening after the eligible date should still rank %s' % r2)
+        # Bell not confirmed (box ticked, no date) -> nothing ranks
+        plan(dict(BELL, bellExitConfirmed='on', bellExitDate='')); r3 = rows_of()
+        if any(r['rank'].startswith('#') for r in r3): bad.append('case 22b: Bell without a date ranked %s' % r3)
+        print('RESULT bell old-date ranks:', [(r['id'], r['rank'][:12]) for r in r1], '| future date:', [(r['id'], r['rank'][:12]) for r in r2], '| no date:', [(r['id'], r['rank'][:12]) for r in r3])
+
+        # 23. Unlock candidates are listed but never ranked while dates / attestation are missing; with all confirmed they can be ranked.
+        U = dict(BASE, currentAge=60, targetAge=60, alreadyRetired=True, currentRrsp=50000, rrifAlready='on', rrifOpenBal=0, currentNonReg=0, liraBalance=200000, liraJurisdiction='federal',
+                 spendAmount=1500, returnPre=0, returnPost=0, rrifConvList=[], cmpOptRlif='on', rlifUnlockEnabled=False, rlifUnlockAge=60, rlifUnlockPct=50, rlifHasSpouse='no')
+        plan(dict(U, rlifDepositDate='', rlifUnlockDate=''))
+        pg.evaluate("ptAccountMoves()")
+        ur = pg.evaluate("""()=>[...document.querySelectorAll('#ptBoxMoves tr')].slice(1).filter(r=>/^Unlock/.test(r.children[0].textContent)).map(r=>r.children[6].textContent)""")
+        if not ur or any(not x.startswith('Not ranked') for x in ur): bad.append('case 23: unconfirmed unlock ranked %s' % ur)
+        plan(dict(U, rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))
+        pg.evaluate("ptAccountMoves()")
+        ur = pg.evaluate("""()=>[...document.querySelectorAll('#ptBoxMoves tr')].slice(1).filter(r=>/^Unlock/.test(r.children[0].textContent)).map(r=>r.children[6].textContent)""")
+        # even fully confirmed, never ranked: the RLIF is not held as its own balance in this planner
+        if not ur or any(not (x.startswith('Not ranked') and 'does not track the separate RLIF' in x) for x in ur): bad.append('case 23: unlock ranked or reason missing %s' % ur)
+
+        # 24. An older plan whose RRIF balance was never confirmed (whole balance assumed to be the RRIF) is not ranked; confirming it brings ranking back.
+        A = dict(BASE, currentAge=70, targetAge=70, alreadyRetired=True, currentRrsp=200000, spendAmount=500, returnPre=0, returnPost=0, rrifConvList=[], cmpOptRrif='on')
+        plan(dict(A, rrifAlready='on', rrifOpenBal=None)); pg.evaluate("ptAccountMoves()")
+        t1 = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if 'None of the strategies tested can be ranked' not in t1 or 'confirm how much' not in t1: bad.append('case 24: ambiguous legacy RRIF balance was ranked')
+        plan(dict(A, rrifAlready='on', rrifOpenBal=200000)); pg.evaluate("ptAccountMoves()")
+        t2 = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if 'best of the strategies tested' not in t2: bad.append('case 24: confirmed balance still unranked')
+        # 24b. Quebec wording: no standard direct transfer, and cash withdrawals are not direct transfers
+        q = pg.evaluate("ACCT_RULES.moveList({hasRrsp:true,quebecLira:true}).map(m=>m.reasons.join(' ')).join(' | ')")
+        if 'no standard direct transfer' not in q.lower() or 'taxable cash withdrawal' not in q or ' never ' in q: bad.append('case 24b: Quebec wording %s' % q)
+
+        # 22c. Bell check gates the FIRST Bell-dependent move (opening the Bell funds in a LIF, a draw, an unlock), not just the first draw.
+        import datetime
+        CY = datetime.date.today().year
+        B2 = dict(BASE, currentAge=50, targetAge=60, alreadyRetired=False, currentRrsp=0, currentNonReg=600000, liraBalance=0, bellDcBalance=300000, spendAmount=600, returnPre=0, returnPost=0,
+                  rrifAlready='off', rrifConvList=[], cmpOptLif='on', bellExitConfirmed='on')
+        def bell_rows(over):
+            plan(dict(B2, **over)); pg.evaluate("ptAccountMoves()")
+            return pg.evaluate("""()=>window.__movesDebug.map(k=>({id:k.id, mv:k.bellMove, funded:k.funded, bd:(k.tl.find(e=>e.type==='Withdraw'&&/Bell/.test(e.source))||{}).year||null,
+                rank:[...document.querySelectorAll('#ptBoxMoves tr')].slice(1).find(r=>r.children[0].textContent===k.label).children[6].textContent}))""")
+        # Still working at 50, retiring at 60: the LIF opens at 55 (year CY+5) but nothing is drawn until retirement (CY+10). Date = Jan 1 of CY+8.
+        dt = '%d-01-01' % (CY + 8)
+        rb = bell_rows(dict(bellExitDate=dt))
+        l55 = [r for r in rb if r['id'] == 'lif55']
+        if not l55: bad.append('case 22c: lif55 row missing %s' % rb)
+        else:
+            r0 = l55[0]
+            if not (r0['mv'] and r0['mv']['year'] == CY + 5 and 'opens' in r0['mv']['what']): bad.append('case 22c: first Bell move should be the LIF opening in %d: %s' % (CY + 5, r0))
+            if not (r0['bd'] is None or r0['bd'] >= CY + 8): bad.append('case 22c: the test needs the first draw to be after the opening: %s' % r0)
+            if not (r0['rank'].startswith('Not ranked') and 'opens the Bell funds in a LIF' in r0['rank']): bad.append('case 22c: early Bell LIF opening with no early draw was ranked or unexplained: %s' % r0)
+        ok60 = [r for r in rb if r['id'] == 'lif60']
+        if not ok60 or not ok60[0]['rank'].startswith('#'): bad.append('case 22c: an otherwise eligible Bell row (opens after the date) should rank %s' % rb)
+        print('RESULT Bell first-move gate, date', dt, [(r['id'], r['mv']['what'][:6] + str(r['mv']['year']) if r['mv'] else None, 'first Bell draw %s' % r['bd'], r['rank'][:10]) for r in rb])
+        # A date entered without Bell confirmation: nothing ranks and the reason says it is not confirmed.
+        rn = bell_rows(dict(bellExitConfirmed='', bellExitDate='2020-01-01'))
+        tn = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if any(r['rank'].startswith('#') for r in rn) or 'not confirmed' not in tn: bad.append('case 22c: a date without confirmation must not rank anything %s' % rn)
+        print('RESULT Bell date without confirmation:', [(r['id'], r['rank'][:10]) for r in rn])
+        # A separate LIRA is not a Bell move: no Bell balance -> the Bell date and confirmation do not matter.
+        rl = bell_rows(dict(bellDcBalance=0, liraBalance=300000, liraJurisdiction='federal', bellExitConfirmed='', bellExitDate=''))
+        if not any(r['rank'].startswith('#') for r in rl) or any(r['mv'] for r in rl): bad.append('case 22c: a LIRA-only plan was gated by Bell %s' % rl)
+        print('RESULT LIRA only (no Bell):', [(r['id'], r['rank'][:10]) for r in rl])
+        # Bell AND a LIRA: one LIF opening age for both, so an early opening cannot be a LIRA-only move: unranked with that explanation; a late opening ranks.
+        rm = bell_rows(dict(liraBalance=100000, liraJurisdiction='federal', bellExitDate=dt))
+        e55 = [r for r in rm if r['id'] == 'lif55']; l60 = [r for r in rm if r['id'] == 'lif60']
+        tm2 = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        if not e55 or not e55[0]['rank'].startswith('Not ranked') or 'cannot open the LIRA alone' not in tm2: bad.append('case 22c: Bell+LIRA early opening %s' % rm)
+        if not l60 or not l60[0]['rank'].startswith('#'): bad.append('case 22c: Bell+LIRA late opening should rank %s' % rm)
+        print('RESULT Bell + LIRA:', [(r['id'], r['rank'][:10]) for r in rm])
+
+        # 22d. Bell funded ONLY by projected contributions (zero starting balance) beside a separate LIRA: the same Bell gates apply, using the simulation's own figure.
+        Z = dict(B2, bellDcBalance=0, contribBellDc=10000, liraBalance=100000, liraJurisdiction='federal', bellExitConfirmed='', bellExitDate='')
+        rz = bell_rows(Z)
+        tz = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+        usesB = pg.evaluate("window.__movesDebug.map(k=>k.usesBell)")
+        if not usesB or not all(usesB): bad.append('case 22d: Bell contributions with a zero balance were not seen as Bell money %s' % usesB)
+        if any(r['rank'].startswith('#') for r in rz) or 'Bell pension exit not confirmed' not in tz or not any('$' in c for c in [tz]): bad.append('case 22d: rows relying on contribution-funded Bell ranked without confirmation %s' % rz)
+        print('RESULT zero Bell balance + contributions + LIRA, no confirmation:', [(r['id'], r['rank'][:10]) for r in rz])
+        rz2 = bell_rows(dict(Z, bellExitConfirmed='on', bellExitDate=dt))
+        z55 = [r for r in rz2 if r['id'] in ('base', 'none', 'lif55')]; z60 = [r for r in rz2 if r['id'] == 'lif60']
+        if not z55 or any(not r['rank'].startswith('Not ranked') or 'before the confirmed Bell eligible date' not in r['rank'] or not r['mv'] or r['mv']['year'] != CY + 5 for r in z55): bad.append('case 22d: first Bell move before the date should be unranked %s' % rz2)
+        if not z60 or not z60[0]['rank'].startswith('#'): bad.append('case 22d: an eligible later row should rank %s' % rz2)
+        if any(r['mv'] and 'LIRA' in r['mv']['what'] for r in rz2): bad.append('case 22d: a LIRA move was classed as Bell %s' % rz2)
+        print('RESULT zero Bell balance + contributions + LIRA, confirmed', dt, [(r['id'], r['mv']['what'][:6] + str(r['mv']['year']) if r['mv'] else None, r['rank'][:10]) for r in rz2])
+        # Setup list also knows about contribution-funded Bell
+        plan(Z); mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
+        if 'Bell DC pension' not in mv: bad.append('case 22d: Setup list lacks the Bell rows %s' % mv)
+        # Contributions that never run (already retired) do not create Bell money: the Bell gate does not apply, LIRA rows rank
+        rz3 = bell_rows(dict(Z, alreadyRetired=True, currentAge=60, targetAge=60))
+        if not any(r['rank'].startswith('#') for r in rz3) or any(r['mv'] for r in rz3): bad.append('case 22d: contributions that never run gated the plan %s' % rz3)
+        pr = pg.evaluate("ACCT_RULES.bellExitCheck({balance:0,funded:true,confirmed:'',dest:'lif'}).status+'/'+ACCT_RULES.bellExitCheck({balance:0,confirmed:'',dest:'lif'}).status")
+        if pr != 'confirm/blocked': bad.append('case 22d: bellExitCheck funded flag %s' % pr)
+
+        # 25. Manual unlock ON, comparison option OFF: every row that moves money through the unlock is Not ranked (the baseline included),
+        #     the results stay visible, and rows that do not use it can still rank. Missing and confirmed paperwork both checked.
+        M = dict(U, cmpOptRlif='off', rlifUnlockEnabled=True, cmpOptLif='on', currentNonReg=300000, liraBalance=200000, spendAmount=600)
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))):
+            plan(dict(M, **over)); rr = rows_of()
+            dbg = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, why:k.blocked}))")
+            users = [r for r in rr if r['usesUnlock']]; others = [r for r in rr if not r['usesUnlock']]
+            if not users or not any(r['id'] == 'base' for r in users): bad.append('case 25 (%s): the baseline should be using the unlock %s' % (tag, rr))
+            if any(not r['rank'].startswith('Not ranked') or 'separate RLIF' not in r['rank'] for r in users): bad.append('case 25 (%s): a row that uses the unlock ranked or lacks the reason %s' % (tag, rr))
+            if not any(r['id'] == 'none' and r['rank'].startswith('#') for r in rr): bad.append('case 25 (%s): the no-unlock row should still rank %s' % (tag, rr))
+            tx = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+            if 'keep their results but are Not ranked' not in tx or '$' not in tx: bad.append('case 25 (%s): results/explanation not shown' % tag)
+            if tag.startswith('missing') and 'needs confirmation' not in tx: bad.append('case 25: missing paperwork not mentioned')
+            if tag.startswith('confirmed') and 'cannot verify' not in tx: bad.append('case 25: confirmed paperwork should still say it cannot be verified')
+            print('RESULT unlock off-option,', tag, [(r['id'], 'unlock' if r['usesUnlock'] else '-', r['rank'][:10]) for r in rr])
+
+        # 26. An RRIF that is already open is kept in every RRSP timing row: same opening balance, same minimum; only the remaining RRSP moves.
+        E = dict(BASE, alreadyRetired=False, currentAge=64, targetAge=67, workIncomeAmt=80000, spendAmount=300, livesAlone='yes', currentRrsp=400000, rrifAlready='on', rrifOpenBal=100000, rrifOpenYear=0,
+                 rrifConvList=[], returnPre=0, returnPost=0, currentNonReg=0, nonRegCapitalGainsPct=0, cmpOptRrif='on', cmpOptLif='off', cmpOptRlif='off', cmpOptExtra='off')
+        plan(E); pg.evaluate("ptAccountMoves()")
+        tm = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, over:k.over, tl:k.tl}))")
+        ids = [k['id'] for k in tm]
+        if not all(i in ids for i in ('all65', 'all70', 'half65')): bad.append('case 26: timing rows missing %s' % ids)
+        firsts = {}
+        for k in tm:
+            if any(e['type'] == 'Open RRIF' for e in k['tl']): bad.append('case 26: %s re-opened the RRIF' % k['id'])
+            if any(x in k['over'] for x in ('rrifAlready', 'rrifOpenBal', 'rrifOpenYear')): bad.append('case 26: %s overrides the existing RRIF settings %s' % (k['id'], k['over']))
+            w = [e for e in k['tl'] if e['type'] == 'Withdraw' and e['source'] == 'RRIF']
+            firsts[k['id']] = (w[0]['jan1'], w[0]['ageUsed'], round(w[0]['required'], 2)) if w else None
+            tr = [e['amount'] for e in k['tl'] if e['type'] == 'Transfer']
+            if k['id'] == 'all65' and tr != [300000]: bad.append('case 26: all65 should move only the remaining 300000, got %s' % tr)
+            if k['id'] == 'half65' and tr[:1] != [150000]: bad.append('case 26: half65 should move half of the remaining RRSP (150000), got %s' % tr)
+        if len(set(v for v in firsts.values())) != 1 or None in firsts.values() or firsts['base'][0] != 100000: bad.append('case 26: the existing RRIF minimum differs between rows %s' % firsts)
+        print('RESULT existing RRIF kept (first RRIF withdrawal: jan1, age used, required):', firsts)
+        # no remaining RRSP (all of it is the RRIF) or an older plan with no stated RRIF balance: no timing rows at all
+        plan(dict(E, rrifOpenBal=400000)); pg.evaluate("ptAccountMoves()")
+        if any(k in pg.evaluate("window.__movesDebug.map(k=>k.id)") for k in ('all60', 'all65', 'all70', 'half65')): bad.append('case 26: timing rows offered with no RRSP left to move')
+        plan(dict(E, rrifOpenBal=None)); pg.evaluate("ptAccountMoves()")
+        if any(k in pg.evaluate("window.__movesDebug.map(k=>k.id)") for k in ('all60', 'all65', 'all70', 'half65')): bad.append('case 26: timing rows offered for a legacy whole-balance RRIF')
+        br.close()
+    for b in bad: print('FAIL', b)
+    print('OK: RRSP vs RRIF (minimum, withholding, pension income, partial conversion, age 71, younger spouse, working-year moves, locked-in gates)' if not bad else 'FAIL: %d problem(s)' % len(bad))
+    sys.exit(1 if bad else 0)
+
+main()

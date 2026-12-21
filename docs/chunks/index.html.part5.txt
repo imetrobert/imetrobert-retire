@@ -1,4 +1,136 @@
-[index.html lines 1196-1618; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 1136-1438; generated piece: copy FIND text from here; the change file names index.html]
+
+            <label for="returnModel">How should returns work after you retire?</label>
+            <select id="returnModel" onchange="toggleReturnSubConfigs()">
+                <option value="flat">Same return every year (simple)</option>
+                <option value="montecarlo">Test 300 random markets (shows odds of success)</option>
+                <option value="custom">Stress test (a bad market early on)</option>
+            </select>
+
+            <div id="flatConfigBox">
+                <label for="returnPost">Yearly return after you retire (%)</label>
+                <input type="number" id="returnPost" value="4.5" step="0.5">
+            </div>
+
+            <div id="mcConfigBox" class="sim-sub-config">
+                <label for="mcAvgReturn">Average yearly return (%)</label>
+                <input type="number" id="mcAvgReturn" value="4.5" step="0.5">
+
+                <label for="mcVolSource">How bumpy the markets are — source</label>
+                <select id="mcVolSource" onchange="applyMcVolSource()">
+                    <option value="manual">A number I enter</option>
+                    <option value="portfolio" id="mcVolPortfolioOpt" disabled>My portfolio's own history (from my ETF tracker)</option>
+                </select>
+                <div id="mcPortfolioBox" style="display:none; margin:6px 0 4px 0; padding:8px 10px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:8px;">
+                    <label for="mcVolBasis" style="margin-top:0;">Measured over:</label>
+                    <select id="mcVolBasis" onchange="applyMcVolSource()">
+                        <option value="recent">The last 5 years</option>
+                        <option value="long" disabled>The longest history available (up to 10 years)</option>
+                    </select>
+                    <div id="mcPortfolioStatus" style="font-size:12px; color:#334155; margin-top:6px;"></div>
+                    <details id="mcPortfolioYears" style="margin-top:6px;">
+                        <summary style="cursor:pointer; font-size:12px; color:#0369a1;">The year-by-year returns and what stands in for what</summary>
+                        <div id="mcPortfolioYearsBody" style="font-size:12px; margin-top:4px;"></div>
+                    </details>
+                </div>
+
+                <label for="mcVolatility" id="mcVolLabel">How bumpy the markets are (%)</label>
+                <input type="number" id="mcVolatility" value="10.0" step="0.5">
+                <span class="note-text" id="mcVolHint">To lock this to what your funds have actually done, import from your ETF tracker (step 2) and choose "My portfolio's own history".</span>
+
+                <label style="display:flex; gap:8px; align-items:center; margin-top:10px; font-weight:400;">
+                    <input type="checkbox" id="mcRepeatable" style="width:auto; margin:0;"> Same random markets every run
+                </label>
+                <span class="note-text">With this on, the same inputs always give the same Monte Carlo result, and different scenarios face identical random markets — so a change in the result comes from your inputs, not from luck. The single-path table below is stable too.</span>
+                <span class="note-text">Now runs 300 independent random simulations and reports the % that never ran out of money, plus the range of ending portfolio outcomes — instead of showing one random path as if it were a forecast.</span>
+            </div>
+
+            <div id="mcImportHint" class="note-text" style="margin:-6px 0 10px 0;">Tip: the "Import from my ETF tracker" card in step 2 can fill the volatility above with a figure measured from the price history of what you actually hold, instead of a generic one.</div>
+
+            <div id="customConfigBox" class="sim-sub-config">
+                <label for="customSeqType">Which stress test?</label>
+                <select id="customSeqType">
+                    <option value="bear_early">Early Retirement Bear Shock (-10%, -5%, 2% then steady recovery)</option>
+                    <option value="bull_early">Early Boom Followed by Later Correction</option>
+                    <option value="stagnant">Stagflation Decade (Low 1.5% returns for first 10 yrs)</option>
+                </select>
+                <label for="customFallbackReturn" style="margin-top:8px;">Yearly return after the stress period (%)</label>
+                <input type="number" id="customFallbackReturn" value="4.5" step="0.5">
+            </div>
+
+            <label for="lifeExpectancy" style="margin-top:12px;">Plan until age</label>
+            <input type="number" id="lifeExpectancy" value="90" min="70" max="110">
+
+            <div class="btn-group step-nav">
+                <button type="button" class="secondary" onclick="prevStep()">← Back</button>
+                <button type="button" onclick="mcRerunN = 0; mcSeedShift = 0; calculateRetirementPlan()">Show my plan</button>
+            </div>
+        </div>
+
+        <div class="question-step" data-step="4">
+            <div class="results-head">
+                <div class="step-head" style="margin:0;"><div class="eyebrow">Results</div><h2>Your retirement plan</h2></div>
+                <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
+                <button type="button" class="save-btn" id="saveScenarioTop" style="min-height:42px;padding:0 1rem;" onclick="saveScenario()">💾 Save scenario</button>
+            </div>
+            <div class="balBox" id="balBoxResults"></div>
+            <div id="leanResultBox"></div>
+            <div id="mcRunBanner"></div>
+
+            <div id="hhTabs" class="seg" role="group" aria-label="Household view" hidden><button type="button" class="seg-btn active" data-v="house" onclick="hhShowView('house')">Household</button><button type="button" class="seg-btn" data-v="me" id="hhTabsMe" onclick="hhShowView('me')">You</button><button type="button" class="seg-btn" data-v="sp" id="hhTabsSp" onclick="hhShowView('sp')">Your spouse</button></div>
+            <span class="note-text" id="hhViewNote" hidden></span>
+            <div id="hhPanel" hidden></div>
+            <div id="heroSummary"></div>
+            <details class="tipbox resultnote"><summary>ⓘ More about this result</summary><div><div id="deficitReportBanner"></div>
+            <div id="mcReportBanner"></div></div></details>
+
+            <details class="fold"><summary>What if? Test your plan</summary><div class="fold-body">
+                            <div class="whatif-row">
+                <button type="button" onclick="compareExtraWithdrawals()">📊 Compare extra withdrawals</button>
+                <button type="button" onclick="findMaxSpending()">🎯 Find max sustainable spending</button>
+                <select id="maxSpendTarget">
+                    <option value="75">75% success</option>
+                    <option value="85" selected>85% success</option>
+                    <option value="90">90% success</option>
+                </select>
+            </div>
+            
+            <div id="estateCompareBox" style="margin: 8px 0;"></div>
+            <div id="maxSpendBox" style="margin: 8px 0;"></div>
+            <textarea id="auditExportBox" readonly style="display:none; width:100%; height:120px; font-size:11px; font-family:monospace; margin-bottom:8px;"></textarea>
+                <span class="note-text" id="auditExportStatus">Audit Export bundles ALL your inputs, the tax &amp; benefit rules in force, the model's built-in assumptions and the full-precision year-by-year results in one block, so every number can be re-checked from its inputs. It contains your balances and event names — share it only with whoever is auditing.</span>
+            </div></details>
+
+            <details class="fold" id="acctFold"><summary>Account moves timeline</summary><div class="fold-body">
+                <div class="whatif-row"><button type="button" onclick="acctRenderTimeline()">Show the timeline</button> <button type="button" class="secondary" onclick="exportAcctMovesCsv()">Download it (CSV)</button></div>
+                <div id="acctTimelineBox"></div>
+            </div></details>
+
+            <details class="fold"><summary>Compare and stress-test</summary><div class="fold-body">
+                <span class="note-text">Each button re-runs your plan with one thing changed and shows the results side by side. Nothing in your plan is changed.</span>
+                <div class="whatif-row"><button type="button" onclick="ptAccountMoves()">Compare account-move strategies</button></div>
+                <div id="ptBoxMoves"></div>
+                <div class="whatif-row"><button type="button" onclick="ptStartAges()">When to start QPP and OAS</button></div>
+                <div id="ptBoxStart"></div>
+                <div class="whatif-row"><button type="button" onclick="ptStrategies()">Compare withdrawal strategies</button></div>
+                <div id="ptBoxStrat"></div>
+                <div class="whatif-row"><button type="button" onclick="ptStress()">Test weak markets early on</button></div>
+                <div id="ptBoxStress"></div>
+                <div class="whatif-row"><button type="button" onclick="ptEstate()">Estate view</button></div>
+                <div id="ptBoxEstate"></div>
+            </div></details>
+
+            <h3 class="section-title">What to do each year</h3>
+            <div class="seg" role="group" aria-label="Schedule view">
+                <button type="button" class="seg-btn active" id="segCards" onclick="setScheduleView('cards')">Year plan</button>
+                <button type="button" class="seg-btn" id="segTable" onclick="setScheduleView('table')">Detailed table</button>
+            </div>
+            <div id="yearCards" class="year-cards"></div>
+            <div id="tableView" class="table-view" hidden>
+                <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+                <div class="results-box table-scroll" id="scheduleOutput"></div>
+            </div>
 
             <details class="fold"><summary>Technical details and assumptions</summary><div class="fold-body">
                 <div id="optimizerReportBanner"></div>
@@ -170,255 +302,3 @@
                 <label>Additional QC credits not modeled above ($/yr, optional — QC age, retirement-income and living-alone amounts are now calculated automatically, so don't re-enter those):</label>
                 <input type="number" id="ruleQcExtra" step="1">
             </div>
-
-            <div class="tax-rules-box">
-                <h4>OAS Clawback (Pension Recovery Tax)</h4>
-                <div class="row">
-                    <div><label>Minimum income recovery threshold:</label><input type="number" id="ruleOasThreshold" step="1"></div>
-                    <div><label>Recovery rate:</label><input type="number" id="ruleOasRate" step="0.001"></div>
-                </div>
-                <span class="note-text">In couple mode, the clawback is calculated by splitting total household taxable income evenly between spouses (a simplification — real clawback is based on each person's own individual income, which this tool doesn't track separately income-source by income-source).</span>
-            </div>
-
-            <div class="tax-rules-box">
-                <h4>Quebec Senior Credits (age 65+)</h4>
-                <div class="row">
-                    <div><label>Age amount:</label><input type="number" id="ruleQcAgeAmt" step="1"></div>
-                    <div><label>Retirement income amount (max):</label><input type="number" id="ruleQcRetAmt" step="1"></div>
-                </div>
-                <div class="row">
-                    <div><label>Amount for person living alone:</label><input type="number" id="ruleQcAloneAmt" step="1"></div>
-                    <div><label>Reduction threshold (family income):</label><input type="number" id="ruleQcSeniorThreshold" step="1"></div>
-                </div>
-                <label>Reduction rate:</label>
-                <input type="number" id="ruleQcSeniorRate" step="0.0001">
-                <span class="note-text">These three credits are added together, reduced by this rate on family income above the threshold, then multiplied by the Quebec credit rate above.</span>
-            </div>
-
-            <div class="tax-rules-box">
-                <h4>RRIF / LIF Minimum Withdrawal Rates (CRA)</h4>
-                <span class="note-text">% of your January 1 balance that must come out each year. Under age 71 the legislated formula 1 ÷ (90 − age) is used automatically (e.g. 2.86% at 55). From 71 these table values apply. The same minimums apply to RRIFs and LIFs, federal or Quebec.</span>
-                <div id="rrifMinGrid" style="display:grid; grid-template-columns:repeat(3,1fr); gap:6px; margin:8px 0;"></div>
-                <label>Age 95 and over:</label>
-                <input type="number" id="ruleRrifMin95" step="0.0001">
-                <h4 style="margin-top:14px;">Federal LIF Maximum — OSFI Reference Rate</h4>
-                <input type="number" id="ruleFedLifRefRate" step="0.0001">
-                <span class="note-text">OSFI resets this each January (2026: 0.0349). It drives the federal LIF maximum withdrawal used when you leave the "LIF Maximum %" field blank. Check: age 65 should give 6.03% for 2026.</span>
-            </div>
-
-            <div class="tax-rules-box">
-                <h4>Lump-Sum Withholding on Registered Withdrawals (Quebec)</h4>
-                <span class="note-text">What your institution deducts at the moment of a withdrawal above the RRIF/LIF minimum. Combined rate = federal rate for the tier (the reduced rate for Quebec residents) + the flat Quebec rate, applied to the whole payment, per account. It's a prepayment of your tax, not extra tax.</span>
-                <div class="row">
-                    <div><label>Tier 1 up to ($):</label><input type="number" id="ruleWhTier1" step="1"></div>
-                    <div><label>Tier 2 up to ($):</label><input type="number" id="ruleWhTier2" step="1"></div>
-                </div>
-                <div class="row">
-                    <div><label>Federal rate, tier 1:</label><input type="number" id="ruleWhFed1" step="0.001"></div>
-                    <div><label>Federal rate, tier 2:</label><input type="number" id="ruleWhFed2" step="0.001"></div>
-                </div>
-                <div class="row">
-                    <div><label>Federal rate, above tier 2:</label><input type="number" id="ruleWhFed3" step="0.001"></div>
-                    <div><label>Quebec flat rate:</label><input type="number" id="ruleWhQc" step="0.001"></div>
-                </div>
-            </div>
-
-            <div class="tax-rules-box">
-                <h4>Inflation Assumptions</h4>
-                <span class="note-text">Used when you pick an inflation option on the main form. Long-run rate = Bank of Canada target (also the CPP/QPP actuaries' ultimate assumption). Near-term path = the government actuaries' CPI projections for the next year(s), then the long-run rate.</span>
-                <label>Long-run inflation rate:</label>
-                <input type="number" id="ruleInflLong" step="0.001">
-                <label>Near-term path (decimals, next year first, comma-separated):</label>
-                <input type="text" id="ruleInflNear" placeholder="0.021">
-            </div>
-
-            <div class="btn-group">
-                <button type="button" class="secondary" onclick="showStep(1)">Back to Form</button>
-                <div>
-                    <button type="button" class="warn-btn" style="margin-right: 8px;" onclick="resetTaxRulesToDefault()">Reset to Verified Defaults</button>
-                    <button type="button" class="save-btn" onclick="saveTaxRulesFromForm()">Save as My Rules</button>
-                </div>
-            </div>
-        </div>
-        <div class="question-step" data-step="7">
-            <div class="step-head"><div class="eyebrow">Optional</div><h2>🎉 Life events</h2><p>One-time lump sums, and costs that repeat each year. Tap a card to fill it in.</p></div>
-            <div class="expand-all"><button type="button" class="link-btn" onclick="setAllCards(true)">Expand all</button><button type="button" class="link-btn" onclick="setAllCards(false)">Collapse all</button></div>
-            <div class="verify-banner" style="background:#eff6ff; border-color:#bfdbfe; color:#1e3a8a;">
-                Optional. Use this for a one-time expense that isn't part of your regular ongoing spending — a wedding, a health crisis, a major home repair, helping a family member, etc. Enter up to 10 events: a name, the lump sum you'll need, and the age and month you'll need it.
-            </div>
-            <div class="verify-banner" style="background:#f0fdf4; border-color:#bbf7d0; color:#14532d;">
-                <strong>How the model funds each event:</strong> in the order that costs the least tax — TFSA first (tax-free, no income or OAS clawback impact), then non-registered savings (only the gain portion is taxed), and only then your registered accounts (RRSP/LIRA/FTQ) as a last resort, since those are fully taxable and could push you into a higher bracket or trigger OAS clawback that year. The results screen shows exactly how each event ended up being funded, and the schedule table flags which year(s) had one.
-            </div>
-            <div class="asset-row" id="presetBox">
-                <h4>Add a common event</h4>
-                <select id="presetSel">
-                    <option value="">Choose an event...</option>
-                    <optgroup label="One-time costs">
-                        <option value="car">Replace the car</option>
-                        <option value="reno">Home renovation or major repairs</option>
-                        <option value="move">Moving or downsizing costs</option>
-                        <option value="help">Help a child or grandchild</option>
-                    </optgroup>
-                    <optgroup label="Costs that repeat each year">
-                        <option value="care">Long-term care (home help or residence)</option>
-                        <option value="travel">Travel in the early retirement years</option>
-                        <option value="health">Health costs not covered by insurance</option>
-                    </optgroup>
-                </select>
-                <button type="button" class="secondary" style="margin-top:8px;" onclick="ptAddPreset()">Add to my list</button>
-                <span class="note-text" id="presetMsg">Fills the next empty row with an example amount and age that you can change.</span>
-            </div>
-            <span class="note-text">The month is used for your own planning reference — this tool simulates year-by-year, so it doesn't change the math within a year, only which age/year the lump sum lands in.</span>
-
-            <div class="asset-row" id="eventCard1">
-                <h4>Event 1</h4>
-                <label for="event1Name">Event Name:</label>
-                <input type="text" id="event1Name" placeholder="e.g. Daughter's Wedding, Health Crisis" maxlength="60">
-                <div class="row">
-                    <div>
-                        <label for="event1Amount">One-Time Lump Sum Needed (CAD):</label>
-                        <input type="number" id="event1Amount" step="1000" min="0" value="0">
-                    </div>
-                    <div>
-                        <label for="event1Age">Your Age When Needed:</label>
-                        <input type="number" id="event1Age" min="18" max="110" placeholder="e.g. 67">
-                    </div>
-                </div>
-                <label for="event1Month">Month Needed:</label>
-                <select id="event1Month">
-                        <option value="1">January</option>
-                        <option value="2">February</option>
-                        <option value="3">March</option>
-                        <option value="4">April</option>
-                        <option value="5">May</option>
-                        <option value="6">June</option>
-                        <option value="7">July</option>
-                        <option value="8">August</option>
-                        <option value="9">September</option>
-                        <option value="10">October</option>
-                        <option value="11">November</option>
-                        <option value="12">December</option>
-                </select>
-                <button type="button" class="secondary" style="margin-top:8px;" onclick="clearEvent(1)">Clear This Event</button>
-            </div>
-            <div class="asset-row" id="eventCard2">
-                <h4>Event 2</h4>
-                <label for="event2Name">Event Name:</label>
-                <input type="text" id="event2Name" placeholder="e.g. Daughter's Wedding, Health Crisis" maxlength="60">
-                <div class="row">
-                    <div>
-                        <label for="event2Amount">One-Time Lump Sum Needed (CAD):</label>
-                        <input type="number" id="event2Amount" step="1000" min="0" value="0">
-                    </div>
-                    <div>
-                        <label for="event2Age">Your Age When Needed:</label>
-                        <input type="number" id="event2Age" min="18" max="110" placeholder="e.g. 67">
-                    </div>
-                </div>
-                <label for="event2Month">Month Needed:</label>
-                <select id="event2Month">
-                        <option value="1">January</option>
-                        <option value="2">February</option>
-                        <option value="3">March</option>
-                        <option value="4">April</option>
-                        <option value="5">May</option>
-                        <option value="6">June</option>
-                        <option value="7">July</option>
-                        <option value="8">August</option>
-                        <option value="9">September</option>
-                        <option value="10">October</option>
-                        <option value="11">November</option>
-                        <option value="12">December</option>
-                </select>
-                <button type="button" class="secondary" style="margin-top:8px;" onclick="clearEvent(2)">Clear This Event</button>
-            </div>
-            <div class="asset-row" id="eventCard3">
-                <h4>Event 3</h4>
-                <label for="event3Name">Event Name:</label>
-                <input type="text" id="event3Name" placeholder="e.g. Daughter's Wedding, Health Crisis" maxlength="60">
-                <div class="row">
-                    <div>
-                        <label for="event3Amount">One-Time Lump Sum Needed (CAD):</label>
-                        <input type="number" id="event3Amount" step="1000" min="0" value="0">
-                    </div>
-                    <div>
-                        <label for="event3Age">Your Age When Needed:</label>
-                        <input type="number" id="event3Age" min="18" max="110" placeholder="e.g. 67">
-                    </div>
-                </div>
-                <label for="event3Month">Month Needed:</label>
-                <select id="event3Month">
-                        <option value="1">January</option>
-                        <option value="2">February</option>
-                        <option value="3">March</option>
-                        <option value="4">April</option>
-                        <option value="5">May</option>
-                        <option value="6">June</option>
-                        <option value="7">July</option>
-                        <option value="8">August</option>
-                        <option value="9">September</option>
-                        <option value="10">October</option>
-                        <option value="11">November</option>
-                        <option value="12">December</option>
-                </select>
-                <button type="button" class="secondary" style="margin-top:8px;" onclick="clearEvent(3)">Clear This Event</button>
-            </div>
-            <div class="asset-row" id="eventCard4">
-                <h4>Event 4</h4>
-                <label for="event4Name">Event Name:</label>
-                <input type="text" id="event4Name" placeholder="e.g. Daughter's Wedding, Health Crisis" maxlength="60">
-                <div class="row">
-                    <div>
-                        <label for="event4Amount">One-Time Lump Sum Needed (CAD):</label>
-                        <input type="number" id="event4Amount" step="1000" min="0" value="0">
-                    </div>
-                    <div>
-                        <label for="event4Age">Your Age When Needed:</label>
-                        <input type="number" id="event4Age" min="18" max="110" placeholder="e.g. 67">
-                    </div>
-                </div>
-                <label for="event4Month">Month Needed:</label>
-                <select id="event4Month">
-                        <option value="1">January</option>
-                        <option value="2">February</option>
-                        <option value="3">March</option>
-                        <option value="4">April</option>
-                        <option value="5">May</option>
-                        <option value="6">June</option>
-                        <option value="7">July</option>
-                        <option value="8">August</option>
-                        <option value="9">September</option>
-                        <option value="10">October</option>
-                        <option value="11">November</option>
-                        <option value="12">December</option>
-                </select>
-                <button type="button" class="secondary" style="margin-top:8px;" onclick="clearEvent(4)">Clear This Event</button>
-            </div>
-            <div class="asset-row" id="eventCard5">
-                <h4>Event 5</h4>
-                <label for="event5Name">Event Name:</label>
-                <input type="text" id="event5Name" placeholder="e.g. Daughter's Wedding, Health Crisis" maxlength="60">
-                <div class="row">
-                    <div>
-                        <label for="event5Amount">One-Time Lump Sum Needed (CAD):</label>
-                        <input type="number" id="event5Amount" step="1000" min="0" value="0">
-                    </div>
-                    <div>
-                        <label for="event5Age">Your Age When Needed:</label>
-                        <input type="number" id="event5Age" min="18" max="110" placeholder="e.g. 67">
-                    </div>
-                </div>
-                <label for="event5Month">Month Needed:</label>
-                <select id="event5Month">
-                        <option value="1">January</option>
-                        <option value="2">February</option>
-                        <option value="3">March</option>
-                        <option value="4">April</option>
-                        <option value="5">May</option>
-                        <option value="6">June</option>
-                        <option value="7">July</option>
-                        <option value="8">August</option>
-                        <option value="9">September</option>
-                        <option value="10">October</option>
-                        <option value="11">November</option>
-                        <option value="12">December</option>
