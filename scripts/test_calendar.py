@@ -15,11 +15,18 @@ with sync_playwright() as pw:
     items = pg.evaluate("([p]) => retCalendarItems(Object.assign(getProfileData(), p), 65, 67)", [p])
     titles = [i['title'] for i in items]
     want = {'Tell your employer': Y + 3, 'Apply for your': Y + 4, 'Watch for your OAS letter': Y + 4, 'Start your OAS': Y + 6,
-            'Guaranteed Income Supplement': Y + 5, 'Convert your RRSP to a RRIF': Y + 11, 'Convert your locked-in account': Y + 11}
+            'Guaranteed Income Supplement': Y + 5, 'Your RRSP maturity deadline': Y + 11, 'Convert your locked-in account': Y + 11}
     for k, yr in want.items():
         hit = [i for i in items if i['title'].startswith(k)]
         if not hit: fails.append('missing reminder: ' + k)
         elif hit[0]['year'] != yr: fails.append('%s: year %d, expected %d' % (k, hit[0]['year'], yr))
+    # age-71 reminders: titles say maturity deadline; bodies say a RRIF is the planner default, not the only option
+    mat = [i for i in items if i['title'] == 'Your RRSP maturity deadline']
+    if len(mat) != 1 or 'must mature by December 31' not in mat[0]['text'] or 'planner' not in mat[0]['text'] or 'not the only one' not in mat[0]['text']: fails.append('RRSP maturity reminder wording: %s' % mat)
+    if any('Convert your RRSP' in t or 'converts their RRSP' in t for t in titles): fails.append('old conversion title still present')
+    sp = pg.evaluate("([p]) => retCalendarItems(Object.assign(getProfileData(), p), 65, 67)", [dict(p, calcMode='couple', spouseAge=58)])
+    sm = [i for i in sp if i['title'] == "Your spouse's RRSP maturity deadline"]
+    if len(sm) != 1 or 'must mature by December 31' not in sm[0]['text'] or 'not the only option' not in sm[0]['text']: fails.append('spouse maturity reminder: %s' % sm)
     if [i['year'] * 100 + i['month'] for i in items] != sorted(i['year'] * 100 + i['month'] for i in items): fails.append('reminders are not in date order')
     old = pg.evaluate("([p]) => retCalendarItems(Object.assign(getProfileData(), p), 65, 65)", [dict(p, currentAge=80, alreadyRetired=True)])
     if any(i['year'] < Y for i in old): fails.append('past reminders are shown')
