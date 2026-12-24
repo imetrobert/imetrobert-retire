@@ -22,7 +22,7 @@ BASE = dict(calcMode='single', alreadyRetired=True, spendFrequency='monthly', sp
  currentRrsp=0, contribRrsp=0, currentTfsa=0, contribTfsa=0, currentNonReg=0, contribNonReg=0, liraBalance=0, fedDcBalance=0, bellDcBalance=0,
  ftqBalance=0, ownPensionAnnual=0, otherIncOn=True, otherIncAmt=80000, otherIncBasis='today', otherIncListOn=False, inflationMode='none', returnPre=0, returnPost=0, returnModel='flat', lifeExpectancy=90, livesAlone='yes',
  events=[], recurringEvents=[], extraRegAmt=0, tfsaMaxMode='off', qppMonthlyAmt=0, cppMonthlyAmt=0, oasMonthlyAmt=0, gisOn='off', lifMaxPct=0,
- rlifUnlockEnabled=True, rlifUnlockPct=50)
+ rlifUnlockEnabled=True, rlifUnlockPct=50, rlifDest='pool', bellExitConfirmed='on', bellExitDate='2020-01-01', lifOpenAge=55)   # legacy (old-plan) destination: a fresh page now starts with no destination named
 JS = """([o])=>{const p=Object.assign(getProfileData(),o);
  const res=runSimulation(p,p.currentAge,p.targetAge,getTaxRules(),false);
  return res.scheduleRows.map(r=>({age:r.age,lira:r.liraDraw||0,rlif:r.rlifUnlockedDraw||0,moved:r.rlifTransferThisYear||0,
@@ -57,8 +57,7 @@ def main():
         pool = 'bellDcBalance' if pg.evaluate("!!document.getElementById('bellDcBalance')") else 'fedDcBalance'
         c = dict(BASE, currentAge=66, targetAge=66, otherIncOn=False, otherIncAmt=0, spendAmount=20000, rlifUnlockEnabled=False,
                  liraJurisdiction='federal')
-        c[pool] = 500000
-        if pool == 'fedDcBalance': c['liraBalance'] = 500000  # the federal DC pool is part of the locked-in total here
+        c['lifHeldBal'] = 500000; c['lifHeldYear'] = 2010   # a LIF you hold: the federal maximum applies to it (a deferred Bell DC pool pays nothing by itself)
         rr = rows(pg, c)
         start71 = rr[70]['endLira']
         pct = rr[71]['lira'] / start71 if start71 else 0
