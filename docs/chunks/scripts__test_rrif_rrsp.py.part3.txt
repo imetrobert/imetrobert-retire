@@ -1,0 +1,47 @@
+[scripts/test_rrif_rrsp.py lines 457-502; generated piece: copy FIND text from here; the change file names scripts/test_rrif_rrsp.py]
+
+        # 25. Manual unlock ON, comparison option OFF: every row that moves money through the unlock is Not ranked (the baseline included),
+        #     the results stay visible, and rows that do not use it can still rank. Missing and confirmed paperwork both checked.
+        M = dict(U, cmpOptRlif='off', rlifUnlockEnabled=True, cmpOptLif='on', lifOpenAge=0, currentNonReg=300000, liraBalance=200000, spendAmount=600, rlifSrc='lira', rlifDest='rrif:new', bellDcBalance=0, bellExitConfirmed='', bellExitDate='')
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))):
+            plan(dict(M, **over)); rr = rows_of()
+            dbg = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, why:k.blocked}))")
+            users = [r for r in rr if r['usesUnlock']]; others = [r for r in rr if not r['usesUnlock']]
+            if not users or not any(r['id'] == 'base' for r in users): bad.append('case 25 (%s): the baseline should be using the unlock %s' % (tag, rr))
+            if any(not r['rank'].startswith('Not ranked') or not any(w in r['rank'] for w in ('Scenario only', 'Not modelled', 'Blocked')) for r in users): bad.append('case 25 (%s): a row that uses the unlock ranked or lacks the reason %s' % (tag, rr))
+            if not any(r['id'] == 'none' and r['rank'].startswith('#') for r in rr): bad.append('case 25 (%s): the no-unlock row should still rank %s' % (tag, rr))
+            tx = pg.evaluate("document.getElementById('ptBoxMoves').textContent")
+            if 'keep their results but are Not ranked' not in tx or '$' not in tx: bad.append('case 25 (%s): results/explanation not shown' % tag)
+            if tag.startswith('missing') and 'needs confirmation' not in tx: bad.append('case 25: missing paperwork not mentioned')
+            if tag.startswith('confirmed') and 'cannot verify' not in tx: bad.append('case 25: confirmed paperwork should still say it cannot be verified')
+            print('RESULT unlock off-option,', tag, [(r['id'], 'unlock' if r['usesUnlock'] else '-', r['rank'][:10]) for r in rr])
+
+        # 26. An RRIF that is already open is kept in every RRSP timing row: same opening balance, same minimum; only the remaining RRSP moves.
+        E = dict(BASE, alreadyRetired=False, currentAge=64, targetAge=67, workIncomeAmt=80000, spendAmount=300, livesAlone='yes', currentRrsp=400000, rrifAlready='on', rrifOpenBal=100000, rrifOpenYear=0,
+                 rrifConvList=[], returnPre=0, returnPost=0, currentNonReg=0, nonRegCapitalGainsPct=0, cmpOptRrif='on', cmpOptLif='off', cmpOptRlif='off', cmpOptExtra='off')
+        plan(E); pg.evaluate("ptAccountMoves()")
+        tm = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, over:k.over, tl:k.tl}))")
+        ids = [k['id'] for k in tm]
+        if not all(i in ids for i in ('all65', 'all70', 'half65')): bad.append('case 26: timing rows missing %s' % ids)
+        firsts = {}
+        for k in tm:
+            if any(e['type'] == 'Open RRIF' for e in k['tl']): bad.append('case 26: %s re-opened the RRIF' % k['id'])
+            if any(x in k['over'] for x in ('rrifAlready', 'rrifOpenBal', 'rrifOpenYear')): bad.append('case 26: %s overrides the existing RRIF settings %s' % (k['id'], k['over']))
+            w = [e for e in k['tl'] if e['type'] == 'Withdraw' and e['source'] == 'RRIF']
+            firsts[k['id']] = (w[0]['jan1'], w[0]['ageUsed'], round(w[0]['required'], 2)) if w else None
+            tr = [e['amount'] for e in k['tl'] if e['type'] == 'Transfer']
+            if k['id'] == 'all65' and tr != [300000]: bad.append('case 26: all65 should move only the remaining 300000, got %s' % tr)
+            if k['id'] == 'half65' and tr[:1] != [150000]: bad.append('case 26: half65 should move half of the remaining RRSP (150000), got %s' % tr)
+        if len(set(v for v in firsts.values())) != 1 or None in firsts.values() or firsts['base'][0] != 100000: bad.append('case 26: the existing RRIF minimum differs between rows %s' % firsts)
+        print('RESULT existing RRIF kept (first RRIF withdrawal: jan1, age used, required):', firsts)
+        # no remaining RRSP (all of it is the RRIF) or an older plan with no stated RRIF balance: no timing rows at all
+        plan(dict(E, rrifOpenBal=400000)); pg.evaluate("ptAccountMoves()")
+        if any(k in pg.evaluate("window.__movesDebug.map(k=>k.id)") for k in ('all60', 'all65', 'all70', 'half65')): bad.append('case 26: timing rows offered with no RRSP left to move')
+        plan(dict(E, rrifOpenBal=None)); pg.evaluate("ptAccountMoves()")
+        if any(k in pg.evaluate("window.__movesDebug.map(k=>k.id)") for k in ('all60', 'all65', 'all70', 'half65')): bad.append('case 26: timing rows offered for a legacy whole-balance RRIF')
+        br.close()
+    for b in bad: print('FAIL', b)
+    print('OK: RRSP vs RRIF (minimum, withholding, pension income, partial conversion, age 71, younger spouse, working-year moves, locked-in gates)' if not bad else 'FAIL: %d problem(s)' % len(bad))
+    sys.exit(1 if bad else 0)
+
+main()

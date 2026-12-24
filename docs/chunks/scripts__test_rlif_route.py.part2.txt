@@ -1,0 +1,29 @@
+[scripts/test_rlif_route.py lines 255-282; generated piece: copy FIND text from here; the change file names scripts/test_rlif_route.py]
+        chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('.asset-row').innerText"), 'Bell Retirement Income is not visible as a named option')
+        # a valid conditional external transfer still works and is labelled Scenario only, never confirmed available
+        cx = run(dict(ROUTE, rlifDest='rrif:new', currentAge=64, targetAge=64, rlifUnlockAge=64, rlifUnlockAgeEntered=64, bellExitDate='%d-01-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y, spendAmount=100))
+        chk(len(moved(cx)) == 2 and cx['status'] == 'confirm' and 'Scenario only' in cx['label'] and cx['ok'], 'conditional external transfer %s %s' % (moved(cx), cx['label']))
+        # saved inputs are preserved, not rewritten into guesses
+        pv = pg.evaluate("""()=>{const o=getProfileData(); o.liraBalance=123456; o.lifOpenAge=0; o.lifHeldBal=0; populateForm(o); const p=getProfileData(); return [p.liraBalance,p.lifOpenAge,p.lifHeldBal,p.lifHeldYear]}""")
+        chk(pv[0] == 123456 and pv[1] == 0 and pv[2] == 0, 'saved LIRA/LIF choices were rewritten %s' % pv)
+        # the old pooled unlock never takes Bell money (Bell moves only by the named route)
+        lg = jm(dict(BASE, **dict(NOACC, bellDcBalance=300000, bellExitConfirmed='on', bellExitDate='2020-01-01', currentAge=62, targetAge=62, spendAmount=100, currentNonReg=300000,
+                                  rlifUnlockEnabled=True, rlifUnlockAge=62, rlifUnlockAgeEntered=62, rlifUnlockPct=50, rlifDest='pool')))
+        chk(all(near(x['bal'], 300000, 1) for x in lg['rows']), 'the old pooled unlock moved Bell money %s' % [round(x['bal']) for x in lg['rows']][:3])
+        # a spousal rollover never merges a held LIF or an RLIF: it stops with an explanation, the money stays locked
+        rd = pg.evaluate("""([o,o2])=>{populateForm(Object.assign(getProfileData(),o)); const p=getProfileData(), rules=getTaxRules();
+          const dead=runSimulation(Object.assign({},p,{lifeExpectancy:64}),p.currentAge,p.targetAge,rules,false), e=dead.endState;
+          const sv={yr:2,need:20000,idx:e.idx,rrsp:e.rrsp,rrif:e.rrif||0,rlif:e.rlif,rlifAcct:e.rlifAcct,heldAcct:e.heldAcct,lira:e.lira,pool:e.pool,non:e.non,acb:e.acb,ftq:e.ftq,tfsa:e.tfsa};
+          populateForm(Object.assign(getProfileData(),o2)); const q=getProfileData();
+          const sur=runSimulation(Object.assign({},q,{hhSurv:sv}),q.currentAge,q.targetAge,rules,false);
+          return {deadHeld:e.heldAcct, deadRlif:e.rlifAcct, nm:sur.rlifNotModelled, hnm:sur.lifHeldNotModelled, rows:sur.scheduleRows.slice(0,6).map(x=>({dR:x.rlifAcctDraw||0,dH:x.lifHeldDraw||0,rb:x.rlifAcctBal||0,hb:x.lifHeldBal||0}))}}""",
+            [dict(BASE, **dict(NOACC, lifHeldBal=60000, lifHeldYear=Y - 3, rlifOpenBal=40000, rlifOpenYear=Y - 3, currentAge=62, targetAge=62, spendAmount=100, currentNonReg=100000, liraJurisdiction='federal')),
+             dict(BASE, **dict(NOACC, currentAge=62, targetAge=62, liraBalance=50000, liraJurisdiction='federal', spendAmount=100, currentNonReg=100000))])
+        chk(rd['deadHeld'] > 1000 and rd['deadRlif'] > 1000, 'rollover: first spouse should hold a LIF and an RLIF %s' % rd)
+        chk(rd['nm'] and rd['hnm'] and 'never merged' in rd['nm'] and 'never merged' in rd['hnm'], 'rollover did not stop with explanations %s %s' % (rd['nm'], rd['hnm']))
+        chk(all(x['dR'] == 0 and x['dH'] == 0 for x in rd['rows']) and rd['rows'][-1]['hb'] >= rd['deadHeld'] * 0.99 and rd['rows'][-1]['rb'] >= rd['deadRlif'] * 0.99, 'rollover: money was drawn or lost %s' % rd['rows'])
+        br.close()
+    if bad:
+        print('\n'.join('FAIL: ' + b for b in bad)); print('FAIL: %d problem(s)' % len(bad)); sys.exit(1)
+    print('OK: federal unlock route (4 destinations, new RRIF at 65, blocked Bell, legacy load/save, zero-growth reconcile vs timeline and CSVs, locked RLIF, separate LIRA, never ranked)')
+main()

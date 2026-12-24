@@ -1,11 +1,304 @@
-[index.html lines 8719-8728; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8691-8993; generated piece: copy FIND text from here; the change file names index.html]
+    function openOtherIncome() {
+        if (!oiDraft) oiDraft = Object.assign({}, OI.list);
+        const sh = buildOiSheet();
+        document.getElementById('oiErr').hidden = true;
+        document.getElementById('oiStopBtn').style.display = OI.on ? '' : 'none';
+        oiRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeOi() { const sh = document.getElementById('oiSheet'); if (sh) sh.classList.remove('open'); }
+    function oiCancel() { oiDraft = null; closeOi(); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOi(); });
+    function oiFill() {
+        const v = parseFloat(document.getElementById('oiFillVal').value), r = oiRange();
+        if (!r || !isFinite(v) || v < 0) return;
+        for (let a = r.start; a <= r.end; a++) oiDraft[a] = v;
+        oiRender();
+    }
+    function oiRender() {
+        const r = oiRange(), list = document.getElementById('oiList'); list.innerHTML = '';
+        document.getElementById('oiRangeNote').textContent = r
+            ? 'Ages ' + r.start + ' to ' + r.end + ', from the ages you entered in Steps 1 and 3 (you are ' + r.cur + ' today). Change them there to change this list.'
+            : 'First enter your age today and the age you retire in Step 1, and the age to plan until in Step 3. The list is built from them.';
+        document.getElementById('oiBasisNote').textContent = document.getElementById('otherIncBasis').value === 'year'
+            ? 'Amounts are in the dollars of each year: they are not raised for inflation.'
+            : 'Amounts are in today\'s dollars: the plan raises them for inflation each year. You can change this on the card.';
+        if (!r) { oiUpdateTotal(); return; }
+        for (let a = r.start; a <= r.end; a++) {
+            const row = document.createElement('div'); row.className = 'oi-row';
+            const ag = document.createElement('span'); ag.className = 'oi-a'; ag.textContent = 'Age ' + a;
+            const yr = document.createElement('span'); yr.className = 'oi-y'; yr.textContent = String(r.year + (a - r.cur));
+            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
+            inp.setAttribute('aria-label', 'Income expected at age ' + a);
+            const cur = parseFloat(oiDraft[a]); inp.value = cur > 0 ? cur : '';
+            inp.oninput = () => { oiDraft[a] = inp.value; oiUpdateTotal(); };
+            row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
+        }
+        oiUpdateTotal();
+    }
+    function oiUpdateTotal() {
+        const t = oiTotal(oiDraft || {}, oiRange());
+        document.getElementById('oiTotal').textContent = oiMoney(t.total);
+        document.getElementById('oiErr').hidden = true;
+    }
+    function oiCommit() {
+        const r = oiRange(), list = oiClean(oiDraft);
+        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
+        OI = { on: true, list: list };
+        oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.ptInitTextSize); else window.ptInitTextSize();
-})();
+    function showInfo(title, html) {
+        let sh = document.getElementById('infoSheet');
+        if (!sh) {
+            sh = document.createElement('div'); sh.id = 'infoSheet';
+            sh.innerHTML = '<div class="bd" onclick="closeInfo()"></div><div class="sh" role="dialog" aria-modal="true"><h3></h3><div class="tx"></div><button type="button" class="x secondary" onclick="closeInfo()">Got it</button></div>';
+            document.body.appendChild(sh);
+        }
+        sh.querySelector('h3').textContent = title || 'More info';
+        sh.querySelector('.tx').innerHTML = html;
+        sh.classList.add('open');
+    }
+    function closeInfo() { const sh = document.getElementById('infoSheet'); if (sh) sh.classList.remove('open'); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeInfo(); closeExp(); } });
+    function initInfoNotes() {
+        document.querySelectorAll('.note-text').forEach(n => {
+            if (n.id || n.dataset.info || n.closest('#infoSheet')) return;
+            const txt = (n.textContent || '').trim();
+            if (txt.length <= 90) return;
+            let title = 'More info', prev = n.previousElementSibling;
+            for (let i = 0; i < 6 && prev; i++, prev = prev.previousElementSibling) {
+                if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
+            }
+            if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
+            // Two notes in a row share one button: the second is added to the first one's pop-up.
+            const prevBtn = n.previousElementSibling;
+            if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
+                prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
+                n.dataset.info = '1'; n.remove(); return;
+            }
+            const holder = document.createElement('div');
+            holder.innerHTML = '<p>' + n.innerHTML + '</p>';
+            const btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'info-btn';
+            btn._holder = holder;
+            btn.innerHTML = '<i class="info-i">i</i> Why this matters';
+            btn.addEventListener('click', () => showInfo(title, holder.innerHTML));
+            n.dataset.info = '1';
+            n.replaceWith(btn);
+        });
+        // Wordy blue/green banners become one-line expandable tips.
+        document.querySelectorAll('.question-step .verify-banner').forEach(b => {
+            if (b.dataset.tip) return; b.dataset.tip = '1';
+            const st = b.querySelector('strong:not([id])');
+            const head = st ? st.textContent.trim().replace(/\.$/, '') : 'Good to know';
+            if (st) st.remove();
+            const d = document.createElement('details'); d.className = 'tipbox';
+            d.innerHTML = '<summary>ⓘ ' + head + '</summary><div>' + b.innerHTML + '</div>';
+            b.replaceWith(d);
+        });
+    }
 
-
+    function initUi() {
+        // Number pads: decimals for money, plain digits for ages (returns can be negative, so they keep the full keypad).
+        document.querySelectorAll('input[type="number"]').forEach(i => {
+            if (/eturn|Volatil/i.test(i.id)) return;
+            i.setAttribute('inputmode', /Age|Year|Expectancy/i.test(i.id) ? 'numeric' : 'decimal');
+        });
+        initCollapsibles();
+        initInfoNotes();
+        document.addEventListener('click', e => {
+            const m = document.getElementById('toolMenu');
+            if (m && !m.hasAttribute('hidden') && !e.target.closest('#toolMenu') && !e.target.closest('#menuBtn')) closeMenu();
+        });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
+        updateStepper(1);
+    }
+    initUi();
 </script>
-<script src="statements.js" defer></script>
-<script src="account.js" defer></script>
-</body>
-</html>
+
+<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<script id="autoAgeJs">
+(function(){
+  function sync(){
+    var m=document.getElementById('optimizerMode'); if(!m) return;
+    var auto=m.value==='auto';
+    ['qppStartAge','oasStartAge'].forEach(function(id){
+      var i=document.getElementById(id); if(!i) return;
+      i.disabled=auto;
+      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
+    });
+    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
+  }
+  window.syncStartAgeFields=sync;
+  var m=document.getElementById('optimizerMode');
+  if(m) m.addEventListener('change',sync);
+  sync();
+})();
+// ============================================================
+// COMPARE AND STRESS-TEST TOOLS (v1.4)
+// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
+// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
+// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
+// ============================================================
+(function () {
+    'use strict';
+    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
+    const $ = id => document.getElementById(id);
+    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
+    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+
+    function ctx(box) {
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
+        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
+    }
+    function sim(c, over, q, o) {
+        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
+    }
+    // Same test the results page uses to say "money runs out at age X".
+    function shortAge(r, p) {
+        const need = getAnnualNetNeed(p);
+        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return s ? s.age : null;
+    }
+    function metrics(r, p) {
+        const t = r.taxAtDeath;
+        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
+    }
+    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
+    function bestIdx(ms) {
+        let b = -1;
+        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
+        return b;
+    }
+    function table(head, rows, best) {
+        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
+        rows.forEach((r, i) => {
+            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
+        });
+        return h + '</table></div>';
+    }
+    function finish(box, html) {
+        box.innerHTML = html;
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
+    const unit = () => {
+        const p = lastExportProfile;
+        return (p && (p.inflationMode || 'none') !== 'none') ? "All amounts are in today's dollars." : 'All amounts are in dollars.';
+    };
+
+    // ---- 1. Start ages ----
+    window.ptStartAges = function () {
+        const box = $('ptBoxStart'), c = ctx(box); if (!c) return;
+        const combos = [{ q: c.q, o: c.o, mine: true }];
+        [60, 65, 70].forEach(q => [65, 70].forEach(o => { if (!(q === c.q && o === c.o)) combos.push({ q: q, o: o }); }));
+        const ms = combos.map(k => metrics(sim(c, null, k.q, k.o), c.p));
+        const rows = combos.map((k, i) => [PEN + ' ' + k.q + ' · OAS ' + k.o + (k.mine ? ' (your plan)' : ''), money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Start ages', 'Lifetime tax', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Highlighted = the most left to your family after tax among the options where your spending is still fully funded.', 'A later start pays more each month for fewer years. Your spouse’s start ages stay as entered.', unit()) + '</div>');
+    };
+
+    // ---- 2. Withdrawal strategies ----
+    window.ptStrategies = function () {
+        const box = $('ptBoxStrat'), c = ctx(box); if (!c) return;
+        const p = c.p, minPen = Math.min(c.q, c.o);
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
+        const altOrder = p.taxFundingOrder === 'tfsa' ? 'nonreg' : 'tfsa';
+        const defs = [{ label: 'Your plan as entered', over: {} },
+            { label: altOrder === 'tfsa' ? 'Spend the TFSA before non-registered savings' : 'Spend non-registered savings before the TFSA', over: { taxFundingOrder: altOrder } }];
+        [10000, 20000, 30000].forEach(x => defs.push({ label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end }, extra: x }));
+        if ((p.tfsaMaxMode || 'off') === 'off') {
+            defs.push({ label: 'Top up the TFSA each year from non-registered savings', over: { tfsaMaxMode: 'nonreg' } });
+            defs.push({ label: 'Top up the TFSA each year with extra RRSP/RRIF withdrawals', over: { tfsaMaxMode: 'registered' } });
+        }
+        let ms = defs.map(d => metrics(sim(c, d.over), p));
+        // One combined row: the best extra-withdrawal level together with the other funding order.
+        let bx = -1; defs.forEach((d, i) => { if (d.extra && ms[i].short === null && (bx < 0 || ms[i].estate > ms[bx].estate)) bx = i; });
+        if (bx >= 0) {
+            const d = { label: money(defs[bx].extra) + ' extra a year, and ' + (altOrder === 'tfsa' ? 'TFSA first' : 'non-registered first'), over: Object.assign({}, defs[bx].over, { taxFundingOrder: altOrder }) };
+            defs.push(d); ms.push(metrics(sim(c, d.over), p));
+        }
+        const rows = defs.map((d, i) => [d.label, money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].death), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'Money lasts', 'Tax at death', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Extra RRSP/RRIF withdrawals run from age ' + start + ' to ' + end + '.', 'They default to the years before your pensions start; set your own window under Extra RRSP/LIF withdrawals.', 'Highlighted = most left to your family after tax while spending is still fully funded.', 'To use a strategy, change that setting in your plan and recalculate.', unit()) + '</div>');
+    };
+
+    // ---- 2b. Account-move strategies (a small, fixed set; nothing is applied or saved) ----
+    // Fixed across every row: returns, inflation, lifespan and spending. Rejected rows are listed, never ranked: unfunded,
+    // unlawful or unconfirmed moves, and plans missing an assumption.
+    window.ptAccountMoves = function () {
+        const box = $('ptBoxMoves'), c = ctx(box); if (!c) return;
+        const p = c.p, esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const defs = [{ id: 'base', label: 'Your plan as entered (baseline)', over: {} },
+            { id: 'none', label: 'No optional transfers (RRIF only when you turn 71)', over: { rrifConvList: [], rrifConvAge: 71, rrifConvAmt: 0, rlifUnlockEnabled: false, rlifDest: 'pool' } }];
+        const first = Math.max(55, Math.ceil(p.currentAge));
+        // Timing rows change only WHEN the remaining RRSP is moved. A RRIF that is already open keeps its opening balance, its
+        // opening year, its minimum and its owner/spouse-age choice (those settings are not overridden here).
+        const legacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);
+        const rrifNow = p.rrifAlready === 'on' ? (legacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
+        const rrspOnly = Math.max(0, p.currentRrsp - rrifNow);
+        if (p.cmpOptRrif === 'on' && rrspOnly > 0) {
+            [60, 65, 70].filter(a => a >= first && a <= 71).forEach(a => defs.push({ id: 'all' + a, label: 'Move all of the remaining RRSP into a RRIF at ' + a, over: { rrifConvList: [{ age: a, amt: 0 }] } }));
+            if (65 >= first) defs.push({ id: 'half65', label: 'Move half of the remaining RRSP at 65, the rest at 71', over: { rrifConvList: [{ age: 65, amt: Math.round(rrspOnly / 2) }] } });
+        }
+        const lockedBal = (p.liraBalance || 0) + (bellHasFunds(p) ? Math.max(1, p.bellDcBalance || 0) : 0);
+        if (p.cmpOptLif === 'on' && (p.liraBalance || 0) > 0) [55, 60, 65, 70].filter(a => a >= first || a >= p.targetAge).forEach(a => defs.push({ id: 'lif' + a, label: 'Open the LIF at ' + a, over: { lifOpenAge: a } }));
+        // Federal unlock routes: each row names the source and the receiving account. A route is never ranked: its RLIF limits are an unverified assumption.
+        const routeWhy = (ro) => { const ck = ACCT_RULES.rlifRouteCheck(ro); return ck.label + ': ' + ck.reasons.join(' '); };
+        const reliesUnlock = 'Scenario only: needs confirmation: this run moves money through the federal RLIF route. The RLIF\'s own withdrawal limits and the qualifying direct transfer are not verified by this planner';
+        if (p.cmpOptRlif === 'on' && lockedBal > 0) {
+            const srcs = [];
+            if (bellHasFunds(p)) srcs.push(['bell', 'from the Bell pension']);
+            if (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec') srcs.push(['lira', 'from the LIRA']);
+            if (p.liraBalance > 0 && p.liraJurisdiction === 'quebec') srcs.push(['lira', 'from the Quebec LIRA']);
+            const dests = [['rrsp:existing', 'to your existing RRSP'], ['rrsp:new', 'to a new RRSP'], ['rrif:existing', 'to your existing RRIF'], ['rrif:new', 'to a new RRIF']];
+            srcs.forEach(sr => dests.forEach(d => {
+                const over = { rlifUnlockEnabled: true, rlifSrc: sr[0], rlifDest: d[0] };
+                defs.push({ id: 'rlif:' + sr[0] + ':' + d[0], label: 'Unlock ' + (p.rlifUnlockPct || 50) + '% ' + sr[1] + ' ' + d[1] + ' (via its own RLIF)', over: over, route: true, blocked: routeWhy(routeInputOf(p, over)) });
+            }));
+        }
+        if (p.cmpOptExtra === 'on') {
+            const minPen = Math.min(c.q, c.o), start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge, end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
+            [10000, 20000].forEach(x => defs.push({ id: 'x' + x, label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year (ages ' + start + ' to ' + end + ')', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end } }));
+        }
+        const bellConfirmed = p.bellExitConfirmed === 'on' && !!p.bellExitDate;
+        const legacyBlock = (p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined) && p.currentRrsp > 0) ? 'older plan: confirm how much of the RRSP/RRIF balance is the RRIF (Step 2)' : '';
+        const globalBlock = legacyBlock;
+        const seen = {};
+        const cands = defs.filter(d => { const k = JSON.stringify(d.over); if (seen[k] && d.id !== 'base') return false; seen[k] = 1; return true; }).map(d => {
+            const r = sim(c, d.over), m = metrics(r, Object.assign({}, p, d.over));
+            // Any row whose run moves money through the unlock (even one inherited from Step 2) is not ranked.
+            const usesUnlock = (r.rlifTransferAmount || 0) > 0.5;
+            // Bell stays deferred in this planner: it never opens as a LIF and never draws, so holding Bell money, or opening a separate LIRA as a LIF, does not gate a row.
+            // Only an actual dated Bell-to-RLIF transfer record in THIS row's run counts as a Bell move; a skipped route (no record) shows its reason and moves nothing.
+            const usesBell = (r.bellFuture || 0) > 0.5;
+            const bellXfers = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' && /^bell/.test(String(x.srcId || x.from || '').toLowerCase()));
+            const bellMove = bellXfers.length ? { what: 'moves Bell funds into its own RLIF', year: bellXfers[0].year } : null;
+            const claw = r.scheduleRows.reduce((t, x) => t + (x.clawback || 0) / (x.inflationIndex || 1), 0) + (r.preClawToday || 0);
+            const mvTxt = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').map(x => (x.kind === 'direct' ? 'RLIF → ' + (x.dstId || x.to) : (x.srcId || x.from) + ' → RLIF') + ' ' + money(x.amount) + (x.kind === 'direct' ? ' (RLIF keeps ' + money(x.srcAfter) + ', still locked in)' : '')).join('; ') || (r.routeSkipped ? 'no transfer happened: ' + r.routeSkipped.reason : '');
+            return { moves: mvTxt, id: d.id, label: d.label, m: m, claw: claw, funded: m.short === null, incomplete: r.acctIncomplete || [], estate: m.estate, blocked: [d.blocked, usesUnlock && !d.blocked ? (r.routeStatus ? (r.routeStatus.label + ': ' + r.routeStatus.reasons.join(' ')) : 'Not modelled: this older unlock setting does not name the receiving account, so the planner will not guess it') : '', bellMove && !bellConfirmed ? 'Bell eligible date not confirmed (Step 2)' : '', globalBlock].filter(Boolean).join('; '), usesUnlock: usesUnlock, usesBell: usesBell, bellMove: bellMove, over: d.over, tl: r.acctTimeline };
+        });
+        window.__movesDebug = cands;
+        const rk = ACCT_RULES.rank(cands);
+        const reasonsAll = Array.from(new Set(cands.map(k => k.blocked).filter(Boolean).join('; ').split('; ').filter(Boolean))).slice(0, 3).join('; ');
+        const base = cands[0];
+        const rows = cands.map(k => {
+            const rej = rk.rejected.find(x => x.id === k.id), pos = rk.ranked.indexOf(k.id);
+            const d1 = k.estate - base.estate, d2 = k.m.tax - base.m.tax;
+            return [esc(k.label), money(k.m.tax), money(k.claw), lastsTxt(k.m), money(k.estate),
+                (k.moves ? '<div class="note-text" style="margin:0 0 3px;">What moves: ' + esc(k.moves) + '</div>' : '') + (k.id === 'base' ? '—' : ((d1 >= 0 ? '+' : '−') + money(Math.abs(d1)) + ' estate, ' + (d2 >= 0 ? '+' : '−') + money(Math.abs(d2)) + ' tax')),
+                rej ? 'Not ranked: ' + esc(rej.why) : '#' + (pos + 1)];
+        });
+        const bestRow = rk.ranked.length ? cands.findIndex(k => k.id === rk.ranked[0]) : -1;
+        let h = '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'OAS recovery tax', 'Money lasts', 'Left to family after tax', 'Versus your baseline', 'Rank'], rows, bestRow);
+        h += rk.ranked.length ? note('Highlighted = the best of the strategies tested: the most left to your family after tax among those that fully fund your spending. It is not the best possible plan.')
+            : note('None of the strategies tested can be ranked' + (reasonsAll ? ': ' + reasonsAll : ' (they do not fund your spending, or something is unconfirmed or incomplete)') + '.');
+        if (cands.some(k => k.usesUnlock || /RLIF|older unlock/.test(k.blocked))) h += note('Rows that move money through the federal RLIF route keep their results but are Not ranked: the RLIF\'s own withdrawal limits and the qualifying direct transfer are an assumption this planner cannot verify, so they show as Scenario only: needs confirmation, Not modelled or Blocked, never as advice.');
+        h += note('Returns, inflation, lifespan and your spending target are the same in every row. Nothing is applied or saved: to use one, change that setting yourself.', unit());
+        finish(box, h + '</div>');
+    };
