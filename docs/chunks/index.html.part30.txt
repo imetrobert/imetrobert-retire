@@ -1,210 +1,281 @@
-[index.html lines 8994-9202; generated piece: copy FIND text from here; the change file names index.html]
-
-    // ---- 3. Weak early markets ----
-    window.ptStress = function () {
-        const box = $('ptBoxStress'), c = ctx(box); if (!c) return;
-        const p = c.p, fb = p.returnModel === 'custom' ? (p.customFallbackReturn ?? p.returnPost) : p.returnPost;
-        const mk = t => ({ returnModel: 'custom', customSeqType: t, customFallbackReturn: fb });
-        const defs = [{ label: 'Your plan as entered', over: {} },
-            { label: 'Weak first years: −10%, −5%, +2%, then your normal return', over: mk('bear_early') },
-            { label: 'Severe first years: −20%, −10%, 0%, then your normal return', over: mk('bear_severe') },
-            { label: 'Slow growth: 1.5% a year for 10 years', over: mk('stagnant') }];
-        const ms = defs.map(d => metrics(sim(c, d.over), p));
-        const rows = defs.map((d, i) => [d.label, lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
-        const weak = ms.slice(1).filter(m => m.short !== null).length;
-        finish(box, '<div class="ptbox">' + table(['If the markets are weak early on', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, -1) +
-            note('The bad years come right after you retire, when they hurt most.', weak ? 'Your money runs short in ' + weak + ' of the 3 tests: consider a lower spending target, a later retirement, or keeping a cash reserve for the first years.' : 'Your money lasts in all 3 tests.', unit()) + '</div>');
-    };
-
-    // ---- 4. Estate by age ----
-    window.ptEstate = function () {
-        const box = $('ptBoxEstate'), c = ctx(box); if (!c || !lastFinalRun) return;
-        const p = c.p, t = lastFinalRun.taxAtDeath, es = lastFinalRun.endState, ix = t.inflationIndexAtEnd || 1;
-        let h = '<div class="ptbox"><strong>What your family receives at age ' + t.age + '</strong>';
-        h += table(['Item', 'Amount'], [
-            ['Registered savings (taxed at death)', money(t.registeredBalances / ix)],
-            ['Non-registered savings', money(es.non / ix)],
-            ['Taxable profit on non-registered savings', money(t.nonRegGainIncluded / ix)],
-            ['TFSA (passes tax-free)', money(es.tfsa / ix)],
-            ['Estimated tax at death', money(t.taxAtDeathToday)],
-            ['Left to family after tax', money(t.afterTaxEstateToday)]], 5);
-        if (p.hhRollover) h += note('Your spouse inherits registered accounts without tax at the first death (spousal rollover is on), so this is the tax when the second spouse dies.');
-        const ages = [75, 85, 95].filter(a => a > p.targetAge && a > p.currentAge && a !== p.lifeExpectancy);
-        ages.push(p.lifeExpectancy); ages.sort((a, b) => a - b);
-        const rows = ages.map(a => {
-            const r = sim(c, { lifeExpectancy: a }), tt = r.taxAtDeath;
-            return ['If the plan ended at ' + a, money(tt.portfolioAtEndToday), money(tt.taxAtDeathToday), money(tt.afterTaxEstateToday)];
+[index.html lines 8693-8972; generated piece: copy FIND text from here; the change file names index.html]
+    function openExpenses() {
+        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct, lean: (i.lean === null || i.lean === undefined) ? '' : i.lean })) }; }
+        while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
+        const sh = buildExpSheet();
+        document.getElementById('expErr').hidden = true;
+        { const sb = document.getElementById('expShareBox'); if (sb) { sb.hidden = !(expShareMode() || hhIsCouple()); document.getElementById('expShareMsg').textContent = ''; const cp = hhIsCouple(); document.getElementById('expShareNote').hidden = cp; document.getElementById('expCoupleNote').hidden = !cp; document.getElementById('expAllPctLbl').textContent = cp ? 'My share of all expenses (%), the rest is my spouse\'s' : 'My share of all expenses (%)'; } }
+        { const hb = document.getElementById('expHhBox'); if (hb) { hb.hidden = !hhIsCouple(); document.getElementById('expRec').textContent = ''; } }
+        document.getElementById('expStopBtn').style.display = expState().on ? '' : 'none';
+        expRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeExp() { const sh = document.getElementById('expSheet'); if (sh) sh.classList.remove('open'); }
+    function expCancel() { expDraft = null; closeExp(); }
+    function expToEvents() { closeExp(); showStep(7); }   // the draft is kept, so reopening the list shows it again
+    // Paste a list (one "name amount" per line, e.g. copied from a spreadsheet): adds a row per line with a positive amount.
+    function expPasteRows() {
+        const box = document.getElementById('expPaste'), msg = document.getElementById('expPasteMsg'); let added = 0, skipped = 0;
+        String(box.value || '').split(/\r?\n/).forEach(line => {
+            const t = line.replace(/CA\$|\$/g, '').replace(/\u00a0/g, ' ').trim(); if (!t) return;
+            const m = t.match(/^(.*?)[\s]+(\d[\d,]*(?:\.\d+)?)$/);
+            const amt = m ? parseFloat(m[2].replace(/,/g, '')) : NaN, name = m ? m[1].trim() : '';
+            if (!name || !(amt > 0)) { skipped++; return; }
+            expDraft.items.push({ name: name.charAt(0).toUpperCase() + name.slice(1), amount: String(amt), freq: expDefFreq() }); added++;
         });
-        h += '<div style="margin-top:10px;"><strong>The same plan if it ended at a different age</strong></div>' + table(['Age', 'Savings', 'Tax at death', 'Left to family after tax'], rows, -1);
-        h += note('Tax at death treats registered accounts as income in the final year and counts half of the non-registered profit. Probate and estate fees are not included.', 'Ending the plan earlier means the same spending for fewer years.', unit()) + '</div>';
-        finish(box, h);
-    };
-
-    // ---- 5. Two saved scenarios ----
-    function savedList() {
-        const all = getAllProfiles();
-        return Object.keys(all).map(k => ({ id: k, p: all[k] })).filter(x => x.p.savedExplicitly || x.p.results)
-            .sort((a, b) => (b.p.timestampMs || 0) - (a.p.timestampMs || 0));
+        expDraft.items = expDraft.items.filter(i => String(i.name).trim() || parseFloat(i.amount) > 0);
+        box.value = ''; expRender(); expUpdateTotal();
+        msg.textContent = added ? 'Added ' + added + ' expense' + (added === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' line' + (skipped === 1 ? '' : 's') + ' skipped: no name or a zero amount).' : '.') : 'Nothing added. Use one line per expense: the name, then the amount.';
     }
-    window.ptFillSaved = function () {
-        const list = savedList(), box = $('ptBoxSaved');
-        if (!box) return;
-        if (list.length < 1) { box.innerHTML = '<p class="note-text">Save at least one scenario with its results first (Results, then Save scenario).</p>'; $('ptSavedPick').hidden = true; return; }
-        $('ptSavedPick').hidden = false;
-        ['ptSavedA', 'ptSavedB'].forEach((id, n) => {
-            const s = $(id), keep = s.value;
-            s.innerHTML = (lastFinalRun ? '<option value="__now">The plan on screen now</option>' : '') +
-                list.map(x => '<option value="' + escHtml(x.id) + '">' + escHtml(x.p.name || 'Unnamed scenario') + '</option>').join('');
-            if (keep && Array.from(s.options).some(o => o.value === keep)) s.value = keep;
-            else if (n === 1 && s.options.length > 1) s.selectedIndex = 1;
+    function expAddRow() { expDraft.items.push({ name: '', amount: '', freq: expDefFreq() }); expRender(); const r = document.querySelectorAll('#expList .en'); if (r.length) r[r.length - 1].focus(); }
+    function expRender() {
+        const list = document.getElementById('expList'); list.innerHTML = '';
+        expDraft.items.forEach((it, idx) => {
+            const row = document.createElement('div'); row.className = 'exp-row';
+            const n = document.createElement('input'); n.type = 'text'; n.className = 'en'; n.maxLength = 60; n.value = it.name; n.placeholder = 'Expense (e.g. Groceries)';
+            n.oninput = () => { it.name = n.value; };
+            const a = document.createElement('input'); a.type = 'number'; a.className = 'ea'; a.min = '0'; a.step = 'any'; a.inputMode = 'decimal'; a.value = it.amount; a.placeholder = 'Amount ($)';
+            a.oninput = () => { it.amount = a.value; expUpdateTotal(); };
+            const fq = document.createElement('select'); fq.className = 'ef'; fq.setAttribute('aria-label', 'How often this is billed');
+            [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['yearly', 'Yearly']].forEach(o => { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fq.appendChild(op); });
+            fq.value = expFreqOf(it, 'monthly'); fq.onchange = () => { it.freq = fq.value; expUpdateTotal(); };
+            const x = document.createElement('button'); x.type = 'button'; x.className = 'secondary'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove');
+            x.onclick = () => { expDraft.items.splice(idx, 1); expRender(); };
+            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw);
+            if (leanOnNow()) { const l = document.createElement('input'); l.type = 'number'; l.className = 'el'; l.min = '0'; l.step = 'any'; l.inputMode = 'decimal'; l.value = (it.lean === null || it.lean === undefined) ? '' : it.lean; l.placeholder = 'Lean ($)'; l.setAttribute('aria-label', 'Amount in a lean year'); l.oninput = () => { it.lean = l.value; expUpdateTotal(); }; row.appendChild(l); } row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
         });
-        box.innerHTML = '';
-    };
-    function sideOf(v) {
-        if (v === '__now') {
-            const p = lastExportProfile, r = resultsSummary();
-            return p && r ? { name: 'The plan on screen now', p: p, r: r } : null;
-        }
-        const x = getAllProfiles()[v];
-        return x ? { name: x.name || 'Unnamed scenario', p: x, r: x.results || null } : null;
-    }
-    window.ptCompareSaved = function () {
-        const box = $('ptBoxSaved'), a = sideOf($('ptSavedA').value), b = sideOf($('ptSavedB').value);
-        if (!a || !b) { box.innerHTML = '<p class="note-text">Pick two scenarios.</p>'; return; }
-        const f = x => (x.r ? x.r : null);
-        const lasts = r => r ? (r.depletionAge === null || r.depletionAge === undefined ? 'Yes' : 'Short at ' + r.depletionAge) : 'No results saved';
-        const m = (r, k) => (r && typeof r[k] === 'number' && isFinite(r[k])) ? money(r[k]) : '—';
-        const est = r => (r && typeof r.taxAtDeath === 'number' && isFinite(r.taxAtDeath)) ? money((r.finalPortfolio || 0) - r.taxAtDeath) : '—';
-        const spend = p => money(p.spendAmount) + ' ' + (p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month');
-        const rows = [
-            ['Retirement age', String(a.p.targetAge), String(b.p.targetAge)],
-            ['Plan until age', String(a.p.lifeExpectancy), String(b.p.lifeExpectancy)],
-            ['Spending (after tax)', spend(a.p), spend(b.p)],
-            ['Money lasts', lasts(f(a)), lasts(f(b))],
-            ['Total income tax', m(f(a), 'totalTaxesPaid'), m(f(b), 'totalTaxesPaid')],
-            ['Savings left at the end', m(f(a), 'finalPortfolio'), m(f(b), 'finalPortfolio')],
-            ['Tax at death', m(f(a), 'taxAtDeath'), m(f(b), 'taxAtDeath')],
-            ['Left to family after tax', est(f(a)), est(f(b))],
-            ['Saved on', a.r && a.r.savedAt ? a.r.savedAt.slice(0, 10) : '—', b.r && b.r.savedAt ? b.r.savedAt.slice(0, 10) : '—']];
-        finish(box, '<div class="ptbox">' + table(['', escHtml(a.name), escHtml(b.name)], rows, -1) +
-            note('These are the results saved with each scenario, in future dollars when inflation is on, using the tax rules of the day it was saved. If you changed the tax rules since, open the scenario, press Show my plan and save it again.') + '</div>');
-    };
-
-    // ---- 6. One-page summary ----
-    const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-    function onePageHtml() {
-        const f = lastFinalRun, p = lastExportProfile, q = (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o = lastAuditMeta.chosenOasAge;
-        const infl = (p.inflationMode || 'none') !== 'none';
-        const rows = scaleRowsForDisplay(f.scheduleRows, !!p.showRealDollars).filter(r => r.age <= p.lifeExpectancy);
-        const sa = shortAge(f, p), te = f.taxAtDeath;
-        const real = infl && p.showRealDollars;
-        const estate = real ? te.afterTaxEstateToday : te.afterTaxEstate;
-        const nm = (($('profileName') || {}).value || '').trim();
-        const per = p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month';
-        const kv = (k, v) => '<tr><td>' + k + '</td><td><b>' + v + '</b></td></tr>';
-        let h = '<div class="op-head"><div><h1>Retirement plan summary</h1><div class="op-sub">' + escHtml(nm || 'My plan') + ' · ' + new Date().toISOString().slice(0, 10) + '</div></div></div>';
-        h += '<div class="op-verdict' + (sa ? ' short' : '') + '">' + (sa ? 'Money runs short at age ' + sa : 'Your money lasts to age ' + p.lifeExpectancy) + '</div>';
-        h += '<div class="op-cols"><div><h2>Your plan</h2><table class="op-kv">' +
-            kv('Retire at age', p.targetAge) + kv('Plan until age', p.lifeExpectancy) + kv('Spending after tax', money(p.spendAmount) + ' ' + per) +
-            kv(PEN + ' starts at age', q) + kv('OAS starts at age', o) +
-            kv('Return before / after retirement', p.returnPre + '% / ' + (p.returnModel === 'montecarlo' ? p.mcAvgReturn : p.returnPost) + '%') +
-            kv('Inflation', infl ? 'On' : 'Off') + '</table></div>' +
-            '<div><h2>What it means</h2><table class="op-kv">' +
-            kv('Total income tax', money(rows.reduce((t, r) => t + (r.taxPaid || 0), 0))) +
-            kv('OAS paid back', money(rows.reduce((t, r) => t + (r.clawback || 0), 0))) +
-            kv('Savings left at age ' + te.age, money(real ? te.portfolioAtEndToday : te.portfolioAtEnd)) +
-            kv('Left to family after tax', money(estate)) + '</table>' +
-            '<div class="op-small">Amounts are in ' + (infl ? (real ? "today's dollars" : 'future dollars') : "today's dollars") + '.</div></div></div>';
-        h += planSummaryHtml(rows, p, q, o, sa || 0);
-        const first = rows[0];
-        if (first) {
-            const parts = ACCS.filter(a => Math.round(first[a[2]] || 0) > 0).map(a => '<tr><td>' + a[1] + '</td><td style="text-align:right"><b>' + money(first[a[2]]) + '</b></td></tr>');
-            h += '<h2>Your first year (age ' + first.age + ')</h2><table class="op-kv">' + (parts.length ? parts.join('') : '<tr><td>No withdrawal needed</td><td></td></tr>') + '</table>';
-        }
-        const show = rows.slice(0, 6); const lastR = rows[rows.length - 1]; if (lastR && show.indexOf(lastR) < 0) show.push(lastR);
-        h += '<h2>Year by year</h2><table class="op-grid"><tr><th>Age</th><th>Take-home</th><th>Income tax</th><th>Savings at year end</th></tr>' +
-            show.map(r => '<tr><td>' + r.age + '</td><td>' + money(r.actualNetTakeHome) + '</td><td>' + money(r.taxPaid) + '</td><td>' + money(rowTotalBalance(r)) + '</td></tr>').join('') + '</table>';
-        h += '<div class="op-foot">This is an estimate based on the figures entered and the 2026 tax rules, not tax, legal or investment advice. Real returns, rules and your own situation will differ. Review the plan each year.</div>';
-        return h;
-    }
-    window.ptOnePage = function () {
-        if (!lastFinalRun || !lastExportProfile || !lastAuditMeta) { alert('Calculate a plan first, then export.'); return; }
-        let el = $('onePagePrint');
-        if (!el) { el = document.createElement('div'); el.id = 'onePagePrint'; document.body.appendChild(el); }
-        el.innerHTML = onePageHtml();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-        const pg = document.createElement('style'); pg.id = 'onePagePage'; pg.textContent = '@media print{@page{size:portrait;margin:12mm}}';
-        document.head.appendChild(pg);
-        document.body.classList.add('print-onepage');
-        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
-        const cleanup = () => { document.body.classList.remove('print-onepage'); const s = $('onePagePage'); if (s) s.remove(); wasOpen.forEach(x => { x[0].open = x[1]; }); window.removeEventListener('afterprint', cleanup); };
-        window.addEventListener('afterprint', cleanup);
-        setTimeout(() => { window.print(); }, 150);
-        setTimeout(cleanup, 60000);
-    };
-    window.ptOnePageHtml = function () { return onePageHtml(); };   // used by tests
-
-    // ---- 7. Text size ----
-    const SIZES = [['Normal', 1], ['Large', 1.15], ['Extra large', 1.3]];
-    function applySize(i) {
-        const s = SIZES[i] || SIZES[0];
-        document.body.style.zoom = s[1] === 1 ? '' : String(s[1]);
-        const l = $('tsLabel'); if (l) { l.textContent = s[0]; l.setAttribute('data-i', String(i)); }
+        expUpdateTotal();
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
-    window.cycleTextSize = function () {
-        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
-        i = (i + 1) % SIZES.length;
-        try { localStorage.setItem('qcrp_textsize', String(i)); } catch (e) { /* ignore */ }
-        applySize(i);
-    };
-    window.ptInitTextSize = function () {
-        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
-        applySize(i);
-    };
-
-    // ---- 8. Life-event presets (amounts are examples; every field stays editable) ----
-    const PRESETS = {
-        car:   { once: true, name: 'Replace the car', amount: 35000, off: 8 },
-        reno:  { once: true, name: 'Home renovation or major repairs', amount: 40000, off: 10 },
-        move:  { once: true, name: 'Moving or downsizing costs', amount: 20000, off: 12 },
-        help:  { once: true, name: 'Help a child or grandchild', amount: 25000, off: 5 },
-        care:  { once: false, name: 'Long-term care (home help or residence)', amount: 60000, from: 85, to: 0 },
-        travel: { once: false, name: 'Travel in the early retirement years', amount: 10000, off: 0, len: 10 },
-        health: { once: false, name: 'Health costs not covered by insurance', amount: 5000, from: 75, to: 0 }
-    };
-    window.ptAddPreset = function () {
-        const k = $('presetSel').value, d = PRESETS[k], msg = $('presetMsg');
-        if (!d) { msg.textContent = 'Pick an event first.'; return; }
-        const ret = parseFloat($('targetAge').value) || 65, life = parseFloat($('lifeExpectancy').value) || 90;
-        const pre = d.once ? 'event' : 'recur';
-        let n = 0;
-        for (let i = 1; i <= 10; i++) {
-            if (!$(pre + i + 'Name').value.trim() && !(parseFloat($(pre + i + 'Amount').value) > 0)) { n = i; break; }
-        }
-        if (!n) { msg.textContent = 'All 10 rows are in use. Clear one first.'; return; }
-        const set = (id, v) => { const e = $(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
-        set(pre + n + 'Name', d.name);
-        set(pre + n + 'Amount', d.amount);
-        if (d.once) set('event' + n + 'Age', Math.min(life, ret + d.off));
-        else {
-            const from = d.from !== undefined ? Math.max(d.from, ret) : ret + (d.off || 0);
-            set('recur' + n + 'StartAge', Math.min(from, life));
-            set('recur' + n + 'EndAge', d.len ? Math.min(life, from + d.len - 1) : life);
-        }
-        const card = $((d.once ? 'eventCard' : 'recurCard') + n);
-        if (card && typeof setCardCollapsed === 'function') { try { setCardCollapsed(card, false); } catch (e) { /* ignore */ } }
-        if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
-        msg.textContent = 'Added as ' + (d.once ? 'event ' : 'yearly cost ') + n + '. The amount is an example in today’s dollars: change it and the age to fit you.';
+    function expUpdateTotal() {
+        const sm = expShareMode(), cp = hhIsCouple(), u = expDraft.freq, w = freqWord(u), all = expTotal(expDraft.items, u), mine = expSpend(expDraft.items, u);
+        let showAll = sm && Math.abs(all - mine) > 0.004;
+        const sr = document.getElementById('expSplitRow');
+        if (cp) {
+            const auto = HH.shareAuto || 50; let m = 0; expDraft.items.forEach(i => { const pc = hhPctClamp(i.pct); m += Math.max(0, parseFloat(i.amount) || 0) * expMult(expFreqOf(i, u)) * (pc === null ? auto : pc) / 100; });
+            m = Math.round(m / expMult(u) * 100) / 100;
+            sr.hidden = false; document.getElementById('expSplitMe').textContent = hhLabel('me') + ': ' + expMoney(m); document.getElementById('expSplitSp').textContent = hhLabel('sp') + ': ' + expMoney(Math.round((all - m) * 100) / 100);
+        } else if (sr) sr.hidden = true;
+        document.getElementById('expAllRow').hidden = !showAll;
+        document.getElementById('expAllLbl').textContent = 'Household total per ' + w;
+        document.getElementById('expAll').textContent = expMoney(all);
+        document.getElementById('expTotLbl').textContent = (showAll ? 'Your share per ' : cp ? 'Household total per ' : 'Total per ') + w;
+        document.getElementById('expTotal').textContent = expMoney(mine);
+        document.getElementById('expErr').hidden = true;
+        leanSheetUpdate();
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    };
+    }
+    function expCommit() {
+        const items = expClean(expDraft.items, expDraft.freq);
+        if (!items.length) { document.getElementById('expErr').hidden = false; return; }
+        EXP = { on: true, freq: expDraft.freq, items: items };
+        expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }
 
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.ptInitTextSize); else window.ptInitTextSize();
-})();
+    // ---- Lower spending after a losing year ----
+    // Optional rule (Step 2, under the spending field): in the year AFTER a year whose market return was below zero,
+    // everyday spending is cut by leanPct %. It goes back to normal once a year is not a loss; Life events are not cut and the
+    // first plan year is never cut. Saved as leanOn ('on'/'off') and leanPct. With an expense list, each expense may carry a
+    // lean-year amount (item.lean, same frequency); the lean total is checked against the reduced target and flagged until it fits.
+    // Single-person plans only. Engine: leanFrac(p) in runSimulation (row fields leanCut, leanSaved). Recipe 21 in docs/common-edits.md.
+    function leanFrac(p) { return (p && p.leanOn === 'on' && p.calcMode !== 'couple') ? Math.min(50, Math.max(0, parseFloat(p.leanPct) || 0)) / 100 : 0; }
+    function leanOnNow() { const c = document.getElementById('leanOn'); return !!c && c.checked && !hhIsCouple(); }
+    function leanPctNow() { const e = document.getElementById('leanPct'); return Math.min(50, Math.max(0, e ? (parseFloat(e.value) || 0) : 0)); }
+    function leanHasNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(parseFloat(v)); }
+    function leanExpTotal(items, unit, useLean) {
+        const share = expShareMode(); let t = 0;
+        (items || []).forEach(i => {
+            const a = Math.max(0, (useLean && i && leanHasNum(i.lean)) ? parseFloat(i.lean) : (parseFloat(i && i.amount) || 0));
+            const pc = (share && i && leanHasNum(i.pct)) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100;
+            t += a * expMult(expFreqOf(i, unit)) * pc / 100;
+        });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function leanCheck(items, unit) {
+        const normal = leanExpTotal(items, unit, false), target = Math.round(normal * (1 - leanPctNow() / 100) * 100) / 100, lean = leanExpTotal(items, unit, true), gap = Math.round((lean - target) * 100) / 100;
+        return { normal: normal, target: target, lean: lean, gap: gap, fits: gap <= Math.max(1, target * 0.005) };
+    }
+    function leanFlagHtml(c, unit, fillFn, editBtn) {
+        if (c.fits) return '<div style="color:#166534;"><span>✓ Your lean-year expense amounts fit the lean-year spending.</span></div>';
+        return '<div style="color:#92400e;"><strong><span>Lean-year check:</span></strong> <span>your lean-year expenses add up to</span> <b>' + expMoney(c.lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span><span>, which is</span> <b>' + expMoney(c.gap) + '</b> <span>over the lean-year spending. Lower some expenses until they fit.</span></div>'
+            + '<div style="margin-top:6px;">' + (editBtn ? '<button type="button" class="secondary" onclick="openExpenses()">Edit expense list</button> ' : '') + '<button type="button" class="secondary" onclick="' + fillFn + '()">' + 'Cut every expense by ' + leanPctNow() + '%</button></div>';
+    }
+    function leanUi() {
+        const box = document.getElementById('leanBox'), f = document.getElementById('leanFields'), on = document.getElementById('leanOn');
+        if (!box || !f || !on) return;
+        const couple = hhIsCouple();
+        box.style.display = couple ? 'none' : '';
+        document.querySelectorAll('.lean-skip').forEach(l => { l.style.display = (couple || !on.checked) ? 'none' : 'flex'; });
+        f.hidden = !on.checked || couple;
+        if (!f.hidden) {
+            const st = expState(), unit = st.on ? st.freq : (document.getElementById('spendFrequency').value || 'monthly');
+            const spend = parseFloat(document.getElementById('spendAmount').value) || 0, lean = Math.round(spend * (1 - leanPctNow() / 100) * 100) / 100;
+            document.getElementById('leanLine').innerHTML = '<span>In a lean year, everyday spending drops to</span> <b>' + expMoney(lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span> <span>instead of</span> <b>' + expMoney(spend) + '</b>';
+            const fl = document.getElementById('leanFlag');
+            if (st.on && st.items.length) { fl.hidden = false; fl.innerHTML = leanFlagHtml(leanCheck(st.items, st.freq), st.freq, 'leanFillSaved', true); }
+            else { fl.hidden = true; fl.innerHTML = ''; }
+        }
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanFillSaved() {
+        const st = expState(), k = 1 - leanPctNow() / 100;
+        st.items.forEach(i => { i.lean = Math.round((parseFloat(i.amount) || 0) * k * 100) / 100; });
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        leanUi();
+    }
+    function leanFillDraft() {
+        const k = 1 - leanPctNow() / 100;
+        expDraft.items.forEach(i => { const a = parseFloat(i.amount) || 0; if (a > 0) i.lean = String(Math.round(a * k * 100) / 100); });
+        expRender();
+    }
+    function leanSheetUpdate() {
+        const n = document.getElementById('expLeanNote');
+        if (!n || !expDraft) return;
+        if (!leanOnNow()) { n.hidden = true; return; }
+        n.hidden = false; n.innerHTML = leanFlagHtml(leanCheck(expDraft.items, expDraft.freq), expDraft.freq, 'leanFillDraft', false);
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanLoad(p) {
+        const on = document.getElementById('leanOn'), pc = document.getElementById('leanPct');
+        if (!on || !pc) return;
+        on.checked = !!p && p.leanOn === 'on'; pc.value = (p && p.leanPct > 0) ? p.leanPct : 10;
+        leanUi();
+    }
+    // Life events can be skipped in a lean year: a checkbox added to each event card (ids eventNSkipLean / recurNSkipLean), saved as skipLean.
+    function leanSkipBox(kind, n) {
+        const id = kind + n + 'SkipLean';
+        let cb = document.getElementById(id);
+        if (cb) return cb;
+        const card = document.getElementById((kind === 'event' ? 'eventCard' : 'recurCard') + n);
+        cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.style.cssText = 'width:auto;margin:0;';
+        if (!card) return cb;
+        const lb = document.createElement('label'); lb.className = 'lean-skip'; lb.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:8px;font-weight:600;';
+        const sp = document.createElement('span'); sp.textContent = 'Skip it if that year is a lean year';
+        lb.appendChild(cb); lb.appendChild(sp);
+        const clear = card.querySelector('button[onclick^="clear"]');
+        if (clear) card.insertBefore(lb, clear); else card.appendChild(lb);
+        return cb;
+    }
+    for (let n = 1; n <= 10; n++) { leanSkipBox('event', n); leanSkipBox('recur', n); }   // shown only while 'Lower spending after a losing year' is ticked (leanUi)
+    function leanResultHtml(p, run) {
+        const f = leanFrac(p);
+        if (!run) return '';
+        const rows = run.scheduleRows.filter(r => r.age <= p.lifeExpectancy), n = rows.filter(r => r.leanCut > 0).length;
+        const skipped = []; rows.forEach(r => (r.leanSkipped || []).forEach(e => skipped.push({ age: r.age, name: e.name, amount: e.amount })));
+        if (!rows.length || !f) return '';
+        let h = '<div style="font-size:13px;margin:8px 0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">';
+        h += '<div><strong><span>Lower-spending rule:</span></strong> <span>' + (n ? 'spending was cut by up to ' + Math.round(f * 100) + '% in ' + n + ' of ' + rows.length + ' years (the year after each losing year)' : (skipped.length ? 'skipped events covered the cut, so everyday spending was never lowered' : 'no losing year in this run, so spending was never cut')) + '</span></div>';
+        if (skipped.length) {
+            h += '<div style="margin-top:6px;"><strong><span>Events skipped in lean years (money not spent):</span></strong></div><ul style="margin:4px 0 0 18px;padding:0;">';
+            skipped.forEach(e => { h += '<li><span>' + escHtml(e.name) + '</span> <span>' + 'age ' + e.age + '</span> <b>' + fmtNum(e.amount) + '</b></li>'; });
+            h += '</ul>';
+        }
+        return h + '</div>';
+    }
+    function leanRender(p, run) {
+        const b = document.getElementById('leanResultBox');
+        if (b) { b.innerHTML = leanResultHtml(p, run); if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh(); }
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '#expSheet .exp-row .el{flex:1 1 110px;min-width:0}.lean-flag{background:#fffbeb;border:1px solid #d97706;border-radius:10px;padding:0.6rem 0.75rem;margin:0.5rem 0;font-size:0.85rem}#expSheet .lean-flag{margin:10px 0}'; document.head.appendChild(st); })();
+    ['spendAmount', 'spendFrequency', 'calcMode', 'livesAlone'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('input', leanUi); e.addEventListener('change', leanUi); } });
 
-
-</script>
-<script src="statements.js" defer></script>
-<script src="account.js" defer></script>
-</body>
-</html>
+    // ---- Optional other income in retirement (work, rental, business): one yearly amount or a year-by-year list ----
+    // Saved with the plan as otherIncOn / otherIncAmt / otherIncBasis / otherIncListOn / otherIncList ({age: amount}).
+    // runSimulation adds it to taxable income every year (row field otherInc); it is NOT pension income.
+    var OI = { on: false, list: {} }, oiDraft = null;
+    (function () {
+        const st = document.createElement('style');
+        st.textContent = '#otherIncAmt:disabled{opacity:.55;background:#eef1f5;color:#64748b;cursor:not-allowed}'
+            + '.oi-linkrow{margin:-0.3rem 0 0.9rem}.oi-lock{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:0.7rem 0.8rem;margin:-0.3rem 0 0.9rem;font-size:0.82rem;line-height:1.45;color:#334155}.oi-lock[hidden]{display:none}.oi-lock strong{display:block;color:#0f172a}.oi-lock-t{display:block}.oi-lock-b{display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.3rem}'
+            + '#oiSheet{position:fixed;inset:0;z-index:9998;display:none}#oiSheet.open{display:block}#oiSheet .bd{position:absolute;inset:0;background:rgba(15,23,42,.5)}'
+            + '#oiSheet .sh{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.25)}'
+            + '#oiSheet h3{margin:0 0 8px}#oiSheet .oi-note{display:block;font-size:13px;line-height:1.45;color:#475569;margin:0 0 8px}'
+            + '#oiSheet .oi-row{display:flex;gap:8px;align-items:center;margin:0 0 6px}#oiSheet .oi-a{flex:0 0 66px;font-weight:700}#oiSheet .oi-y{flex:0 0 52px;color:#64748b}#oiSheet .oi-row input{margin:0;min-width:0;flex:1 1 auto;width:auto}'
+            + '#oiSheet .oi-head{font-size:12px;color:#64748b;font-weight:700}#oiSheet .oi-head span:last-child{flex:1 1 auto}'
+            + '#oiSheet .oi-tot{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:10px 12px;border-radius:12px;background:#eff6ff;font-weight:700;color:#1e3a8a}'
+            + '#oiSheet .oi-err{color:#b91c1c;font-size:13px;margin:6px 0}#oiSheet .oi-err[hidden]{display:none}#oiSheet .oi-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}'
+            + '#oiSheet .oi-save{display:flex;gap:8px;margin-top:12px}#oiSheet .oi-save button{flex:1}';
+        document.head.appendChild(st);
+    })();
+    function oiRange() {   // first and last year of the list, from the ages in Steps 1 and 3
+        const cur = parseInt(document.getElementById('currentAge').value, 10);
+        const ret = document.getElementById('alreadyRetired').checked ? cur : parseInt(document.getElementById('targetAge').value, 10);
+        const end = parseInt(document.getElementById('lifeExpectancy').value, 10);
+        if (!(cur > 0) || !(ret >= cur) || !(end >= ret) || end - ret > 80) return null;
+        return { cur: cur, start: ret, end: end, year: new Date().getFullYear() };
+    }
+    function oiClean(list) {
+        const o = {};
+        if (list && typeof list === 'object') Object.keys(list).forEach(k => {
+            const a = parseInt(k, 10), v = Math.round((parseFloat(list[k]) || 0) * 100) / 100;
+            if (a >= 0 && a <= 130 && v > 0) o[a] = v;
+        });
+        return o;
+    }
+    function oiMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
+    function oiDeclared() { const d = document.getElementById('otherIncDecl'); return !!d && d.value === 'yes'; }
+    function oiTotal(list, r) {
+        let t = 0, n = 0;
+        if (r) for (let a = r.start; a <= r.end; a++) { const v = parseFloat(list[a]) || 0; if (v > 0) { t += v; n++; } }
+        return { total: t, years: n };
+    }
+    function oiSummary() {
+        if (!oiDeclared()) return '';
+        if (OI.on) return 'Year by year';
+        const v = parseFloat(document.getElementById('otherIncAmt').value) || 0;
+        return v > 0 ? oiMoney(v) + ' a year' : 'Not used';
+    }
+    function oiLoad(p) {   // called by populateFormRaw
+        const d = document.getElementById('otherIncDecl'); if (!d) return;
+        d.value = (p && p.otherIncOn) ? 'yes' : 'no';
+        document.getElementById('otherIncAmt').value = Math.max(0, parseFloat(p && p.otherIncAmt) || 0);
+        document.getElementById('otherIncBasis').value = (p && p.otherIncBasis === 'year') ? 'year' : 'today';
+        const list = oiClean(p && p.otherIncList);
+        OI = { on: !!(p && p.otherIncListOn) && Object.keys(list).length > 0, list: list };
+        oiDraft = null;
+        oiUi();
+    }
+    function oiUi(opened) {
+        const card = document.getElementById('otherIncCard'); if (!card) return;
+        const yes = oiDeclared();
+        card.style.display = yes ? '' : 'none';
+        if (yes && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
+        document.getElementById('otherIncAmt').disabled = OI.on;
+        document.getElementById('oiLinkRow').style.display = OI.on ? 'none' : '';
+        document.getElementById('oiLockBox').hidden = !OI.on;
+        if (OI.on) {
+            const t = oiTotal(OI.list, oiRange());
+            document.getElementById('oiLockText').textContent = 'Your year-by-year list adds up to ' + oiMoney(t.total) + ' over ' + t.years + (t.years === 1 ? ' year.' : ' years.');
+        }
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    ['currentAge', 'targetAge', 'lifeExpectancy', 'alreadyRetired'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('change', () => { if (OI.on) oiUi(); }); } });
+    function oiStop() {
+        OI.on = false; oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); } catch (e) { /* ignore */ }
+    }
+    function buildOiSheet() {
+        let sh = document.getElementById('oiSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'oiSheet';
+        sh.innerHTML = '<div class="bd" onclick="oiCancel()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Other income, year by year</h3>'
+            + '<span class="oi-note" id="oiRangeNote"></span>'
+            + '<span class="oi-note">Enter what you expect to receive each year, before tax. Leave a year blank if you expect nothing. Work, rental and business income are taxed like any other income.</span>'
+            + '<span class="oi-note" id="oiBasisNote"></span>'
+            + '<label for="oiFillVal">Fill every year with the same amount (optional)</label>'
+            + '<div class="oi-btns"><input type="number" id="oiFillVal" min="0" step="any" inputmode="decimal" placeholder="Amount ($)" style="max-width:150px"><button type="button" class="secondary" onclick="oiFill()">Fill every year</button></div>'
+            + '<div class="oi-row oi-head"><span class="oi-a">Age</span><span class="oi-y">Year</span><span>Income expected ($)</span></div>'
+            + '<div id="oiList"></div>'
+            + '<div class="oi-tot"><span>Total over these years</span><b id="oiTotal">$0</b></div>'
+            + '<div class="oi-err" id="oiErr" hidden>Enter an amount for at least one year, or tap Cancel.</div>'
+            + '<div class="oi-btns"><button type="button" class="link-btn" id="oiStopBtn" onclick="oiStop()">Stop using the list</button></div>'
+            + '<div class="oi-save"><button type="button" class="secondary" onclick="oiCancel()">Cancel</button><button type="button" onclick="oiCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }

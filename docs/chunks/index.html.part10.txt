@@ -1,4 +1,48 @@
-[index.html lines 3040-3279; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3024-3269; generated piece: copy FIND text from here; the change file names index.html]
+        function rrifMinimumDue(startBal, factor, openedThisYear) {
+            return openedThisYear ? 0 : Math.max(0, startBal || 0) * factor;
+        }
+        function rrspMustMature(ageReached) { return ageReached >= RRSP_MATURITY_AGE; }
+        function daysBetween(isoA, isoB) {
+            const strict = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return NaN; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? t.getTime() : NaN; };   // a real calendar date only (no Feb 31)
+            const a = strict(isoA), b = strict(isoB);
+            return (isFinite(a) && isFinite(b)) ? Math.round((b - a) / 86400000) : null;
+        }
+        const WORST = { blocked: 3, confirm: 2, eligible: 1 };
+        function join(list) {
+            const st = list.reduce((m, x) => WORST[x.status] > WORST[m] ? x.status : m, 'eligible');
+            return { status: st, reasons: list.filter(x => x.status === st || x.status !== 'eligible').map(x => x.reason).filter(Boolean) };
+        }
+        // One-time federal RLIF unlocking. s: {jurisdiction:'federal'|'quebec', ageReached, used, pct, hasSpouse:'yes'|'no'|'',
+        // spouseAttest:'yes'|'', depositDate, unlockDate (ISO yyyy-mm-dd)}. Never infers the 60-day window from ages.
+        function rlifUnlockCheck(s) {
+            const c = [];
+            if (s.jurisdiction === 'quebec') c.push({ status: 'blocked', reason: 'Quebec-regulated locked-in money cannot use the federal RLIF unlocking.' });
+            if (!(s.ageReached >= 55)) c.push({ status: 'blocked', reason: 'Available only from the calendar year you turn 55.' });
+            if (s.used) c.push({ status: 'blocked', reason: 'The one-time unlocking was already used for this RLIF.' });
+            if (!(s.pct > 0)) c.push({ status: 'blocked', reason: 'No share chosen.' });
+            else if (s.pct > 50) c.push({ status: 'blocked', reason: 'Over the 50% cap (of the RLIF value on the transfer date).' });
+            if (s.hasSpouse !== 'yes' && s.hasSpouse !== 'no') c.push({ status: 'confirm', reason: 'Confirm whether you have a spouse or common-law partner (their signed attestation is needed).' });
+            else if (s.hasSpouse === 'yes' && s.spouseAttest !== 'yes') c.push({ status: 'confirm', reason: 'Your spouse or partner must sign the consent attestation: tick it once you have it.' });
+            const d = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
+            if (d === null) c.push({ status: 'confirm', reason: 'Enter the date money first goes into the RLIF and the date you will unlock (must be within 60 days).' });
+            else if (d < 0 || d > 60) c.push({ status: 'blocked', reason: 'Outside the 60-day window (' + d + ' days after the first deposit).' });
+            return join(c);
+        }
+        // Bell DC pension. s: {balance, funded (true when contributions will build a balance), confirmed:'on'|'', exitDate, dest:'lif'|'annuity'|'cash'|'rrsp'|'rrif'|''}
+        function bellExitCheck(s) {
+            if (!(s.balance > 0 || s.funded)) return { status: 'blocked', reasons: ['No Bell DC balance.'] };
+            const c = [];
+            if (s.dest === 'rrsp' || s.dest === 'rrif') c.push({ status: 'blocked', reason: 'There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.' });
+            if (s.confirmed !== 'on') c.push({ status: 'confirm', reason: 'Ask the plan administrator whether you can leave the pension, from what date, and into what (LIRA/LIF or an annuity).' });
+            else if (!s.exitDate) c.push({ status: 'confirm', reason: 'Enter the date the administrator confirmed.' });
+            return join(c);
+        }
+        // ---- Federal unlock as an exact route: source account -> its own RLIF -> a NAMED regular RRSP or RRIF of the same owner ----
+        // Destination values: 'rrsp:existing', 'rrsp:new', 'rrif:existing', 'rrif:new'. Anything else is a legacy or blank setting.
+        const ROUTE_DESTS = { 'rrsp:existing': { type: 'rrsp', isNew: false, label: 'your existing RRSP' }, 'rrsp:new': { type: 'rrsp', isNew: true, label: 'a new RRSP' },
+            'rrif:existing': { type: 'rrif', isNew: false, label: 'your existing RRIF' }, 'rrif:new': { type: 'rrif', isNew: true, label: 'a new RRIF' } };
+        const LEGACY_DESTS = { pool: 1, rrsp: 1, rrif: 1 };
         function routeDest(v) { return ROUTE_DESTS[v] || null; }
         function isLegacyDest(v) { return v === undefined || v === null || !!LEGACY_DESTS[v]; }
         const SRC_LABEL = { bell: 'Bell DC pension', lira: 'Federal LIRA / locked-in RRSP' };
@@ -103,7 +147,7 @@
     function buildAccountLedger(p, c) {
         const rows = c.rows, owner = c.owner, oid = String(owner).toLowerCase().replace(/[^a-z0-9]+/g, '-');
         const LABEL = { rrsp: 'RRSP', 'rrsp-new': 'New RRSP', rrif: 'RRIF', 'rrif-new': 'New RRIF', lira: c.quebec ? 'Quebec LIRA (locked in)' : 'LIRA / federal locked-in RRSP', lif: c.quebec ? 'Quebec LIF' : 'LIF',
-            bell: 'Bell DC pension (deferred)', lifheld: 'LIF you hold', rlif: 'Federal RLIF (locked in)', legacy: 'Unlocked pool (old plan setting)' };
+            bell: c.bellIllus ? 'Bell in-plan income bucket (assumed, pending Bell confirmation)' : 'Bell DC pension (deferred)', lifheld: 'LIF you hold', rlif: 'Federal RLIF (locked in)', legacy: 'Unlocked pool (old plan setting)' };
         const KINDS = Object.keys(LABEL), problems = [];
         const bal = {}; KINDS.forEach(k => { bal[k] = 0; });
         const S = c.start;
@@ -201,41 +245,3 @@
                 rowL.push({ id: tid(k), kind: k, label: LABEL[k], year: year, age: r.age, owner: owner, start: st[k], contrib: 0, inn: fl[k].inn, out: fl[k].out, draw: fl[k].draw, growth: growth, end: end });
             });
             // compare with the engine's pools
-            const sum = (...ks) => ks.reduce((t, k) => t + bal[k], 0), eps = 1;
-            const chk = [['RRSP + RRIF accounts', sum('rrsp', 'rrsp-new', 'rrif', 'rrif-new'), r.simRrsp], ['RRIF accounts', sum('rrif', 'rrif-new'), r.simRrifPart], ['locked-in accounts', sum('lira', 'lif', 'lifheld', 'bell', 'rlif'), r.simLira],
-                ['Bell', bal.bell, r.simBellBal], ['LIF you hold', bal.lifheld, r.lifHeldBal || 0], ['RLIF', bal.rlif, r.rlifAcctBal || 0], ['old unlocked pool', bal.legacy, r.simRlifUnlocked]];
-            chk.forEach(q => { if (Math.abs(q[1] - (q[2] || 0)) > eps) problems.push(year + ': ' + q[0] + ' ledger ' + Math.round(q[1]) + ' vs engine ' + Math.round(q[2] || 0)); });
-            rowL.forEach(x => { x.reconciles = Math.abs(x.start + x.contrib + x.inn - x.out - x.draw + x.growth - x.end) < 0.01; yrRows.push(x); });
-        });
-        KINDS.forEach(k => { acc[k].end = bal[k]; acc[k].recon = acc[k].start + acc[k].contrib + acc[k].inn - acc[k].out - acc[k].draw + acc[k].growth; acc[k].diff = acc[k].recon - acc[k].end; });
-        const accounts = KINDS.filter(k => acc[k].seen).map(k => acc[k]);
-        return { accounts: accounts, rows: yrRows.filter(x => acc[x.kind].seen), problems: problems, ok: problems.length === 0 && accounts.every(a => Math.abs(a.diff) < 1) };
-    }
-
-    // Withholding tax: what your financial institution deducts IMMEDIATELY
-    // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
-    // withdrawal (RRSP/RRIF/LIF above its minimum, or FTQ). It's a
-    // prepayment credited against the year's real tax bill (already in
-    // "Est. Tax" below) — it doesn't add to what you owe, but it does mean
-    // less cash lands in your account the moment you withdraw. Combined
-    // Quebec rates (reduced federal + flat 14% Quebec provincial, per
-    // Revenu Québec): 19% up to $5,000, 24% from $5,001–$15,000, 29% above
-    // $15,000, applied to the WHOLE payment (not marginally). Applied per
-    // account/institution, since different accounts (LIRA, personal RRSP,
-    // FTQ) are usually held separately and each institution withholds based
-    // only on what IT is paying out.
-    function calcWithholdingTax(amount, rules) {
-        if (amount <= 0) return 0;
-        const r = rules || getDefaultTaxRules();
-        const fed = amount <= r.withholdingTier1Max ? r.withholdingFedRate1
-                  : amount <= r.withholdingTier2Max ? r.withholdingFedRate2
-                  : r.withholdingFedRate3;
-        return amount * (fed + r.withholdingQcRate);
-    }
-
-    function randomNormal(mean, stdDev) {
-        let u = 0, v = 0;
-        while (u === 0) u = Math.random();
-        while (v === 0) v = Math.random();
-        return mean + Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v) * stdDev;
-    }

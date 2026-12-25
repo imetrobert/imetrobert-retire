@@ -1,264 +1,288 @@
-[index.html lines 7112-7374; generated piece: copy FIND text from here; the change file names index.html]
-
-    function yearCardsHtml(rows, p, annualTarget) {
-        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
-        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
-                     ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const BAL = [['RRSP', 'simRrspOnly'], ['RRIF', 'simRrifPart'], ['Unlocked RRSP / RRIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['LIRA / LIF (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
-        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
-        const has = v => Math.round(v || 0) !== 0;
-        return rows.map(r => {
-            const tgt = (r.targetSpend ?? annualTarget);
-            const evt = r.eventTotalThisYear || 0;
-            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
-            const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
-            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
-            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
-            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
-            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
-            const routeX = (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
-            const unlock = routeX.length ? 0 : (r.rlifTransferThisYear || 0);   // a named route is shown from its transfer records below, not as the old pooled unlock
-            const xBal = v => (v === undefined || v === null) ? '' : fmtNum(v);
-            // Locked-in accounts: each one's own required minimum next to what was actually taken from it (a withdrawal never counts toward another account's minimum).
-            const lockRows = [['LIF (opened from the LIRA)', r.lockMinOther, r.liraOnlyDraw], ['LIF you hold', r.lockMinHeld, r.lifHeldDraw], ['Federal RLIF (locked in)', r.lockMinRlif, r.rlifAcctDraw]].filter(a => has(a[1]) || has(a[2]));
-            const lockHtml = (lockRows.length || r.rlifNM || r.lifHeldNM) ? ('<div class="yp-unlock"><b>Locked-in accounts: required minimum and amount taken, each account on its own</b>' +
-                lockRows.map(a => '<div class="yp-ul"><span>' + a[0] + ': required ' + fmtNum(a[1] || 0) + '</span><b>taken ' + fmtNum(a[2] || 0) + '</b></div>').join('') +
-                (r.lifHeldNM ? '<div class="yp-ul"><span>LIF you hold: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') +
-                (r.rlifNM ? '<div class="yp-ul"><span>RLIF: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') + '</div>') : '';
-            const routeHtml = routeX.length ? ('<div class="yp-unlock"><b>Moving locked-in money (scenario only: needs confirmation)</b><div class="yp-ulsub">No tax is due on a direct transfer, it uses no RRSP room, and it is not growth or spending cash. The part left in the RLIF stays locked in.</div>' +
-                routeX.map(x => '<div class="yp-ulh">' + (x.kind === 'direct' ? 'Direct transfer' : 'Move into its own RLIF') + ': ' + xAcctLabel(x.srcId || x.from) + ' → ' + xAcctLabel(x.dstId || x.to) + '</div>' +
-                    '<div class="yp-ul"><span>Left ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + fmtNum(x.out) + '</b></div>' +
-                    '<div class="yp-ul"><span>Arrived in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + fmtNum(x.inn) + '</b></div>' +
-                    '<div class="yp-ul"><span>Remains in ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + xBal(x.srcAfter) + '</b></div>' +
-                    '<div class="yp-ul"><span>Now in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + xBal(x.dstAfter) + '</b></div>').join('') + '</div>') : '';
-            const ulPct = Math.round(p.rlifUnlockPct || 50);
-            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RRSP / RRIF';
-            // Step 1: what to take out, and what each piece is for.
-            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
-            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
-            // Totals per purpose stay the same; only which account pays what changes.
-            const pu = (function (src) {
-                const out = {};
-                ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
-                const WHT = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-                const keys = ACC.map(a => a[0]).filter(k => out[k]);
-                keys.forEach(k => {
-                    let need = (WHT[k] || 0) - (out[k].tax || 0);
-                    if (need <= 0.5) return;
-                    ['income', 'event', 'transfer'].forEach(pp => {
-                        keys.forEach(j => {
-                            if (j === k || need <= 0.005) return;
-                            const spare = (out[j].tax || 0) - (WHT[j] || 0);
-                            const x = Math.min(need, spare, out[k][pp] || 0);
-                            if (!(x > 0.005)) return;
-                            out[k][pp] -= x; out[k].tax = (out[k].tax || 0) + x;
-                            out[j][pp] = (out[j][pp] || 0) + x; out[j].tax -= x;
-                            need -= x;
-                        });
-                    });
-                });
-                return out;
-            })(r.purposes || {});
-            const SPLD = 'bellDraw', SPLB = 'simBellBal';
-            const accLines = fn => {
-                const out = [];
-                ACC.forEach(a => {
-                    const v = fn(a[0]); if (!has(v)) return;
-                    if (a[0] === 'lira' && (has(r[SPLB]) || has(r[SPLD])) && (r.liraDraw || 0) > 0) {
-                        const sh = Math.min(1, (r[SPLD] || 0) / r.liraDraw);
-                        if (sh > 0.0005) out.push(['Bell pension', v * sh]);
-                        if (sh < 0.9995) out.push(['LIRA', v * (1 - sh)]);
-                    } else out.push([a[1], v]);
-                });
-                return out;
-            };
-            const sumP = f => ACC.reduce((t, a) => t + (pu[a[0]] ? (pu[a[0]][f] || 0) : 0), 0);
-            const frm = arr => arr.map(x => R('From ' + x[0], x[1], true)).join('');
-            const living = Math.min(r.actualNetTakeHome, tgt);
-            // 1) Spending
-            const genPen = Math.max(0, living - sumP('income'));
-            let s1 = R('Everyday spending', living) + (r.leanCut > 0 ? R('Lean year: cut ' + Math.round(r.leanCut * 100) + '% after a losing year, saves ' + fmtNum(r.leanSaved), null, true) : '') + ((r.leanSkipped || []).map(e => R('Skipped (lean year): ' + e.name, e.amount, true)).join('')) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
-            if (has(evt)) {
-                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
-                const evPen = Math.max(0, evt - sumP('event'));
-                s1 += R('One-time costs', evt);
-                det.forEach(e => {
-                    const sh = (e.future || 0) / dsum;
-                    s1 += R(escHtml(e.name), evt * sh, true);
-                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
-                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
-                });
-            }
-            // 2) Taxes
-            const taxPen = Math.max(0, taxBill - sumP('tax'));
-            const WH = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-            const whLines = accLines(k => WH[k] || 0);
-            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
-            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
-            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
-            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
-            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
-            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
-            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
-            if (has(r.pensionCredFed)) s2 += R('Federal pension income credit: your RRIF and pension income saves you about ' + fmtNum(r.pensionCredFed) + ' of tax this year.', null, true);
-            if (has(r.pensionCredMissed)) s2 += R('Your RRSP withdrawal does not count as pension income. If that money were in a RRIF, the federal credit would be about ' + fmtNum(r.pensionCredMissed) + ' higher (and the provincial credit too).', null, true);
-            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
-                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
-            }
-            // 3) Moved or reinvested
-            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
-            const dTot = dest.reduce((t, d) => t + d[1], 0);
-            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
-            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
-            const penMove = Math.max(0, dTot - srcTot);
-            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
-            let s3 = '';
-            srcLines.forEach(x => {
-                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
-                else s3 += R(x[0] + ' (moved on)', x[1]);
-            });
-            if (has(unlock)) s3 += R(unlockTxt, unlock);
-            const moveTot = toTfsa + toNon + unlock;
-            // ---- Account-first "Do this" view ----
-            const AB = {};
-            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
-            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
-            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
-            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
-            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
-            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
-            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
-            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
-            if (has(toNon)) blk('Non-registered savings').recv += toNon;
-            if (has(r.rrifConvThisYear)) {
-                blk('RRSP').note.push('Moved ' + fmtNum(r.rrifConvThisYear) + ' into your RRIF (no tax)');
-                blk('RRIF').recv += r.rrifConvThisYear;
-                blk('RRIF').note.push('Created from your RRSP (no tax when converted)');
-            }
-            if (has(unlock)) {
-                const PN = 'Bell pension (DC)';
-                blk('Unlocked RRSP / RRIF').recv += unlock;
-                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
-                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
-            }
-            const balOf = lbl => {
-                const L = r[SPLB] || 0;
-                if (lbl === 'RRSP') return r.simRrspOnly; if (lbl === 'RRIF') return r.simRrifPart; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
-                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
-                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
-                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
-            };
-            const order = ['RRSP', 'RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
-            const trDen = srcTot + penMove;
-            let acctHtml = '';
-            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
-            if (has(pens)) {
-                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
-                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
-                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
-                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
-            }
-            const idle = [];
-            const splitOn = has(r[SPLB]) || has(r[SPLD]);
-            order.forEach(lbl => {
-                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
-                const x = AB[lbl];
-                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
-                const bv = balOf(lbl);
-                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
-                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
-                if (has(x.evt)) {
-                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
-                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
-                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
-                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
-                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
-                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
-                            const whoTxt = who;
-                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
-                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
-                        }
-                    });
-                }
-                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
-                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
-                if (has(x.tr)) {
-                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
-                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
-                }
-                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
-                if (has(x.recv) && trDen > 0) {
-                    const dd = dest.find(d => d[0] === lbl);
-                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
-                }
-                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
-                const RF = (() => {
-                    const L = r.oBell || 0;
-                    const dIn = ids => routeX.filter(t => t.kind === 'direct' && ids.indexOf(t.dstId ? String(t.dstId).split(':')[0] : t.to) >= 0).reduce((a, t) => a + (t.inn || 0), 0);
-                    const dOut = (id, kind) => routeX.filter(t => (kind ? t.kind === kind : true) && String(t.srcId ? t.srcId : t.from).split(':')[0] === id).reduce((a, t) => a + (t.out || 0), 0);
-                    if (lbl === 'RRSP') return [r.oRrspOnly, dIn(['rrsp', 'rrsp-new']), x.wd, r.rrifConvThisYear || 0];
-                    if (lbl === 'RRIF') return [r.oRrif, (r.rrifConvThisYear || 0) + dIn(['rrif', 'rrif-new']), x.wd, 0];
-                    if (routeX.length && lbl === 'Bell pension') return [L, 0, x.wd, dOut('bell')];
-                    if (routeX.length && lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, 0];
-                    if (routeX.length && /^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, dOut('rlif', 'direct')];
-                    if (lbl === 'Unlocked RRSP / RRIF') return [r.oRlif, unlock, x.wd, 0];
-                    if (lbl === 'Bell pension') return [L, 0, x.wd, r.ulFromBell || 0];
-                    if (lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, r.ulFromOther || 0];
-                    if (/^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, unlock];
-                    if (lbl === 'Non-registered savings') return [r.oNon, toNon, x.wd, 0];
-                    if (lbl === 'FTQ fund') return [r.oFtq, 0, x.wd, 0];
-                    if (lbl === 'TFSA') return [r.oTfsa, toTfsa, x.wd, 0];
-                    return null;
-                })();
-                if (RF) {
-                    const gr = bv - RF[0] - RF[1] + RF[2] + RF[3];
-                    const rl = (t, v, sign) => '<div class="yp-rl"><span>' + t + '</span><b>' + (sign || '') + fmtNum(Math.abs(v)) + '</b></div>';
-                    acctHtml += '<details class="yp-roll"><summary>Left after growth <b>' + fmtNum(bv) + '</b></summary>' +
-                        rl('Start of year', RF[0]) +
-                        (has(RF[1]) ? rl('+ Moved in', RF[1]) : '') +
-                        (has(RF[2]) ? rl('− Withdrawn', RF[2]) : '') +
-                        (has(RF[3]) ? rl(lbl === 'RRSP' ? '− Moved into your RRIF' : (routeX.length ? '− Direct transfer out' : '− Unlocked into the new RRSP / RRIF'), RF[3]) : '') +
-                        rl((gr < 0 ? '− ' : '+ ') + 'Market ' + (gr < 0 ? 'loss' : 'growth') + ' (' + (r.rate * 100).toFixed(1) + '% for the year)', gr) +
-                        '<div class="yp-rl tot"><span>= Left in this account</span><b>' + fmtNum(bv) + '</b></div></details></div>';
-                } else acctHtml += '<div class="yp-ab">Left after growth <b>' + fmtNum(bv) + '</b></div></div>';
-            });
-            if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
-            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
-            const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
-            const body =
-                '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
-                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
-                routeHtml + lockHtml +
-                (has(unlock) ? ('<div class="yp-unlock"><b>' + unlockTxt + '</b><div class="yp-ulsub">This year you moved ' + ulPct + '% of your locked-in money into an unlocked RRSP / RRIF. No tax is due on the transfer.</div>' +
-                    '<div class="yp-ulh">1) Locked-in accounts: before → after</div>' +
-                    (r.ulBellBefore > 0.5 ? '<div class="yp-ul"><span>Bell pension (DC)</span><b>' + fmtNum(r.ulBellBefore) + ' → ' + fmtNum(r.ulBellBefore - r.ulFromBell) + '</b></div>' : '') +
-                    (r.ulOtherBefore > 0.5 ? (r.ulOtherElig ? '<div class="yp-ul"><span>LIRA / LIF (other)</span><b>' + fmtNum(r.ulOtherBefore) + ' → ' + fmtNum(r.ulOtherBefore - r.ulFromOther) + '</b></div>' : '<div class="yp-ul"><span>Quebec LIRA / LIF: cannot be unlocked this way</span><b>' + fmtNum(r.ulOtherBefore) + ' (unchanged)</b></div>') : '') +
-                    '<div class="yp-ulh">2) New unlocked RRSP / RRIF</div>' +
-                    (has(r.ulFromBell) ? '<div class="yp-ul"><span>From Bell pension (DC)</span><b>' + fmtNum(r.ulFromBell) + '</b></div>' : '') +
-                    (has(r.ulFromOther) ? '<div class="yp-ul"><span>From LIRA / LIF (other)</span><b>' + fmtNum(r.ulFromOther) + '</b></div>' : '') +
-                    '<div class="yp-ul tot"><span>New unlocked RRSP / RRIF</span><b>' + fmtNum(unlock) + '</b></div></div>') : '') + hsCardNote(r) + '<div class="yp-do"><h5>Do this</h5>' + acctHtml + '</div>' +
-                '<details class="yp-why"><summary>How each dollar is used: spending, taxes, moves</summary>' +
-                '<div class="yp-row sub"><span>for spending, tax and money moved' + (has(pens) ? ' (QPP, OAS and pension income of ' + fmtNum(pens) + ' comes in on top)' : '') + '</span></div>' +
-                stepH(1, 'Spending', living + evt) + s1 + '</div>' +
-                stepH(2, 'Taxes', taxBill) + (s2 || R('No tax this year', null)) + '</div>' +
-                (s3 ? stepH(3, 'Moved or reinvested', moveTot) + s3 + '</div>' : '') +
-                '</details>' +
-                '<div class="yp-check"><span>Money in</span> <b>' + fmtNum(withdrawn + pens) + '</b> = <span>spending</span> <b>' + fmtNum(living + evt) + '</b> + <span>tax</span> <b>' + fmtNum(taxBill) + '</b> + <span>reinvested</span> <b>' + fmtNum(r.reinvested || 0) + '</b></div>' +
-                '<details class="bal"><summary>Left in each account after growth · ' + fmtCompact(total) + '</summary>' +
-                BAL.map(b2 => { const v = b2[1] === 'LIRA_ONLY' ? Math.max(0, (r.simLira || 0) - (r[SPLB] || 0)) : r[b2[1]]; return has(v) ? R(b2[0], v) : ''; }).join('') +
-                '<div class="yp-row sub"><span>Market return this year</span><span>' + (r.rate * 100).toFixed(1) + '%</span></div></details>';
-            const perMo = fmtNum((r.actualNetTakeHome) / 12);
-            const headline = deficit ? 'Short: only ' + perMo + '/mo' : 'Take out ' + fmtCompact(withdrawn);
-            const sub = deficit ? 'Target not fully met' : 'To spend ' + perMo + '/mo' + (has(taxBill) ? ' · tax ' + fmtCompact(taxBill) : '') + (moveTot > 1 ? ' · move ' + fmtCompact(moveTot) : '');
-            return '<details class="yp' + (deficit ? ' deficit' : '') + '" id="yp-' + Math.round(r.age) + '"><summary>' +
-                '<span class="yp-age">' + ((p && p.currentAge > 0) ? '<small class="yp-yr">' + (new Date().getFullYear() + Math.round(r.age - p.currentAge)) + '</small>' : '') + r.age + '<small>age</small><em class="yp-rate ' + (r.rate > 0.00005 ? 'up' : r.rate < -0.00005 ? 'down' : '') + '">' + (r.rate > 0 ? '+' : '') + (r.rate * 100).toFixed(1) + '%</em><small>growth</small></span>' +
-                '<span class="yp-main"><b>' + headline + '</b><small>' + sub + '</small></span>' +
-                '<span class="yp-chev">›</span></summary><div class="yp-body">' + body + '</div></details>';
-        }).join('');
+[index.html lines 6850-7136; generated piece: copy FIND text from here; the change file names index.html]
+                'Monte Carlo volatility: if mcVolSource is "portfolio", the standard deviation is fixed at the value measured from the price history of the funds held today (blended at today\'s weights; mcVolBasis "recent" = latest 60 months, "long" = longest available up to 120). portfolioStats records the window, coverage and the calendar-year returns behind it. Otherwise it is the number entered. If mcRepeatable is true the random draws use a fixed seed, so identical inputs give identical results.',
+                'Withdrawal purposes (scheduleRows[].purposes): attribution only — it relabels amounts the model already decided and changes no draw, tax or balance. Each account\'s withdrawal is split into the piece drawn for (a) spending after QPP/OAS/pensions = income, (b) a life event (TFSA first, then non-registered, then the registered share) = event, (c) extra cash beyond spending = first the tax bill (pension income above everyday spending, then the after-tax gap-fill draws from non-registered/TFSA, then forced RRIF/LIF minimums, then planned melt-down, then TFSA top-ups) = tax, and (d) what is left after tax = transfer. income+event+tax+transfer equals that account\'s draw each year, and transfer equals the surplus the model reinvested. A gap-fill draw larger than the tax is counted as income (an account ran short). RLIF unlock (purposes.rlifUnlock) moves money inside the registered plan and is not part of any withdrawal. Amounts are rounded to cents here, so a split can differ from its draw by up to 2 cents.',
+                'If returnModel is montecarlo, the table is ONE random trial (not reproducible); the per-year "rate" field shows the return that trial used.'
+            ],
+            results: {
+                depletionAge: run.depletionAge,
+                totalTaxesPaid: r2(run.totalTaxesPaid),
+                totalOasClawback: r2(run.totalClawback),
+                totalWithholdingTax: r2(run.totalWithholdingTax),
+                finalPortfolio: r2(run.finalPortfolio),
+                totalTaxesPaidTodaysDollars: r2(run.totalTaxesPaidToday),
+                estateAtDeath: { afterTaxEstateTodaysDollars: r2(run.taxAtDeath.afterTaxEstateToday), age: run.taxAtDeath.age, registeredBalances: r2(run.taxAtDeath.registeredBalances), nonRegGainIncluded: r2(run.taxAtDeath.nonRegGainIncluded), deemedIncome: r2(run.taxAtDeath.deemedIncome), taxAtDeath: r2(run.taxAtDeath.taxAtDeath), effectiveRate: Math.round(run.taxAtDeath.effectiveRate * 10000) / 10000, afterTaxEstate: r2(run.taxAtDeath.afterTaxEstate) },
+                bellAssumptions: run.bellIllus ? { label: 'Assumed, pending Bell confirmation', modelled: !!run.bellIllus.on, startAge: run.bellIllus.startAge, firstModelledAge: run.bellIllus.firstModelAge, maximumProxy: run.bellIllus.proxyMaxName, minimumRule: run.bellIllus.minRule, unknown: run.bellIllus.unknown, limit: run.bellIllus.limit } : null,
+                rlifTransfer: { done: !!run.rlifTransferDone && run.rlifTransferAmount > 0.5, age: run.rlifTransferAge, amount: r2(run.rlifTransferAmount), notModelledNoTransfer: !!run.legacyNoTransfer },
+                eventLog: run.eventLog,
+                monteCarlo: meta.monteCarlo ? Object.assign({}, meta.monteCarlo, { portfolioPercentilesTodaysDollars: { p10: r2(meta.monteCarlo.p10Portfolio / run.taxAtDeath.inflationIndexAtEnd), p50: r2(meta.monteCarlo.p50Portfolio / run.taxAtDeath.inflationIndexAtEnd), p90: r2(meta.monteCarlo.p90Portfolio / run.taxAtDeath.inflationIndexAtEnd) } }) : null
+            },
+            columnGuide: {
+                rate: 'Post-retirement return used that year (decimal)',
+                rrspDraw: 'RRSP and RRIF withdrawals together', simRrsp: 'RRSP and RRIF year-end balances together', rrspOnlyDraw: 'RRSP withdrawal (plain RRSP, withheld in full, never pension income)', simRrspOnly: 'RRSP year-end balance', rrifDraw: 'RRIF withdrawal (minimum is free of withholding; pension income from 65)', simRrifPart: 'RRIF year-end balance', rrifConvThisYear: 'Moved from RRSP to RRIF this year (no tax)', whtRrsp: 'Withholding on RRSP withdrawals', whtRrif: 'Withholding on RRIF withdrawals above the minimum', pensionCredFed: 'Federal pension income credit this year', pensionCredMissed: 'Federal credit lost because RRSP money is not pension income',
+                liraDraw: 'LIRA/LIF withdrawal', simLira: 'LIRA/LIF year-end balance',
+                nonRegDraw: 'Non-registered withdrawal', simNonReg: 'Non-registered year-end balance',
+                ftqDraw: 'FTQ withdrawal', simFtq: 'FTQ year-end balance',
+                tfsaDraw: 'TFSA withdrawal', simTfsa: 'TFSA year-end balance',
+                purposes: 'Per account: that year\'s withdrawal split into income / event / tax / transfer (adds to the draw), with tags; plus eventNames, rlifUnlock (not a withdrawal), reinvestToTfsa and reinvestToNonReg',
+                rlifTransferThisYear: 'Amount moved from LIRA/LIF into unlocked RLIF pool', rlifUnlockedDraw: 'Unlocked RLIF withdrawal', simRlifUnlocked: 'Unlocked RLIF year-end balance',
+                qppInc: 'QPP income', oasIncGross: 'OAS before clawback', oasIncNet: 'OAS after clawback', otherInc: 'Other income you entered (work, rental, business), before tax', clawback: 'OAS clawback',
+                taxPaid: 'Estimated combined federal+Quebec tax', withholdingTax: 'Withholding at source (information only, inside taxPaid)',
+                actualNetTakeHome: 'Net spendable cash that year', reinvested: 'Surplus reinvested', targetSpend: 'Spending target that year, in that year\'s dollars', inflationIndex: 'Price level vs today (1.00 = today)', extraRegWithdrawal: 'Extra RRSP/LIF withdrawal beyond spending needs (estate melt-down), already included in the draw fields above', nonRegYieldIncome: 'Taxable income thrown off by the non-registered account that year', eventTotalThisYear: 'Life-event lump sum that year, in that year\'s dollars', tfsaContribution: 'Money put into the TFSA that year', tfsaSkippedLossYear: 'True if the TFSA contribution was skipped because that year\'s return was zero or negative', tfsaAnnualLimit: 'Estimated new TFSA room that year', tfsaRoomLeft: 'Unused TFSA room after this year\'s contribution', nonRegGainFraction: 'Share of the non-registered balance that was unrealized gain at the start of the year', nonRegCostBase: 'Non-registered cost base (ACB) at year end', eventDetailsThisYear: 'Each event that year: amount in today\'s dollars and in that year\'s dollars'
+            },
+            scheduleRows: '__ROWS__'
+        };
+        let text = JSON.stringify(out, null, 1);
+        text = text.replace('"__ROWS__"', '[\n' + rows.map(r => ' ' + JSON.stringify(r)).join(',\n') + '\n ]');
+        return text;
     }
+
+    function copyAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const box = document.getElementById('auditExportBox');
+        box.style.display = 'block';
+        box.value = text;
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, text.length);
+        let copied = false;
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
+        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
+        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
+    }
+
+    function downloadAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const blob = new Blob([text], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'retirement-audit-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showSaveBadge('Audit file downloaded!');
+    }
+
+    // ---- Compare "extra registered withdrawals" levels on the current plan ----
+    function compareExtraWithdrawals() {
+        const box = document.getElementById('estateCompareBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p = lastExportProfile;
+        const rules = getTaxRules();
+        const qppAge = lastAuditMeta.chosenQppAge, oasAge = lastAuditMeta.chosenOasAge;
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const defEnd = Math.max(start, Math.min(qppAge, oasAge) - 1);
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : defEnd;
+        const levels = [0, 10000, 20000, 30000, 40000, 60000];
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const results = levels.map(x => {
+            const q = Object.assign({}, p, { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end });
+            const r = runSimulation(q, qppAge, oasAge, rules);
+            return { x, tax: r.totalTaxesPaid, death: r.taxAtDeath.taxAtDeath, estate: r.taxAtDeath.afterTaxEstate, depl: r.depletionAge };
+        });
+        const base = results[0];
+        let best = null;
+        results.forEach(r => { if (r.depl === null && (best === null || r.estate > best.estate)) best = r; });
+        let html = `<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">
+            <strong>Extra RRSP/LIF withdrawals, ages ${start}–${end}</strong>
+            <div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;">
+            <tr style="text-align:right;"><th style="text-align:left;">Extra / yr</th><th>Lifetime tax</th><th>Tax at death</th><th>Left for family</th><th>vs. none</th></tr>`;
+        results.forEach(r => {
+            const diff = r.estate - base.estate;
+            const isBest = best && r.x === best.x;
+            const note = r.depl !== null ? 'runs out at ' + r.depl : (r.x === 0 ? '—' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)));
+            html += `<tr style="text-align:right; ${isBest ? 'background:#dcfce7; font-weight:bold;' : ''}"><td style="text-align:left;">${r.x === 0 ? 'None' : fmt(r.x)}</td><td>${fmt(r.tax)}</td><td>${fmt(r.death)}</td><td>${fmt(r.estate)}</td><td>${note}</td></tr>`;
+        });
+        html += `</table></div>
+            <span class="note-text">Highlighted = highest after-tax estate among levels where your spending is still fully funded. To use a level, enter it in "Extra RRSP/LIF withdrawals" and recalculate. Window defaults to retirement until the year before QPP/OAS start; set the From/To ages to change it. Estimates only — spousal rollover and estate fees are not modeled.</span></div>`;
+        box.innerHTML = html;
+    }
+
+    function toggleInflationFields() {
+        const m = document.getElementById('inflationMode').value;
+        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
+    }
+
+    // ---- Live "what is this in future dollars?" hints under each life event ----
+    function updateEventFutureHints() {
+        let p, rules;
+        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
+        const on = (p.inflationMode || 'none') !== 'none';
+        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const setHint = (cardId, hintId, text) => {
+            const card = document.getElementById(cardId);
+            if (!card) return;
+            let el = document.getElementById(hintId);
+            if (!el) {
+                el = document.createElement('span');
+                el.id = hintId;
+                el.className = 'note-text';
+                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
+                card.appendChild(el);
+            }
+            el.textContent = text;
+        };
+        const tl = document.getElementById('tfsaLimitHint');
+        if (tl) {
+            const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
+            const a0 = Math.max(p.targetAge, p.currentAge + 1);
+            tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('event' + i + 'Amount') || {}).value) || 0;
+            const age = parseInt((document.getElementById('event' + i + 'Age') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && age > 0) {
+                text = on ? ('📈 ' + fmt(amt) + ' today\'s dollars ≈ ' + fmt(amt * idx(age)) + ' in future dollars at age ' + age)
+                          : ('Inflation is off, so this stays ' + fmt(amt) + ' at age ' + age);
+            }
+            setHint('eventCard' + i, 'eventHint' + i, text);
+        }
+        for (let i = 1; i <= 10; i++) {
+            const amt = parseFloat((document.getElementById('recur' + i + 'Amount') || {}).value) || 0;
+            const a1 = parseInt((document.getElementById('recur' + i + 'StartAge') || {}).value) || 0;
+            const a2 = parseInt((document.getElementById('recur' + i + 'EndAge') || {}).value) || 0;
+            let text = '';
+            if (amt > 0 && a1 > 0 && a2 >= a1) {
+                if (on) {
+                    let total = 0;
+                    for (let a = a1; a <= a2; a++) total += amt * idx(a);
+                    text = '📈 ' + fmt(amt) + '/yr today ≈ ' + fmt(amt * idx(a1)) + '/yr at age ' + a1 + (a2 > a1 ? ' rising to ' + fmt(amt * idx(a2)) + '/yr at age ' + a2 : '') + ' — about ' + fmt(total) + ' in total (vs ' + fmt(amt * (a2 - a1 + 1)) + ' in today\'s dollars)';
+                } else {
+                    text = 'Inflation is off, so this stays ' + fmt(amt) + '/yr';
+                }
+            }
+            setHint('recurCard' + i, 'recurHint' + i, text);
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationPct)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+    document.addEventListener('change', function (e) {
+        if (e.target && /^(event\d+(Amount|Age)|recur\d+(Amount|StartAge|EndAge)|currentAge|targetAge|inflationMode|inflationPct|calcMode)$/.test(e.target.id || '')) updateEventFutureHints();
+    });
+
+    // "I am already retired": the plan starts now, at the current age, with today's balances.
+    function toggleAlreadyRetired() {
+        const on = document.getElementById('alreadyRetired').checked;
+        const t = document.getElementById('targetAge');
+        const room = document.querySelector('label[for="tfsaRoomNow"]');
+        document.getElementById('alreadyRetiredNote').style.display = on ? 'block' : 'none';
+        if (on) {
+            t.value = document.getElementById('currentAge').value;
+            t.disabled = true;
+            if (room) room.textContent = 'Unused TFSA contribution room today ($) — see CRA My Account:';
+        } else {
+            t.disabled = false;
+            if (room) room.textContent = 'Unused TFSA room when you retire ($, 0 if your TFSA is full)';
+        }
+    }
+    document.addEventListener('input', function (e) {
+        if (e.target && e.target.id === 'currentAge' && document.getElementById('alreadyRetired').checked) document.getElementById('targetAge').value = e.target.value;
+    });
+
+    // ---- Find the highest spending the plan can sustain ----
+    // 1) Deterministic: highest spending with no shortfall at your assumed (average) return.
+    // 2) Monte Carlo: highest spending that still succeeds in at least the chosen share of
+    //    simulated futures (same random numbers every test so the search is repeatable).
+    // Everything else stays as calculated: events, balances, QPP/OAS ages, inflation, rules.
+    async function findMaxSpending() {
+        const box = document.getElementById('maxSpendBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p0 = lastExportProfile, rules = getTaxRules();
+        const qa = lastAuditMeta.chosenQppAge, oa = lastAuditMeta.chosenOasAge;
+        const target = (parseFloat(document.getElementById('maxSpendTarget').value) || 85) / 100;
+        const avg = p0.returnModel === 'montecarlo' ? p0.mcAvgReturn : p0.returnPost;
+        const vol = p0.mcVolatility > 0 ? p0.mcVolatility : 8;
+        const base = p0.spendAmount;
+        const unit = freqWord(p0.spendFrequency);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const mk = (f, over) => Object.assign({}, p0, { spendAmount: base * f }, over);
+        const yieldUi = () => new Promise(r => setTimeout(r, 15));
+        const status = (t) => { box.innerHTML = '<p class="note-text">⏳ ' + t + '</p>'; };
+        const origRandom = Math.random;
+        const seeded = () => { let a = 123456789; Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
+        try {
+            // 1) deterministic
+            status('Testing your plan at your average return…');
+            await yieldUi();
+            const okFlat = (f) => runSimulation(mk(f, { returnModel: 'flat', returnPost: avg }), qa, oa, rules).depletionAge === null;
+            let lo = 0.2, hi = 3.0;
+            if (!okFlat(lo)) { box.innerHTML = '<p class="note-text">Even 20% of your current spending runs short — the plan cannot be sustained as entered.</p>'; return; }
+            for (let i = 0; i < 16; i++) { const mid = (lo + hi) / 2; if (okFlat(mid)) lo = mid; else hi = mid; }
+            const fDet = lo;
+            // 2) Monte Carlo
+            const trials = 200;
+            const succ = (f) => { seeded(); return runMonteCarlo(mk(f, { returnModel: 'montecarlo', mcAvgReturn: avg, mcVolatility: vol }), qa, oa, rules, trials).successRate; };
+            status('Testing your current spending in ' + trials + ' simulated futures…');
+            await yieldUi();
+            const sNow = succ(1);
+            let mlo = fDet * 0.35, mhi = Math.max(fDet * 1.1, 1.05), fMc = null, sFinal = null;
+            status('Searching for the spending that gives ' + Math.round(target * 100) + '% success (about 8 steps)…');
+            await yieldUi();
+            if (succ(mlo) < target) { fMc = null; }
+            else if (succ(mhi) >= target) { fMc = mhi; sFinal = succ(mhi); }
+            else {
+                for (let i = 0; i < 9; i++) {
+                    status('Searching… step ' + (i + 1) + ' of 9');
+                    await yieldUi();
+                    const mid = (mlo + mhi) / 2;
+                    if (succ(mid) >= target) mlo = mid; else mhi = mid;
+                }
+                fMc = mlo; sFinal = succ(mlo);
+            }
+            const line = (label, f) => {
+                const per = base * f;
+                const yr = getAnnualNetNeed(Object.assign({}, p0, { spendAmount: per }));
+                return '<tr><td style="text-align:left;">' + label + '</td><td>' + fmt(per) + '/' + unit + '</td><td>' + fmt(per * (unit === 'week' ? 52 / 12 : 1)) + '/mo</td><td>' + fmt(yr) + '/yr</td></tr>';
+            };
+            const diff = (f) => { const pct = Math.round((f - 1) * 100); return pct === 0 ? 'about what you entered' : (pct > 0 ? pct + '% more than' : Math.abs(pct) + '% less than') + ' what you entered'; };
+            let html = '<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;"><strong>🎯 Highest sustainable spending (today\'s dollars)</strong>' +
+                '<div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;"><tr style="text-align:right;"><th style="text-align:left;"></th><th>Per ' + unit + '</th><th>Per month</th><th>Per year</th></tr>' +
+                line('You entered', 1) + line('No shortfall at ' + avg + '% return', fDet) +
+                (fMc !== null ? line('≥' + Math.round(target * 100) + '% of futures succeed', fMc) : '') + '</table></div>' +
+                '<p style="font-size:13px; margin:8px 0 4px;">• At <strong>' + fmt(base) + '/' + unit + '</strong> your plan succeeds in <strong>' + Math.round(sNow * 100) + '%</strong> of ' + trials + ' simulated futures (average return ' + avg + '%, volatility ' + vol + '%).</p>' +
+                (fMc !== null ? '<p style="font-size:13px; margin:4px 0;">• To reach <strong>' + Math.round(target * 100) + '%</strong> success you could spend about <strong>' + fmt(base * fMc) + '/' + unit + '</strong> — ' + diff(fMc) + (sFinal !== null ? ' (tested success: ' + Math.round(sFinal * 100) + '%)' : '') + '.</p>' : '<p style="font-size:13px; margin:4px 0;">• Even 35% of the no-shortfall amount does not reach ' + Math.round(target * 100) + '% success at this volatility.</p>') +
+                '<span class="note-text">Uses your current events, balances, QPP/OAS start ages (' + qa + '/' + oa + '), inflation and tax rules. The spending is held at this level (rising with inflation) for the whole plan. Monte Carlo uses ' + trials + ' futures with the same random numbers each test, so results repeat but are estimates. Set your volatility on the Returns screen (8–10% is typical for a balanced portfolio).</span></div>';
+            box.innerHTML = html;
+        } finally {
+            Math.random = origRandom;
+        }
+    }
+
+    // mode: 'summary' = totals only (Level 1); 'purposes' = every withdrawal's purpose (Level 2);
+    // omitted = exactly what is on screen (so purposes appear only if the user has expanded them).
+    function exportSchedulePdf(mode) {
+        if (!lastFinalRun) {
+            alert('Calculate a plan first, then export.');
+            return;
+        }
+        const classes = [];
+        if (mode === 'summary') classes.push('print-summary');
+        else if (mode === 'purposes') classes.push('print-purposes');
+        else if (purposesAreOpen()) classes.push('print-key');
+        classes.forEach(c => document.body.classList.add(c));
+        // Closed <details> don't print, so open them for the print and restore afterwards.
+        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
+        wasOpen.forEach(([d]) => { d.open = true; });
+        const cleanup = () => {
+            wasOpen.forEach(([d, o]) => { d.open = o; });
+            ['print-summary', 'print-purposes', 'print-key'].forEach(c => document.body.classList.remove(c));
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        // Some mobile browsers never report afterprint; don't leave the page stuck in print mode.
+        setTimeout(cleanup, 60000);
+    }
+
+    // ============================================================
+    // UI LAYER (v29) — navigation, collapsible cards, and the
+    // mobile-first results view. Presentation only: nothing here
+    // changes any calculation; it reads the finished simulation.

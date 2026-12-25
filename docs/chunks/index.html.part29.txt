@@ -1,304 +1,238 @@
-[index.html lines 8691-8993; generated piece: copy FIND text from here; the change file names index.html]
-    function openOtherIncome() {
-        if (!oiDraft) oiDraft = Object.assign({}, OI.list);
-        const sh = buildOiSheet();
-        document.getElementById('oiErr').hidden = true;
-        document.getElementById('oiStopBtn').style.display = OI.on ? '' : 'none';
-        oiRender();
-        sh.classList.add('open');
+[index.html lines 8456-8692; generated piece: copy FIND text from here; the change file names index.html]
+        const endTot = (A.p.hhRollover ? 0 : A.run.finalPortfolio) / (real ? (lastA.inflationIndex || 1) : 1) + (B.p.hhRollover ? 0 : B.run.finalPortfolio) / (real ? (lastB.inflationIndex || 1) : 1);
+        const byExp = HH.expShare != null;
+        document.getElementById('hhPanel').innerHTML =
+            '<h3 class="section-title">Household plan</h3>'
+            + '<div class="hh-cards"><div class="hh-card"><small>Household spending target</small><b>' + fmt(annual) + '</b><span>a year, in today\'s dollars</span></div>'
+            + '<div class="hh-card"><small>' + nm + '</small><b>' + Math.round(pct) + '%</b><span>of the spending</span></div>'
+            + '<div class="hh-card"><small>' + ns + '</small><b>' + (100 - Math.round(pct)) + '%</b><span>of the spending</span></div></div>'
+            + '<div class="hh-split"><label for="hhSplitIn">Your share of the spending (%)</label><input type="number" id="hhSplitIn" min="1" max="99" placeholder="Automatic" value="' + (HH.split || '') + '"' + (byExp ? ' disabled' : '') + '>'
+            + '<button type="button" class="secondary" onclick="hhSetSplit()"' + (byExp ? ' disabled' : '') + '>Update split</button>'
+            + '<span class="note-text">' + (byExp ? 'The split comes from who pays each expense in your expense list.' : 'Automatic: in proportion to each person\'s expected retirement income (government benefits, pensions and 4% of savings). If one of you runs short while the other has money left over, change the split.') + '</span></div>'
+            + stat(A, nm, 'me') + stat(B, ns, 'sp')
+            + '<div class="hh-status">' + nm + ': QPP at age ' + A.q + ', OAS at age ' + A.o + '</div><div class="hh-status">' + ns + ': QPP at age ' + B.q + ', OAS at age ' + B.o + '</div>'
+            + hhPisBlock(fmt) + hhRollBlock(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Tax and OAS clawback over the plan</small><b>' + fmt(taxTot) + '</b><span>both of you</span></div>'
+            + '<div class="hh-card"><small>Savings left at the end</small><b>' + fmt(endTot) + '</b><span>both of you</span></div></div>'
+            + '<h3 class="section-title">Year by year, household view</h3>'
+            + '<div class="hh-tablewrap"><table class="hh-table"><thead><tr><th>Year</th><th>Ages</th><th>Spending need</th><th>Take-home</th><th>Tax</th><th>Pension split</th><th><span>' + nm + '</span><br><small>takes out</small></th><th><span>' + ns + '</span><br><small>takes out</small></th><th>Savings left</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+            + '<span class="note-text">Each of you has your own plan, run on your share of the household spending. Survivor pensions and benefits are not modeled. Each life event is split by the % entered on it (blank means the person who entered it pays all). Tap the You or Your spouse tab above for a full plan for one person.</span>';
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
-    function closeOi() { const sh = document.getElementById('oiSheet'); if (sh) sh.classList.remove('open'); }
-    function oiCancel() { oiDraft = null; closeOi(); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOi(); });
-    function oiFill() {
-        const v = parseFloat(document.getElementById('oiFillVal').value), r = oiRange();
-        if (!r || !isFinite(v) || v < 0) return;
-        for (let a = r.start; a <= r.end; a++) oiDraft[a] = v;
-        oiRender();
+    // Recommend the split of household spending that gives the best combined result (same scoring the optimizer uses).
+    function hhOptimizeSplit(total, freq) {
+        const rules = getTaxRules(), flat = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+        const base = hhPlanProfiles({ total: total, freq: freq, pct: HH.shareAuto });
+        const A0 = flat(base.me), B0 = flat(base.sp), ca = hhChooseAges(A0, rules), cb = hhChooseAges(B0, rules);
+        const ev = pct => {
+            const a = Object.assign({}, A0, { spendAmount: Math.round(total * pct) / 100 }), b = Object.assign({}, B0, { spendAmount: Math.round(total * (100 - pct)) / 100 });
+            const ra = runSimulation(a, ca.q, ca.o, rules), rb = runSimulation(b, cb.q, cb.o, rules);
+            const sc = r => (r.depletionAge === null ? 1e6 : r.depletionAge * 1e4) + r.finalPortfolio - r.totalTaxesPaid * 0.2;
+            return { score: sc(ra) + sc(rb), tax: ra.totalTaxesPaid + ra.totalClawback + rb.totalTaxesPaid + rb.totalClawback };
+        };
+        let best = null;
+        for (let p = 5; p <= 95; p += 5) { const e = ev(p); if (!best || e.score > best.score) best = Object.assign({ pct: p }, e); }
+        for (let p = Math.max(1, best.pct - 4); p <= Math.min(99, best.pct + 4); p++) { const e = ev(p); if (e.score > best.score) best = Object.assign({ pct: p }, e); }
+        const auto = ev(HH.shareAuto);
+        return { pct: best.pct, tax: best.tax, taxAuto: auto.tax, better: best.score > auto.score + 1 };
     }
-    function oiRender() {
-        const r = oiRange(), list = document.getElementById('oiList'); list.innerHTML = '';
-        document.getElementById('oiRangeNote').textContent = r
-            ? 'Ages ' + r.start + ' to ' + r.end + ', from the ages you entered in Steps 1 and 3 (you are ' + r.cur + ' today). Change them there to change this list.'
-            : 'First enter your age today and the age you retire in Step 1, and the age to plan until in Step 3. The list is built from them.';
-        document.getElementById('oiBasisNote').textContent = document.getElementById('otherIncBasis').value === 'year'
-            ? 'Amounts are in the dollars of each year: they are not raised for inflation.'
-            : 'Amounts are in today\'s dollars: the plan raises them for inflation each year. You can change this on the card.';
-        if (!r) { oiUpdateTotal(); return; }
-        for (let a = r.start; a <= r.end; a++) {
-            const row = document.createElement('div'); row.className = 'oi-row';
-            const ag = document.createElement('span'); ag.className = 'oi-a'; ag.textContent = 'Age ' + a;
-            const yr = document.createElement('span'); yr.className = 'oi-y'; yr.textContent = String(r.year + (a - r.cur));
-            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
-            inp.setAttribute('aria-label', 'Income expected at age ' + a);
-            const cur = parseFloat(oiDraft[a]); inp.value = cur > 0 ? cur : '';
-            inp.oninput = () => { oiDraft[a] = inp.value; oiUpdateTotal(); };
-            row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
-        }
-        oiUpdateTotal();
-    }
-    function oiUpdateTotal() {
-        const t = oiTotal(oiDraft || {}, oiRange());
-        document.getElementById('oiTotal').textContent = oiMoney(t.total);
-        document.getElementById('oiErr').hidden = true;
-    }
-    function oiCommit() {
-        const r = oiRange(), list = oiClean(oiDraft);
-        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
-        OI = { on: true, list: list };
-        oiDraft = null; closeOi(); oiUi();
-        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
-    }
-
-    function showInfo(title, html) {
-        let sh = document.getElementById('infoSheet');
-        if (!sh) {
-            sh = document.createElement('div'); sh.id = 'infoSheet';
-            sh.innerHTML = '<div class="bd" onclick="closeInfo()"></div><div class="sh" role="dialog" aria-modal="true"><h3></h3><div class="tx"></div><button type="button" class="x secondary" onclick="closeInfo()">Got it</button></div>';
-            document.body.appendChild(sh);
-        }
-        sh.querySelector('h3').textContent = title || 'More info';
-        sh.querySelector('.tx').innerHTML = html;
-        sh.classList.add('open');
-    }
-    function closeInfo() { const sh = document.getElementById('infoSheet'); if (sh) sh.classList.remove('open'); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeInfo(); closeExp(); } });
-    function initInfoNotes() {
-        document.querySelectorAll('.note-text').forEach(n => {
-            if (n.id || n.dataset.info || n.closest('#infoSheet')) return;
-            const txt = (n.textContent || '').trim();
-            if (txt.length <= 90) return;
-            let title = 'More info', prev = n.previousElementSibling;
-            for (let i = 0; i < 6 && prev; i++, prev = prev.previousElementSibling) {
-                if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
-            }
-            if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
-            // Two notes in a row share one button: the second is added to the first one's pop-up.
-            const prevBtn = n.previousElementSibling;
-            if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
-                prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
-                n.dataset.info = '1'; n.remove(); return;
-            }
-            const holder = document.createElement('div');
-            holder.innerHTML = '<p>' + n.innerHTML + '</p>';
-            const btn = document.createElement('button');
-            btn.type = 'button'; btn.className = 'info-btn';
-            btn._holder = holder;
-            btn.innerHTML = '<i class="info-i">i</i> Why this matters';
-            btn.addEventListener('click', () => showInfo(title, holder.innerHTML));
-            n.dataset.info = '1';
-            n.replaceWith(btn);
-        });
-        // Wordy blue/green banners become one-line expandable tips.
-        document.querySelectorAll('.question-step .verify-banner').forEach(b => {
-            if (b.dataset.tip) return; b.dataset.tip = '1';
-            const st = b.querySelector('strong:not([id])');
-            const head = st ? st.textContent.trim().replace(/\.$/, '') : 'Good to know';
-            if (st) st.remove();
-            const d = document.createElement('details'); d.className = 'tipbox';
-            d.innerHTML = '<summary>ⓘ ' + head + '</summary><div>' + b.innerHTML + '</div>';
-            b.replaceWith(d);
-        });
-    }
-
-    function initUi() {
-        // Number pads: decimals for money, plain digits for ages (returns can be negative, so they keep the full keypad).
-        document.querySelectorAll('input[type="number"]').forEach(i => {
-            if (/eturn|Volatil/i.test(i.id)) return;
-            i.setAttribute('inputmode', /Age|Year|Expectancy/i.test(i.id) ? 'numeric' : 'decimal');
-        });
-        initCollapsibles();
-        initInfoNotes();
-        document.addEventListener('click', e => {
-            const m = document.getElementById('toolMenu');
-            if (m && !m.hasAttribute('hidden') && !e.target.closest('#toolMenu') && !e.target.closest('#menuBtn')) closeMenu();
-        });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-        updateStepper(1);
-    }
-    initUi();
-</script>
-
-<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
-<script id="autoAgeJs">
-(function(){
-  function sync(){
-    var m=document.getElementById('optimizerMode'); if(!m) return;
-    var auto=m.value==='auto';
-    ['qppStartAge','oasStartAge'].forEach(function(id){
-      var i=document.getElementById(id); if(!i) return;
-      i.disabled=auto;
-      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
-    });
-    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
-  }
-  window.syncStartAgeFields=sync;
-  var m=document.getElementById('optimizerMode');
-  if(m) m.addEventListener('change',sync);
-  sync();
-})();
-// ============================================================
-// COMPARE AND STRESS-TEST TOOLS (v1.4)
-// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
-// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
-// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
-// ============================================================
-(function () {
-    'use strict';
-    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
-    const $ = id => document.getElementById(id);
-    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
-    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
-
-    function ctx(box) {
-        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
-        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
-    }
-    function sim(c, over, q, o) {
-        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
-    }
-    // Same test the results page uses to say "money runs out at age X".
-    function shortAge(r, p) {
-        const need = getAnnualNetNeed(p);
-        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
-        return s ? s.age : null;
-    }
-    function metrics(r, p) {
-        const t = r.taxAtDeath;
-        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
-    }
-    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
-    function bestIdx(ms) {
-        let b = -1;
-        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
-        return b;
-    }
-    function table(head, rows, best) {
-        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
-        rows.forEach((r, i) => {
-            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
-        });
-        return h + '</table></div>';
-    }
-    function finish(box, html) {
-        box.innerHTML = html;
+    function hhRecommendSplit() {
+        const out = document.getElementById('expRec');
+        const idx = expDraft.items.map((it, i) => ({ i: i, a: (parseFloat(it.amount) || 0) * expMult(expFreqOf(it, expDraft.freq)) })).filter(x => x.a > 0).sort((x, y) => y.a - x.a);
+        if (!idx.length) { out.textContent = 'Add at least one expense with an amount first.'; return; }
+        if (!HH.visited) { out.textContent = 'Fill in your spouse\'s details first (tap their name at the top of the page), then come back for a recommendation.'; return; }
+        const total = idx.reduce((s, x) => s + x.a, 0);
+        let r;
+        try { r = hhOptimizeSplit(total / expMult(expDraft.freq), expDraft.freq); } catch (e) { out.textContent = 'Could not work out a recommendation yet. Check both forms are filled in.'; return; }
+        let remain = total * r.pct / 100;
+        idx.forEach(x => { let pc; if (remain >= x.a - 0.005) { pc = 100; remain -= x.a; } else if (remain > 0) { pc = Math.round(remain / x.a * 100); remain = 0; } else pc = 0; expDraft.items[x.i].pct = pc; });
+        expRender();
+        const save = r.taxAuto - r.tax;
+        out.textContent = 'Recommended: your share is ' + r.pct + '% of these expenses.' + (r.better && save > 50 ? ' Estimated tax and clawback saved over the plan, compared with the automatic split: $' + Math.round(save).toLocaleString() + '.' : ' About the same tax as the automatic split.');
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }
-    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
-    const unit = () => {
-        const p = lastExportProfile;
-        return (p && (p.inflationMode || 'none') !== 'none') ? "All amounts are in today's dollars." : 'All amounts are in dollars.';
-    };
+    function hhPctClamp(v) { const n = parseFloat(v); return isFinite(n) ? Math.min(100, Math.max(0, n)) : null; }
+    function hhOptimizeEvents() {
+        const rules = getTaxRules(), flat = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+        const base = hhPlanProfiles(), owner = HH.who === 'spouse' ? 'spouse' : 'me';
+        const A = HH.me, B = Object.assign({}, HH.spouse, hhPick(HH.me), { calcMode: 'couple' });
+        const own = owner === 'me' ? A : B;
+        const n = ['events', 'recurringEvents'].reduce((t, k) => t + (own[k] || []).filter(e => e && e.amount > 0).length, 0);
+        if (!n) return null;
+        const ca = hhChooseAges(flat(base.me), rules), cb = hhChooseAges(flat(base.sp), rules);
+        const ev = q => {
+            const a = hhClone(A), b = hhClone(B), t = owner === 'me' ? a : b;
+            if (q !== null) ['events', 'recurringEvents'].forEach(k => (t[k] || []).forEach(e => { e.pct = q; }));
+            const sh = hhShareEvents(a, b);
+            const pa = flat(Object.assign({}, base.me, { events: sh.a.events, recurringEvents: sh.a.recurringEvents })), pb = flat(Object.assign({}, base.sp, { events: sh.b.events, recurringEvents: sh.b.recurringEvents }));
+            const ra = runSimulation(pa, ca.q, ca.o, rules), rb = runSimulation(pb, cb.q, cb.o, rules);
+            const sc = r => (r.depletionAge === null ? 1e6 : r.depletionAge * 1e4) + r.finalPortfolio - r.totalTaxesPaid * 0.2;
+            return { score: sc(ra) + sc(rb), tax: ra.totalTaxesPaid + ra.totalClawback + rb.totalTaxesPaid + rb.totalClawback };
+        };
+        let best = null;
+        for (let q = 0; q <= 100; q += 10) { const e = ev(q); if (!best || e.score > best.score) best = Object.assign({ pct: q }, e); }
+        for (let q = Math.max(0, best.pct - 9); q <= Math.min(100, best.pct + 9); q++) { const e = ev(q); if (e.score > best.score) best = Object.assign({ pct: q }, e); }
+        const cur = ev(null);
+        return { pct: best.pct, tax: best.tax, taxCur: cur.tax, better: best.score > cur.score + 1 };
+    }
+    function hhRecommendEvents() {
+        const out = document.getElementById('hhEvRec');
+        if (!HH.visited) { out.textContent = 'Fill in your spouse\'s details first (tap their name at the top of the page), then come back for a recommendation.'; return; }
+        let r; try { r = hhOptimizeEvents(); } catch (e) { out.textContent = 'Could not work out a recommendation yet. Check both forms are filled in.'; return; }
+        if (!r) { out.textContent = 'Add at least one life event with an amount first.'; return; }
+        for (let n = 1; n <= 10; n++) ['event', 'recur'].forEach(k => { const am = document.getElementById(k + n + 'Amount'); if (am && parseFloat(am.value) > 0) { hhSetPct(k + n + 'Pct', r.pct); const m = document.getElementById(k + n + 'Pct'); m.dispatchEvent(new Event('change', { bubbles: true })); } });
+        const save = r.taxCur - r.tax;
+        out.textContent = 'Recommended: you pay ' + r.pct + '% of the events on this form.' + (r.better && save > 50 ? ' Estimated tax and clawback saved over the plan, compared with your current split: $' + Math.round(save).toLocaleString() + '.' : ' About the same tax as your current split.');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function hhExpPctInput(it) {
+        if (!hhIsCouple() && !expShareMode()) return null;
+        {   // two linked boxes: what each person pays of this expense always adds up to 100% (alone mode: me and my spouse / others)
+            const cp = hhIsCouple();
+            const wrap = document.createElement('div'); wrap.className = 'ep2';
+            const mk = k => {
+                const lb = document.createElement('label'), sp = document.createElement('span'), pc = document.createElement('input');
+                sp.textContent = cp ? hhLabel(k).slice(0, 12) : (k === 'me' ? 'You' : 'Spouse / others');
+                pc.type = 'number'; pc.className = 'ep'; pc.min = '0'; pc.max = '100'; pc.step = 'any'; pc.inputMode = 'decimal'; pc.placeholder = cp ? 'Auto' : (k === 'me' ? '100' : '0');
+                pc.setAttribute('aria-label', (cp ? hhLabel(k) : (k === 'me' ? 'Your' : 'Spouse / others')) + ' pays %');
+                lb.appendChild(sp); lb.appendChild(pc); wrap.appendChild(lb); return pc;
+            };
+            const a = mk('me'), b = mk('sp');
+            const fill = () => { const v = hhPctClamp(it.pct); a.value = v === null ? '' : String(v); b.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); };
+            fill();
+            a.oninput = () => { const v = hhPctClamp(a.value); it.pct = v === null ? '' : String(v); b.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); expUpdateTotal(); };
+            b.oninput = () => { const v = hhPctClamp(b.value); it.pct = v === null ? '' : String(Math.round((100 - v) * 100) / 100); a.value = it.pct; expUpdateTotal(); };
+            return wrap;
+        }
+    }
+    function hhOpenSharedExp() { hhSwitch('me'); showStep(2); openExpenses(); }
 
-    // ---- 1. Start ages ----
-    window.ptStartAges = function () {
-        const box = $('ptBoxStart'), c = ctx(box); if (!c) return;
-        const combos = [{ q: c.q, o: c.o, mine: true }];
-        [60, 65, 70].forEach(q => [65, 70].forEach(o => { if (!(q === c.q && o === c.o)) combos.push({ q: q, o: o }); }));
-        const ms = combos.map(k => metrics(sim(c, null, k.q, k.o), c.p));
-        const rows = combos.map((k, i) => [PEN + ' ' + k.q + ' · OAS ' + k.o + (k.mine ? ' (your plan)' : ''), money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
-        finish(box, '<div class="ptbox">' + table(['Start ages', 'Lifetime tax', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, bestIdx(ms)) +
-            note('Highlighted = the most left to your family after tax among the options where your spending is still fully funded.', 'A later start pays more each month for fewer years. Your spouse’s start ages stay as entered.', unit()) + '</div>');
-    };
+    function hhChooseAges(p, taxRules) {
+        let chosenQppAge = p.qppStartAge;
+        let chosenOasAge = p.oasStartAge;
+        let optimizationMessage = "";
 
-    // ---- 2. Withdrawal strategies ----
-    window.ptStrategies = function () {
-        const box = $('ptBoxStrat'), c = ctx(box); if (!c) return;
-        const p = c.p, minPen = Math.min(c.q, c.o);
-        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
-        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
-        const altOrder = p.taxFundingOrder === 'tfsa' ? 'nonreg' : 'tfsa';
-        const defs = [{ label: 'Your plan as entered', over: {} },
-            { label: altOrder === 'tfsa' ? 'Spend the TFSA before non-registered savings' : 'Spend non-registered savings before the TFSA', over: { taxFundingOrder: altOrder } }];
-        [10000, 20000, 30000].forEach(x => defs.push({ label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end }, extra: x }));
-        if ((p.tfsaMaxMode || 'off') === 'off') {
-            defs.push({ label: 'Top up the TFSA each year from non-registered savings', over: { tfsaMaxMode: 'nonreg' } });
-            defs.push({ label: 'Top up the TFSA each year with extra RRSP/RRIF withdrawals', over: { tfsaMaxMode: 'registered' } });
-        }
-        let ms = defs.map(d => metrics(sim(c, d.over), p));
-        // One combined row: the best extra-withdrawal level together with the other funding order.
-        let bx = -1; defs.forEach((d, i) => { if (d.extra && ms[i].short === null && (bx < 0 || ms[i].estate > ms[bx].estate)) bx = i; });
-        if (bx >= 0) {
-            const d = { label: money(defs[bx].extra) + ' extra a year, and ' + (altOrder === 'tfsa' ? 'TFSA first' : 'non-registered first'), over: Object.assign({}, defs[bx].over, { taxFundingOrder: altOrder }) };
-            defs.push(d); ms.push(metrics(sim(c, d.over), p));
-        }
-        const rows = defs.map((d, i) => [d.label, money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].death), money(ms[i].estate)]);
-        finish(box, '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'Money lasts', 'Tax at death', 'Left to family after tax'], rows, bestIdx(ms)) +
-            note('Extra RRSP/RRIF withdrawals run from age ' + start + ' to ' + end + '.', 'They default to the years before your pensions start; set your own window under Extra RRSP/LIF withdrawals.', 'Highlighted = most left to your family after tax while spending is still fully funded.', 'To use a strategy, change that setting in your plan and recalculate.', unit()) + '</div>');
-    };
+        if (p.optimizerMode === 'auto') {
+            let bestScore = -Infinity, bestQpp = 65, bestOas = 65;
+            const useMc = p.returnModel === 'montecarlo';
+            const scoringTrials = 40;
 
-    // ---- 2b. Account-move strategies (a small, fixed set; nothing is applied or saved) ----
-    // Fixed across every row: returns, inflation, lifespan and spending. Rejected rows are listed, never ranked: unfunded,
-    // unlawful or unconfirmed moves, and plans missing an assumption.
-    window.ptAccountMoves = function () {
-        const box = $('ptBoxMoves'), c = ctx(box); if (!c) return;
-        const p = c.p, esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-        const defs = [{ id: 'base', label: 'Your plan as entered (baseline)', over: {} },
-            { id: 'none', label: 'No optional transfers (RRIF only when you turn 71)', over: { rrifConvList: [], rrifConvAge: 71, rrifConvAmt: 0, rlifUnlockEnabled: false, rlifDest: 'pool' } }];
-        const first = Math.max(55, Math.ceil(p.currentAge));
-        // Timing rows change only WHEN the remaining RRSP is moved. A RRIF that is already open keeps its opening balance, its
-        // opening year, its minimum and its owner/spouse-age choice (those settings are not overridden here).
-        const legacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);
-        const rrifNow = p.rrifAlready === 'on' ? (legacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
-        const rrspOnly = Math.max(0, p.currentRrsp - rrifNow);
-        if (p.cmpOptRrif === 'on' && rrspOnly > 0) {
-            [60, 65, 70].filter(a => a >= first && a <= 71).forEach(a => defs.push({ id: 'all' + a, label: 'Move all of the remaining RRSP into a RRIF at ' + a, over: { rrifConvList: [{ age: a, amt: 0 }] } }));
-            if (65 >= first) defs.push({ id: 'half65', label: 'Move half of the remaining RRSP at 65, the rest at 71', over: { rrifConvList: [{ age: 65, amt: Math.round(rrspOnly / 2) }] } });
+            const qLo = p.alreadyRetired ? Math.min(72, Math.max(60, p.currentAge)) : 60;
+            const oLo = p.alreadyRetired ? Math.min(70, Math.max(65, p.currentAge)) : 65;
+            for (let q = qLo; q <= 72; q++) {
+                for (let o = oLo; o <= 70; o++) {
+                    let score;
+                    if (useMc) {
+                        const mc = withRepeatableRandom(p.mcRepeatable, () => runMonteCarlo(p, q, o, taxRules, scoringTrials));
+                        score = mc.successRate * 1e9 + mc.p50Portfolio - mc.avgTotalTaxesPaid * 0.2;
+                    } else {
+                        let sim = runSimulation(p, q, o, taxRules);
+                        score = (sim.depletionAge === null ? 1000000 : sim.depletionAge * 10000) + sim.finalPortfolio - (sim.totalTaxesPaid * 0.2);
+                    }
+                    if (score > bestScore) { bestScore = score; bestQpp = q; bestOas = o; }
+                }
+            }
+            chosenQppAge = bestQpp;
+            chosenOasAge = bestOas;
+            optimizationMessage = `🤖 <strong>Best start ages found:</strong> we tested every QPP (60–72) &amp; OAS (65–70) start-age combination for you. Selected <strong>QPP at Age ${chosenQppAge}</strong> and <strong>OAS at Age ${chosenOasAge}</strong>` + (p.calcMode === 'couple' ? ` (your spouse's start ages are used as entered, not auto-optimized).` : `.`);
+        } else {
+            optimizationMessage = `⚙️ <strong>Manual Configuration Active:</strong> Using your manual QPP start age ${chosenQppAge} and OAS start age ${chosenOasAge}.`;
         }
-        const lockedBal = (p.liraBalance || 0) + (bellHasFunds(p) ? Math.max(1, p.bellDcBalance || 0) : 0);
-        if (p.cmpOptLif === 'on' && (p.liraBalance || 0) > 0) [55, 60, 65, 70].filter(a => a >= first || a >= p.targetAge).forEach(a => defs.push({ id: 'lif' + a, label: 'Open the LIF at ' + a, over: { lifOpenAge: a } }));
-        // Federal unlock routes: each row names the source and the receiving account. A route is never ranked: its RLIF limits are an unverified assumption.
-        const routeWhy = (ro) => { const ck = ACCT_RULES.rlifRouteCheck(ro); return ck.label + ': ' + ck.reasons.join(' '); };
-        const reliesUnlock = 'Scenario only: needs confirmation: this run moves money through the federal RLIF route. The RLIF\'s own withdrawal limits and the qualifying direct transfer are not verified by this planner';
-        if (p.cmpOptRlif === 'on' && lockedBal > 0) {
-            const srcs = [];
-            if (bellHasFunds(p)) srcs.push(['bell', 'from the Bell pension']);
-            if (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec') srcs.push(['lira', 'from the LIRA']);
-            if (p.liraBalance > 0 && p.liraJurisdiction === 'quebec') srcs.push(['lira', 'from the Quebec LIRA']);
-            const dests = [['rrsp:existing', 'to your existing RRSP'], ['rrsp:new', 'to a new RRSP'], ['rrif:existing', 'to your existing RRIF'], ['rrif:new', 'to a new RRIF']];
-            srcs.forEach(sr => dests.forEach(d => {
-                const over = { rlifUnlockEnabled: true, rlifSrc: sr[0], rlifDest: d[0] };
-                defs.push({ id: 'rlif:' + sr[0] + ':' + d[0], label: 'Unlock ' + (p.rlifUnlockPct || 50) + '% ' + sr[1] + ' ' + d[1] + ' (via its own RLIF)', over: over, route: true, blocked: routeWhy(routeInputOf(p, over)) });
-            }));
-        }
-        if (p.cmpOptExtra === 'on') {
-            const minPen = Math.min(c.q, c.o), start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge, end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
-            [10000, 20000].forEach(x => defs.push({ id: 'x' + x, label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year (ages ' + start + ' to ' + end + ')', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end } }));
-        }
-        const bellConfirmed = p.bellExitConfirmed === 'on' && !!p.bellExitDate;
-        const legacyBlock = (p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined) && p.currentRrsp > 0) ? 'older plan: confirm how much of the RRSP/RRIF balance is the RRIF (Step 2)' : '';
-        const globalBlock = legacyBlock;
-        const seen = {};
-        const cands = defs.filter(d => { const k = JSON.stringify(d.over); if (seen[k] && d.id !== 'base') return false; seen[k] = 1; return true; }).map(d => {
-            const r = sim(c, d.over), m = metrics(r, Object.assign({}, p, d.over));
-            // Any row whose run moves money through the unlock (even one inherited from Step 2) is not ranked.
-            const usesUnlock = (r.rlifTransferAmount || 0) > 0.5;
-            // Bell stays deferred in this planner: it never opens as a LIF and never draws, so holding Bell money, or opening a separate LIRA as a LIF, does not gate a row.
-            // Only an actual dated Bell-to-RLIF transfer record in THIS row's run counts as a Bell move; a skipped route (no record) shows its reason and moves nothing.
-            const usesBell = (r.bellFuture || 0) > 0.5;
-            const bellXfers = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' && /^bell/.test(String(x.srcId || x.from || '').toLowerCase()));
-            const bellMove = bellXfers.length ? { what: 'moves Bell funds into its own RLIF', year: bellXfers[0].year } : null;
-            const claw = r.scheduleRows.reduce((t, x) => t + (x.clawback || 0) / (x.inflationIndex || 1), 0) + (r.preClawToday || 0);
-            const mvTxt = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').map(x => (x.kind === 'direct' ? 'RLIF → ' + (x.dstId || x.to) : (x.srcId || x.from) + ' → RLIF') + ' ' + money(x.amount) + (x.kind === 'direct' ? ' (RLIF keeps ' + money(x.srcAfter) + ', still locked in)' : '')).join('; ') || (r.routeSkipped ? 'no transfer happened: ' + r.routeSkipped.reason : '');
-            return { moves: mvTxt, id: d.id, label: d.label, m: m, claw: claw, funded: m.short === null, incomplete: r.acctIncomplete || [], estate: m.estate, blocked: [d.blocked, usesUnlock && !d.blocked ? (r.routeStatus ? (r.routeStatus.label + ': ' + r.routeStatus.reasons.join(' ')) : 'Not modelled: this older unlock setting does not name the receiving account, so the planner will not guess it') : '', bellMove && !bellConfirmed ? 'Bell eligible date not confirmed (Step 2)' : '', globalBlock].filter(Boolean).join('; '), usesUnlock: usesUnlock, usesBell: usesBell, bellMove: bellMove, over: d.over, tl: r.acctTimeline };
-        });
-        window.__movesDebug = cands;
-        const rk = ACCT_RULES.rank(cands);
-        const reasonsAll = Array.from(new Set(cands.map(k => k.blocked).filter(Boolean).join('; ').split('; ').filter(Boolean))).slice(0, 3).join('; ');
-        const base = cands[0];
-        const rows = cands.map(k => {
-            const rej = rk.rejected.find(x => x.id === k.id), pos = rk.ranked.indexOf(k.id);
-            const d1 = k.estate - base.estate, d2 = k.m.tax - base.m.tax;
-            return [esc(k.label), money(k.m.tax), money(k.claw), lastsTxt(k.m), money(k.estate),
-                (k.moves ? '<div class="note-text" style="margin:0 0 3px;">What moves: ' + esc(k.moves) + '</div>' : '') + (k.id === 'base' ? '—' : ((d1 >= 0 ? '+' : '−') + money(Math.abs(d1)) + ' estate, ' + (d2 >= 0 ? '+' : '−') + money(Math.abs(d2)) + ' tax')),
-                rej ? 'Not ranked: ' + esc(rej.why) : '#' + (pos + 1)];
-        });
-        const bestRow = rk.ranked.length ? cands.findIndex(k => k.id === rk.ranked[0]) : -1;
-        let h = '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'OAS recovery tax', 'Money lasts', 'Left to family after tax', 'Versus your baseline', 'Rank'], rows, bestRow);
-        h += rk.ranked.length ? note('Highlighted = the best of the strategies tested: the most left to your family after tax among those that fully fund your spending. It is not the best possible plan.')
-            : note('None of the strategies tested can be ranked' + (reasonsAll ? ': ' + reasonsAll : ' (they do not fund your spending, or something is unconfirmed or incomplete)') + '.');
-        if (cands.some(k => k.usesUnlock || /RLIF|older unlock/.test(k.blocked))) h += note('Rows that move money through the federal RLIF route keep their results but are Not ranked: the RLIF\'s own withdrawal limits and the qualifying direct transfer are an assumption this planner cannot verify, so they show as Scenario only: needs confirmation, Not modelled or Blocked, never as advice.');
-        h += note('Returns, inflation, lifespan and your spending target are the same in every row. Nothing is applied or saved: to use one, change that setting yourself.', unit());
-        finish(box, h + '</div>');
-    };
+
+        return { q: chosenQppAge, o: chosenOasAge, msg: optimizationMessage };
+    }
+
+    // ---- Optional expense list: builds the spending target (spendAmount / spendFrequency) from a list ----
+    // EXP.on = the list drives the two fields (greyed out). Saved with the profile as expenseOn / expenseFreq / expenseItems.
+    var EXP = { on: false, freq: 'monthly', items: [] }, expDraft = null;
+    (function () {
+        const st = document.createElement('style');
+        st.textContent = '#spendAmount:disabled,#spendFrequency:disabled{opacity:.55;background:#eef1f5;color:#64748b;cursor:not-allowed}'
+            + '.exp-linkrow{margin:-0.3rem 0 0.9rem}.exp-lock{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:0.7rem 0.8rem;margin:-0.3rem 0 0.9rem;font-size:0.82rem;line-height:1.45;color:#334155}.exp-lock[hidden]{display:none}.exp-lock strong{display:block;color:#0f172a}.exp-lock-t{display:block}.exp-lock-b{display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.3rem}'
+            + '#expSheet{position:fixed;inset:0;z-index:9998;display:none}#expSheet.open{display:block}#expSheet .bd{position:absolute;inset:0;background:rgba(15,23,42,.5)}'
+            + '#expSheet .sh{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.25)}'
+            + '#expSheet h3{margin:0 0 8px}#expSheet .exp-note{display:block;font-size:13px;line-height:1.45;color:#475569;margin:0 0 8px}'
+            + '#expSheet .exp-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 8px}#expSheet .exp-row .ef{flex:0 0 118px;margin:0;min-width:0;width:auto}#expSheet .exp-row input{margin:0;min-width:0;width:auto}#expSheet .exp-row .en{flex:1 1 100%}#expSheet .exp-row .ea{flex:1 1 110px;min-width:0}#expSheet .exp-save{position:sticky;bottom:calc(-24px - env(safe-area-inset-bottom));display:flex;gap:8px;margin:12px -16px calc(-24px - env(safe-area-inset-bottom));padding:10px 16px calc(10px + env(safe-area-inset-bottom));background:#fff;border-top:1px solid #e2e8f0;box-shadow:0 -4px 12px rgba(0,0,0,.06);z-index:5}#expSheet .exp-save button{flex:1 1 0;margin:0}#expSheet .exp-save button:not(.secondary){flex:2 1 0}#expSheet .exp-row .eaw{position:relative;flex:1 1 110px;min-width:0;display:block}#expSheet .exp-row .eaw::before{content:"$";position:absolute;left:14px;top:50%;transform:translateY(-50%);opacity:.65;pointer-events:none}#expSheet .exp-row .eaw .ea{width:100%;box-sizing:border-box;padding-left:28px}'
+            + '#expSheet .exp-row button{flex:0 0 40px;min-height:40px;padding:0}#expSheet .exp-tot{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:10px 12px;border-radius:12px;background:#eff6ff;font-weight:700;color:#1e3a8a}'
+            + '#expSheet .exp-tot[hidden]{display:none}'
+            + '#expSheet .exp-err{color:#b91c1c;font-size:13px;margin:6px 0}#expSheet .exp-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}';
+        document.head.appendChild(st);
+    })();
+    function expState() { if (!EXP || !Array.isArray(EXP.items)) EXP = { on: false, freq: 'monthly', items: [] }; return EXP; }
+    function expMult(f) { return f === 'weekly' ? 52 : f === 'yearly' ? 1 : 12; }
+    function expFreqOf(i, fallback) { return (i && (i.freq === 'weekly' || i.freq === 'monthly' || i.freq === 'yearly')) ? i.freq : (fallback === 'weekly' || fallback === 'yearly' ? fallback : 'monthly'); }
+    // total of the list in the unit 'unit' (monthly/weekly/yearly): every row is converted from its own frequency
+    function expTotal(items, unit) { let t = 0; (items || []).forEach(i => { t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)); }); return Math.round(t / expMult(unit) * 100) / 100; }
+    function expClean(items, fallback) {
+        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null, lean: (i && i.lean !== null && i.lean !== undefined && i.lean !== '' && isFinite(parseFloat(i.lean))) ? Math.max(0, parseFloat(i.lean)) : null }))
+            .filter(i => i.amount > 0).slice(0, 60);
+    }
+    // "Just me" but living with a spouse/others: each expense has a "Your %" (blank = 100%); only your share drives spending.
+    function expShareMode() { const la = document.getElementById('livesAlone'); return !hhIsCouple() && !!la && la.value === 'no'; }
+    function expSpend(items, unit) {
+        if (!expShareMode()) return expTotal(items, unit);
+        let t = 0; (items || []).forEach(i => { const pc = (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100; t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)) * pc / 100; });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function expDefFreq() { const e = document.getElementById('expAllFreq'); return e ? e.value : 'monthly'; }
+    function expSetAllFreq() { const f = expDefFreq(); expDraft.items.forEach(i => { i.freq = f; }); expRender(); }
+    function expSetAll() {
+        const v = parseFloat(document.getElementById('expAllPct').value);
+        if (!isFinite(v) || v < 0 || v > 100) { document.getElementById('expShareMsg').textContent = 'Enter a percent from 0 to 100.'; return; }
+        expDraft.items.forEach(i => { i.pct = (v === 100 && !hhIsCouple()) ? '' : String(v); });
+        document.getElementById('expShareMsg').textContent = ''; expRender();
+    }
+    function expMoney(n) { return '$' + n.toLocaleString('en-CA', { maximumFractionDigits: 2 }); }
+    function expLoad(p) {   // called by populateForm
+        const items = expClean(p && p.expenseItems, p && p.expenseFreq);
+        EXP = { on: !!(p && p.expenseOn) && items.length > 0, freq: (p && p.expenseFreq === 'weekly') ? 'weekly' : 'monthly', items: items };
+        expDraft = null;
+        expSync();
+    }
+    function expSync() {
+        const s = expState(); if (s.on && !s.items.length) s.on = false;
+        const amt = document.getElementById('spendAmount'), fr = document.getElementById('spendFrequency');
+        if (!amt || !fr) return;
+        if (s.on) { fr.value = s.freq; amt.value = expSpend(s.items, s.freq); }
+        amt.disabled = s.on; fr.disabled = s.on;
+        const box = document.getElementById('expLockBox'), link = document.getElementById('expLinkRow');
+        if (box) box.hidden = !s.on;
+        if (link) link.style.display = s.on ? 'none' : '';
+        if (s.on) document.getElementById('expLockText').textContent = (expShareMode() ? 'Your share of the expenses adds up to ' : 'Your expenses add up to ') + expMoney(expSpend(s.items, s.freq)) + ' a ' + freqWord(s.freq) + '.';
+        if (typeof updateSpendFrequencyLabel === 'function') updateSpendFrequencyLabel();
+        if (typeof leanUi === 'function') leanUi();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    (function () { const la = document.getElementById('livesAlone'); if (la) la.addEventListener('change', function () { expSync(); if (typeof hhUi === 'function') hhUi(); }); })();
+    function expStop() {
+        const s = expState(); s.on = false; expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    function buildExpSheet() {
+        let sh = document.getElementById('expSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'expSheet';
+        sh.innerHTML = '<div class="bd" onclick="closeExp()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Your expenses</h3>'
+            + '<span class="exp-note">Enter regular recurring expenses only (groceries, utilities, insurance, subscriptions). Do not add one-time or specific-year costs here: add those in Life events instead.</span>'
+            + '<button type="button" class="link-btn" onclick="expToEvents()">Go to Life events →</button>'
+            + '<span class="exp-note">Enter today\'s money. These costs are raised for inflation each year as the plan moves forward.</span>'
+            + '<span class="exp-note">Each expense has its own frequency (some bills are weekly, monthly or yearly). Enter the amount as you are billed.</span>'
+            + '<label for="expAllFreq">Set all rows to</label><div class="exp-btns"><select id="expAllFreq"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option></select><button type="button" class="secondary" onclick="expSetAllFreq()">Set all rows</button></div>'
+            + '<div id="expHhBox" hidden>'
+            + '<button type="button" class="secondary" onclick="hhRecommendSplit()">Recommend an optimized split</button><div class="exp-rec" id="expRec"></div></div>'
+            + '<div id="expShareBox" hidden><span class="exp-note" id="expCoupleNote" hidden>Each row has two boxes, one for each of you. Change either one and the other adjusts so they always add up to 100%. Leave both blank to use the automatic split. Your spouse can change these too: tap their name, then "Household expenses".</span><span class="exp-note" id="expShareNote">You live with others, so enter the % of each expense that you pay. The other box shows the rest (spouse or others) and adjusts with it. Blank means you pay 100%. Only your share goes into the plan.</span>'
+            + '<label for="expAllPct" id="expAllPctLbl">My share of all expenses (%)</label><div class="exp-btns"><input type="number" id="expAllPct" min="0" max="100" step="any" inputmode="decimal" placeholder="100" style="max-width:110px"><button type="button" class="secondary" onclick="expSetAll()">Apply to all rows</button></div><div class="exp-rec" id="expShareMsg"></div></div>'
+            + '<div id="expList"></div>'
+            + '<button type="button" class="secondary" onclick="expAddRow()">+ Add an expense</button>'
+            + '<details class="more"><summary>Paste a list</summary><textarea id="expPaste" rows="6" placeholder="One expense per line, name then amount"></textarea><button type="button" class="secondary" onclick="expPasteRows()">Add pasted rows</button><div class="exp-rec" id="expPasteMsg"></div></details>'
+            + '<div class="exp-tot" id="expAllRow" hidden><span id="expAllLbl">Household total per month</span><b id="expAll">$0</b></div>'
+            + '<div class="exp-tot" id="expSplitRow" hidden><span id="expSplitMe"></span><span id="expSplitSp"></span></div>'
+            + '<div class="exp-tot"><span id="expTotLbl">Total per month</span><b id="expTotal">$0</b></div>'
+            + '<div id="expLeanNote" class="lean-flag" hidden></div>'
+            + '<div class="exp-err" id="expErr" hidden>Add at least one expense with an amount, or tap Cancel.</div>'
+            + '<div class="exp-btns"><button type="button" class="link-btn" id="expStopBtn" onclick="expStop()">Stop using the list</button></div>'
+            + '<div class="exp-save"><button type="button" class="secondary" onclick="expCancel()">Cancel</button><button type="button" onclick="expCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }

@@ -1,226 +1,215 @@
-[index.html lines 6284-6508; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 6129-6342; generated piece: copy FIND text from here; the change file names index.html]
 
-        summaryHtml += summaryLongevityHtml;
-        if (finalRun && finalRun.rlifNotModelled) summaryHtml += '<p class="note-text"><b>RLIF: Not modelled.</b> ' + String(finalRun.rlifNotModelled).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</p>';
-        if (finalRun && finalRun.bellAccess && finalRun.bellAccess.hasBell) summaryHtml += '<p class="note-text"><b>Bell pension (deferred, pays nothing):</b> ' + String(finalRun.bellAccess.reason).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</p>';
-        if (finalRun && finalRun.bellIncome && finalRun.bellIncome.hasBell) summaryHtml += '<p class="note-text"><b>Bell Retirement Income (in-plan variable benefit): Not modelled.</b> ' + String(finalRun.bellIncome.reason).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</p>';
-        if (p.rlifUnlockEnabled && finalRun && finalRun.routeSkipped) summaryHtml += '<p class="note-text"><b>Unlock route: no transfer was made (' + finalRun.routeSkipped.year + ').</b> ' + String(finalRun.routeSkipped.reason).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])) + '</p>';
-        if (p.rlifUnlockEnabled && p.rlifUnlockAgeEntered && p.rlifUnlockAgeEntered < 55) {
-            summaryHtml += `<p>⚠️ <span class="alert-highlight">Unlock age adjusted:</span> you entered ${p.rlifUnlockAgeEntered}, but the federal one-time 50% unlock is only available from age 55, so the model unlocked at 55.</p>`;
-        }
-        if (p.rlifUnlockEnabled && !routeModeUi && p.rlifUnlockAgeEntered >= 55 && p.rlifUnlockAgeEntered < p.rlifUnlockAge) {
-            summaryHtml += `<p>⚠️ <span class="alert-highlight">Unlock age adjusted:</span> you entered ${p.rlifUnlockAgeEntered}, but unlocking cannot happen before you retire (age ${p.rlifUnlockAge}), so the model unlocks at ${p.rlifUnlockAge}.</p>`;
-        }
-        const overWithheld = finalRun.scheduleRows.filter(r => r.age <= p.lifeExpectancy && (r.withholdingTax - r.taxPaid) > 500);
-        if (overWithheld.length) {
-            const maxOver = Math.max.apply(null, overWithheld.map(r => r.withholdingTax - r.taxPaid));
-            summaryHtml += `<p>🔶 <span class="highlight">Cash-flow timing:</span> in ${overWithheld.length} year(s) (ages ${overWithheld[0].age}–${overWithheld[overWithheld.length - 1].age}) your institution would withhold up to ${fmtNum(maxOver)} more than your actual tax. You'd get it back when you file, so you'd need roughly that much extra cash on hand at withdrawal time — the model assumes your full spending amount arrives each year.</p>`;
-        }
-        summaryHtml += `<p class="note-text">Simplifications still in this model: forced RRIF/LIF minimum withdrawals use the standard CRA prescribed-factor table (not your specific plan's terms); OAS clawback in couple mode assumes income splits evenly between spouses; and the Quebec senior credits (age, retirement income, living alone) are modeled, but any other Quebec credits must be added manually in the Tax &amp; Benefit Rules panel. Treat this as a directional planning tool, not a substitute for an accountant or financial planner.</p>`;
-
-        document.getElementById('summaryOutput').innerHTML = summaryHtml;
-        renderResultsUi(finalRun, p, taxRules, chosenQppAge, chosenOasAge);
+    // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
+    function mcRunBannerHtml(p, run, mc, finals) {
+        if (!run || !mc || !run.yearReturns || p.hhRole || !finals || !finals.length) return '';
+        const yrs = run.yearReturns.filter(y => y.age <= p.lifeExpectancy);
+        if (!yrs.length) return '';
+        const pc = v => (v < 0 ? '−' : '+') + Math.abs(v * 100).toFixed(1) + '%';
+        const mean = a => a.reduce((t, y) => t + y.r, 0) / a.length;
+        let worst = yrs[0], best = yrs[0];
+        yrs.forEach(y => { if (y.r < worst.r) worst = y; if (y.r > best.r) best = y; });
+        const firstN = yrs.slice(0, 5), firstAvg = mean(firstN), assumed = p.mcAvgReturn / 100;
+        const rank = Math.round(100 * finals.filter(f => f < run.finalPortfolio).length / finals.length);
+        const kind = rank < 25 ? 'rough' : (rank > 75 ? 'lucky' : 'typical');
+        const verdict = { rough: 'a rougher-than-typical market', typical: 'a typical market', lucky: 'a luckier-than-typical market' }[kind];
+        const startNote = firstAvg < assumed - 0.03 ? 'A weak start hurts most: you are drawing money while prices are down.'
+            : (firstAvg > assumed + 0.03 ? 'A strong start helps most: early gains keep compounding for decades.' : '');
+        const chip = (label, val, extra) => '<div class="mc-chip"><span class="mc-l">' + label + '</span><b>' + val + '</b>' + (extra || '') + '</div>';
+        return '<div class="mc-run mc-' + kind + '">' +
+            '<div class="mc-run-top"><span class="mc-tag">Scenario <b>' + (mcRerunN + 1) + '</b></span>' +
+            '<span class="mc-run-title">This run:</span> <b class="mc-verdict">' + verdict + '</b></div>' +
+            '<div class="mc-chips">' +
+            chip('Average yearly return', pc(mean(yrs)), '<span class="mc-s"><span>you assumed</span> <b>' + pc(assumed).replace('+', '') + '</b></span>') +
+            chip('Worst year', pc(worst.r), '<span class="mc-s"><span>at age</span> <b>' + worst.age + '</b></span>') +
+            chip('Best year', pc(best.r), '<span class="mc-s"><span>at age</span> <b>' + best.age + '</b></span>') +
+            chip('First 5 years', pc(firstAvg), '<span class="mc-s"><span>average a year</span></span>') +
+            '</div>' +
+            (startNote ? '<p class="mc-note">' + startNote + '</p>' : '') +
+            '<p class="mc-foot"><span>This run ended with more savings than</span> <b>' + rank + '%</b> <span>of the</span> <b>' + finals.length + '</b> <span>simulated markets.</span> ' +
+            '<span>Every figure below (tax and savings left) comes from this one run.</span></p>' +
+            '<button type="button" class="save-btn mc-rerun" onclick="mcRerun()">Re-run another scenario</button>' +
+            '<span class="mc-hint">Draws a new random set of markets and recalculates.</span>' +
+            '</div>';
     }
+    function mcRerun() { mcRerunN++; mcSeedShift++; calculateRetirementPlan(); }
 
-    // ============================================================
-    // EXPORT: CSV (raw numbers, spreadsheet-friendly) and PDF (via the
-    // browser's native print sheet — no external library needed, and it
-    // works fully offline on a phone).
-    // ============================================================
-    // level 'summary' = the schedule as it has always been exported;
-    // level 'purposes' = the same rows with each withdrawal split into Income / Event / Tax / Transfer.
-    // Returns the CSV text, or null if nothing has been calculated yet.
-    function buildScheduleCsv(level) {
-        if (!lastFinalRun || !lastExportProfile) return null;
-        const detailed = level === 'purposes';
-        const p = lastExportProfile;
-        const showRlifCols = !!p.rlifUnlockEnabled;
-
-        let headers = ['Age', 'Monthly Spend (after inflation)', 'Event Name(s)', 'Event Lump Sum', 'Event Lump Sum (today\'s dollars)', 'Post-Ret Return %', 'RRSP Draw', 'RRSP Balance', 'RRIF Draw', 'RRIF Balance'];
-        if (showRlifCols) headers = headers.concat(['RLIF Transfer', 'Unlocked RRIF Draw', 'Unlocked RRIF Balance']);
-        headers = headers.concat([
-            'LIRA/LIF Draw', 'LIRA/LIF Balance', 'Non-Reg Draw', 'Non-Reg Balance',
-            'FTQ Draw', 'FTQ Balance', 'TFSA Draw', 'TFSA Balance', 'TFSA Contribution',
-            'QPP Income', 'OAS (gross)', 'Other Income', 'OAS Clawback', 'Estimated Tax',
-            'Withholding Tax (info only - already inside Estimated Tax)', 'Reinvested', 'Net Spend'
-        ]);
-
-        // Outflow columns are written as negative numbers (not parentheses)
-        // so a spreadsheet can sum them correctly — mirrors the on-screen
-        // parentheses convention in a format Excel/Numbers can actually use.
-        // Withholding Tax is left POSITIVE and un-negated since it's an
-        // informational cash-flow-timing note, not an additional outflow —
-        // it's already part of Estimated Tax, so summing it in would double-count.
-        const rows = scaleRowsForDisplay(lastFinalRun.scheduleRows, lastExportProfile.showRealDollars).map(r => {
-            const csvEscape = (s) => '"' + String(s).replace(/"/g, '""') + '"';
-            let row = [r.age, Math.round((r.targetSpend ?? getAnnualNetNeed(p)) / 12), csvEscape((r.eventNamesThisYear || []).join('; ')), Math.round(r.eventTotalThisYear || 0), Math.round((r.eventDetailsThisYear || []).reduce((a, e) => a + e.today, 0)), (r.rate * 100).toFixed(2), -Math.round(r.rrspOnlyDraw), Math.round(r.simRrspOnly), -Math.round(r.rrifDraw), Math.round(r.simRrifPart)];
-            if (showRlifCols) row = row.concat([Math.round(r.rlifTransferThisYear), -Math.round(r.rlifUnlockedDraw), Math.round(r.simRlifUnlocked)]);
-            row = row.concat([
-                -Math.round(r.liraDraw), Math.round(r.simLira),
-                -Math.round(r.nonRegDraw), Math.round(r.simNonReg),
-                -Math.round(r.ftqDraw), Math.round(r.simFtq),
-                -Math.round(r.tfsaDraw), Math.round(r.simTfsa), Math.round(r.tfsaContribution || 0),
-                Math.round(r.qppInc), Math.round(r.oasIncGross), Math.round(r.otherInc || 0), -Math.round(r.clawback),
-                -Math.round(r.taxPaid), Math.round(r.withholdingTax), Math.round(r.reinvested), -Math.round(r.actualNetTakeHome)
-            ]);
-            return { row: row, r: r };
-        });
-
-        let outHeaders = headers;
-        const outRows = rows.map(x => x.row);
-        if (detailed) {
-            // After each account's Draw column: Income, Event, Tax, Transfer (negative, like the draw, and
-            // adding up to it exactly) and a short note. Built right-to-left so earlier positions stay valid.
-            const esc = (t) => '"' + String(t).replace(/"/g, '""') + '"';
-            const accts = [['RRSP Draw', 'rrsp', 'RRSP'], ['RRIF Draw', 'rrif', 'RRIF'], ['Unlocked RRIF Draw', 'rlif', 'Unlocked RRIF'], ['LIRA/LIF Draw', 'lira', 'LIRA/LIF'],
-                           ['Non-Reg Draw', 'nonReg', 'Non-Reg'], ['FTQ Draw', 'ftq', 'FTQ'], ['TFSA Draw', 'tfsa', 'TFSA']];
-            accts.slice().reverse().forEach(a => {
-                const at = outHeaders.indexOf(a[0]);
-                if (at < 0) return;
-                outHeaders = outHeaders.slice(0, at + 1).concat([a[2] + ' Income', a[2] + ' Event', a[2] + ' Tax', a[2] + ' Transfer', a[2] + ' Notes'], outHeaders.slice(at + 1));
-                outRows.forEach((row, i) => {
-                    const r = rows[i].r;
-                    const pt = purposeParts(r, a[1]) || { income: 0, event: 0, tax: 0, transfer: 0, tags: [], taxTags: [] };
-                    const notes = [];
-                    if (pt.event > 0 && r.purposes.eventNames.length) notes.push('Event: ' + r.purposes.eventNames.join(', '));
-                    pt.taxTags.forEach(t => notes.push('Tax: ' + t));
-                    pt.tags.forEach(t => notes.push('Transfer: ' + t));
-                    if (a[1] === 'lira' && r.purposes.rlifUnlock > 0.5) notes.push('RLIF unlock ' + Math.round(r.purposes.rlifUnlock) + ' (move to unlocked RRIF, not a withdrawal)');
-                    row.splice(at + 1, 0, -pt.income, -pt.event, -pt.tax, -pt.transfer, esc(notes.join('; ')));
-                });
-            });
+    function runMonteCarlo(p, qppAge, oasAge, taxRules, trials, collect) {
+        let successCount = 0, depletionAges = [], finalPortfolios = [], taxTotals = [];
+        const mcProfile = Object.assign({}, p, { returnModel: 'montecarlo' });
+        for (let t = 0; t < trials; t++) {
+            const sim = runSimulation(mcProfile, qppAge, oasAge, taxRules);
+            if (sim.depletionAge === null) successCount++;
+            else depletionAges.push(sim.depletionAge);
+            finalPortfolios.push(sim.finalPortfolio);
+            if (collect) collect.push(sim.finalPortfolio);
+            taxTotals.push(sim.totalTaxesPaid);
         }
-        const mv = (lastFinalRun && lastFinalRun.acctLedger) ? '\n\nAccount moves (same list as the timeline)\n' + acctMovesCsv() : '';
-        return outHeaders.join(',') + '\n' + outRows.map(row => row.join(',')).join('\n') + mv;
-    }
-
-    // ---- Account moves: Setup list, timeline and its CSV (rules come from ACCT_RULES; this part only draws) ----
-    // Bell funds the way the simulation sees them: growAsset(bellDcBalance, contribBellDc, yearsToRet, ...) is positive when the balance is
-    // positive OR annual contributions will run for at least one working year. A separate LIRA (liraBalance) is never counted here.
-    function bellHasFunds(p) {
-        return (p.bellDcBalance || 0) > 0 || ((p.contribBellDc || 0) > 0 && Math.max(0, p.targetAge - p.currentAge) > 0);
-    }
-    function movesInput(p) {
-        const fedLira = (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec');
+        finalPortfolios.sort((a, b) => a - b);
+        depletionAges.sort((a, b) => a - b);
+        function pct(arr, frac) { if (!arr.length) return null; return arr[Math.floor(frac * (arr.length - 1))]; }
+        const avgTax = taxTotals.reduce((a, b) => a + b, 0) / (taxTotals.length || 1);
         return {
-            hasRrsp: p.currentRrsp > 0, quebecLira: p.liraBalance > 0 && p.liraJurisdiction === 'quebec', federalLocked: fedLira || bellHasFunds(p),
-            rlif: { jurisdiction: 'federal', ageReached: Math.max(55, p.rlifUnlockAge || 65), used: false, pct: p.rlifUnlockPct, hasSpouse: p.rlifHasSpouse, spouseAttest: p.rlifSpouseAttest, depositDate: p.rlifDepositDate, unlockDate: p.rlifUnlockDate },
-            bell: bellHasFunds(p) ? { balance: p.bellDcBalance || 0, funded: true, confirmed: p.bellExitConfirmed, exitDate: p.bellExitDate, dest: 'lif' } : null,
-            route: routeInputOf(p)
+            trials,
+            successRate: successCount / trials,
+            medianDepletionAge: pct(depletionAges, 0.5),
+            p10Portfolio: pct(finalPortfolios, 0.10),
+            p50Portfolio: pct(finalPortfolios, 0.50),
+            p90Portfolio: pct(finalPortfolios, 0.90),
+            avgTotalTaxesPaid: avgTax
         };
     }
-    // The route's inputs, the same for Setup, the simulation and the strategy table. rrspExists/rrifExists are true only if that account exists when the plan starts
-    // or a planned RRSP-to-RRIF transfer opens the RRIF at or before the unlock age. The simulation re-checks both on the actual transfer date.
-    function routeInputOf(p, over) {
-        const q = Object.assign({}, p, over || {}), fedLira = (q.liraBalance > 0 && q.liraJurisdiction !== 'quebec');
-        const rrifBal = q.rrifAlready === 'on' ? ((q.rrifOpenBal === null || q.rrifOpenBal === undefined) ? Math.max(0, q.currentRrsp) : Math.min(Math.max(0, q.currentRrsp), Math.max(0, q.rrifOpenBal))) : 0;
-        const age = Math.max(0, (q.rlifUnlockAgeEntered > 0 ? q.rlifUnlockAgeEntered : q.rlifUnlockAge) || 65), convs = (typeof rrifConvListOf === 'function') ? rrifConvListOf(q) : [];
-        return { src: q.rlifSrc || '', dest: q.rlifDest, hasBell: bellHasFunds(q), hasFedLira: fedLira, hasQuebecLira: q.liraBalance > 0 && q.liraJurisdiction === 'quebec',
-            bellConfirmed: q.bellExitConfirmed, bellExitDate: q.bellExitDate, ageReached: age, pct: q.rlifUnlockPct, hasSpouse: q.rlifHasSpouse, spouseAttest: q.rlifSpouseAttest,
-            depositDate: q.rlifDepositDate, unlockDate: q.rlifUnlockDate, priorUnlock: q.rlifPriorUnlock === 'on', rlifBal: q.rlifOpenBal || 0,
-            rrspExists: (q.currentRrsp - rrifBal) > 0 || (q.contribRrsp || 0) > 0, rrifExists: q.rrifAlready === 'on' || convs.some(e => e.age <= age), ownerAgeAtYearEnd: age };
+
+    // living with others but planning just for me: only my % of each life event counts (household plans are split elsewhere: hhShareEvents)
+    function evMine(p, list) {
+        const arr = list || [];
+        if (p.hhRole || p.calcMode === 'couple' || p.livesAlone !== 'no') return arr;
+        return arr.map(e => { const v = parseFloat(e && e.pct); return (e && isFinite(v) && v >= 0 && v < 100) ? Object.assign({}, e, { amount: e.amount * v / 100, _full: e.amount, _share: v }) : e; });
     }
-    function renderMoves() {
-        const box = document.getElementById('movesList'); if (!box) return;
-        let p; try { p = getProfileData(); } catch (e) { return; }
-        const list = ACCT_RULES.moveList(movesInput(p));
-        const groups = [['eligible', 'Allowed'], ['confirm', 'Scenario only: needs confirmation'], ['notmodelled', 'Not modelled'], ['blocked', 'Blocked']];
-        const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const mi = movesInput(p), rr = mi.route, owner = 'You';
-        const rrifBalS = p.rrifAlready === 'on' ? ((p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
-        const accts = ACCT_RULES.accountList({ owner: owner, rrsp: Math.max(0, p.currentRrsp - rrifBalS), rrif: rrifBalS, lira: p.liraBalance || 0, quebecLira: mi.quebecLira, lif: p.lifHeldBal || 0, bell: bellHasFunds(p) ? (p.bellDcBalance || 0) : 0, rlif: p.rlifOpenBal || 0 })
-            .filter(a => a.balance > 0 || a.kind === 'rlif' && rr.dest);
-        const fm = v => '$' + Math.round(v).toLocaleString('en-US');
-        const acctHtml = accts.length ? '<div style="margin-top:8px;"><strong>Your accounts (each tracked separately, never merged)</strong>' + accts.map(a => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(a.label) + '</b> [' + esc2(a.id) + '] ' + fm(a.balance) + ': ' + esc2(a.rules) + '</div>').join('') + '</div>' : '';
-        let routeHtml = '';
+
+    // ---- Bell panel (Results): the assumption banner above the forecast, the side-by-side comparison, the shortfall explanation and the provisional unlock ----
+    function bellEsc(t) { return String(t === undefined || t === null ? '' : t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+    function bellOptInProvisional() {
+        const cb = document.getElementById('bellProvOptIn');
+        if (!cb || cb.disabled) return;
+        cb.checked = true;   // an explicit click: the only way this scenario turns on
+        try { calculateRetirementPlan(); } catch (e) { /* shown on the next calculation */ }
+    }
+    function bellRenderResults(run, p, shortRow) {
+        const ban = document.getElementById('bellIllusBanner'), card = document.getElementById('bellIllusCard');
+        if (!ban || !card) return;
+        ban.innerHTML = ''; card.innerHTML = '';
+        const cmp = run && run.bellCmp;
+        if (!cmp) return;
+        const I = run.bellIllus || {}, lab = 'Assumed, pending Bell confirmation';
+        const mainIsEstimate = !!(I && I.on);
+        const hasDated = !!(cmp.realRoute && cmp.dated);
+        const datedMoved = !!(hasDated && cmp.dated && lastBellRuns && lastBellRuns.token === cmp.token ? (lastBellRuns.dated.acctTransfers || []).some(t => t.kind === 'to-rlif') : (hasDated && cmp.dated && cmp.dated.bellMovedToRlif > 0.5));
+        const datedWhy = hasDated && cmp.dated ? (cmp.dated.routeSkipped || 'the route did not run') : '';
+        ban.innerHTML = hasDated && datedMoved
+            ? '<div class="bell-assume" role="note" style="border:1px solid #1d4ed8; background:#eff6ff; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Confirmed dated Bell route.</b> This forecast moves Bell money only through the route and dates you entered and the plan administrator confirmed (Step 2). It contains no assumed Bell withdrawals. The deferred case and the planning estimate below do not run that route.</div>'
+            : hasDated
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b91c1c; background:#fef2f2; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Dated route: no move, needs confirmation.</b> No Bell transfer was modelled in this forecast. What is missing or blocking it: ' + bellEsc(datedWhy) + ' A Bell eligibility date alone is not confirmation that the route ran; Bell stays deferred and pays nothing here.' + (cmp.mode === 'income' ? ' The planning estimate you selected is shown beside it below, not as this forecast, while a dated route is entered.' : '') + '</div>'
+            : mainIsEstimate
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b45309; background:#fffbeb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Planning estimate with Bell income assumptions.</b> <b>' + lab + '.</b> This forecast assumes in-plan Bell Retirement Income starts at age ' + I.startAge + '. That is an editable illustration, not an election and not a confirmed eligibility date. The conservative case (No Bell income modelled) is compared below, and you can switch to it in Step 2.</div>'
+            : '<div class="bell-assume" role="note" style="border:1px solid #9ca3af; background:#f9fafb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>No Bell income modelled.</b> In this forecast your Bell pension stays deferred and pays nothing. The planning estimate with Bell income assumptions is shown below for comparison (' + lab + ').</div>';
+        const money = v => fmtNum(v || 0);
+        // Every Bell figure follows the display mode. The summaries are rebuilt here from the runs themselves, so switching to today's dollars re-renders correctly.
+        const real = !!p.showRealDollars && (p.inflationMode || 'none') !== 'none';
+        const dollarsTxt = (p.inflationMode || 'none') !== 'none' ? (real ? "today's dollars" : 'future dollars') : "today's dollars";
+        let C = cmp.conservative, E = cmp.illus, P = cmp.prov, D = cmp.dated;
+        if (lastBellRuns && lastBellRuns.token === cmp.token) {
+            const annualT = getAnnualNetNeed(p);
+            C = bellRunSummary(lastBellRuns.conservative, p, annualT, real); E = bellRunSummary(lastBellRuns.illus, p, annualT, real);
+            P = lastBellRuns.prov ? bellRunSummary(lastBellRuns.prov, p, annualT, real) : null;
+            D = lastBellRuns.dated ? bellRunSummary(lastBellRuns.dated, p, annualT, real) : null;
+        }
+        const sa = x => x.shortAge === null ? 'No shortfall' : 'Age ' + x.shortAge;
+        const estOn = !!(E.illus && E.illus.on);
+        let h = '<div class="tax-rules-box" id="bellCmpBox" style="border-left:3px solid #b45309;"><h4>' + (hasDated ? 'Bell pension: three cases (not ranked)' : 'Bell pension: two ways to look at it (not ranked)') + '</h4>';
+        h += '<table class="bell-cmp" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;"></th><th style="text-align:left;">No Bell income modelled' + (hasDated ? '<br><span style="font-weight:400;">(deferred: the confirmed route is not run here)</span>' : '') + '</th><th style="text-align:left;">Planning estimate with Bell income assumptions<br><span style="font-weight:400;">(' + lab + (hasDated ? '; the confirmed route is not run here' : '') + ')</span></th>' + (hasDated ? '<th style="text-align:left;">' + (datedMoved ? 'Confirmed dated route<br><span style="font-weight:400;">(its own forecast, no assumed Bell withdrawals)</span>' : 'Dated route: no move, needs confirmation<br><span style="font-weight:400;">(its own forecast, nothing moved)</span>') + '</th>' : '') + '</tr></thead><tbody>';
+        const dcell = f => hasDated && D ? '<td>' + f(D) + '</td>' : '';
+        h += '<tr><td>Spendable income falls short</td><td>' + sa(C) + '</td><td>' + (estOn ? sa(E) : 'Not modelled') + '</td>' + dcell(sa) + '</tr>';
+        h += '<tr><td>Bell balance in the shortfall year (' + dollarsTxt + ', like the take-home figures)</td><td>' + (C.short ? money(C.short.bellBalance) + ' (funded none of the spending)' : 'n/a') + '</td><td>' + (estOn ? (E.short ? money(E.short.bellBalance) : 'n/a') : 'Not modelled') + '</td>' + dcell(x => x.short ? money(x.short.bellBalance) : 'n/a') + '</tr>';
+        h += '<tr><td>Bell withdrawals (taxable) from the assumed start</td><td>None: Bell stays deferred</td><td>' + (estOn ? (E.bellYears ? money(E.bellDrawTotal) + ' over ' + E.bellYears + ' years, from age ' + E.bellFirstAge : 'Not modelled') : 'Not modelled') + '</td>' + dcell(() => 'None: no assumed withdrawals') + '</tr>';
+        h += '<tr><td>After-tax spending those withdrawals support</td><td>None</td><td>' + (estOn ? (E.bellYears ? 'about ' + money(E.bellFirstAfterTax) + ' in the first year (age ' + E.bellFirstAge + '); about ' + money(E.bellAfterTaxTotal) + ' in total' : 'Not modelled') : 'Not modelled') + '</td>' + dcell(() => 'None') + '</tr>';
+        if (cmp.mc) h += '<tr><td>Markets that fund the plan (All markets, ' + cmp.mc.trials + ' trials each, ' + (cmp.mc.matched ? 'matched markets: every case sees the same market draws' : 'own markets per path: each case draws its own markets') + ')</td><td>' + Math.round(cmp.mc.conservative * 100) + '%</td><td>' + (estOn ? Math.round(cmp.mc.illus * 100) + '%' : 'Not modelled') + '</td>' + (hasDated && D ? '<td>' + Math.round((cmp.mc.dated || 0) * 100) + '%</td>' : '') + '</tr>';
+        if (hasDated && D) h += '<tr><td>' + (datedMoved ? 'Confirmed Bell route (moves exactly once, in this forecast only)' : 'Dated route: no move, needs confirmation (no transfer was modelled)') + '</td><td>Not run here</td><td>Not run here</td><td>' + (datedMoved ? 'Age ' + D.transferAge + ' (' + D.transferYear + '): ' + money(D.bellMovedToRlif) + ' into its own RLIF, ' + money(D.bellDirectOut) + ' direct to the named account' : 'No move: ' + bellEsc(D.routeSkipped || 'not made')) + '</td></tr>';
+        h += '<tr><td>Bell balance at the end</td><td>' + money(C.bellEndBalance) + '</td><td>' + (estOn ? money(E.bellEndBalance) : 'Not modelled') + '</td>' + dcell(x => money(x.bellEndBalance)) + '</tr></tbody></table>';
+        h += '<p class="note-text" style="display:block;">After-tax figures are the withdrawals less their pro rata share of that year\'s tax (an approximation). All amounts in this panel are in ' + dollarsTxt + ', the same basis as the year-by-year take-home figures.</p>';
+        // shortfall explanation
+        if (C.short) h += '<p><b>Spendable income falls short at age ' + C.short.age + ' (No Bell income modelled).</b> Your take-home is ' + money(C.short.takeHome) + ' against ' + money(C.short.target) + ' wanted, a gap of ' + money(C.short.gap) + '. Your Bell pension still holds ' + money(C.short.bellBalance) + ' that year (' + dollarsTxt + '), but it funded none of that spending: deferred Bell money pays nothing in this planner, owes no minimum, and moves only through a supported, named route that this case does not use.</p>';
+        else h += '<p>No shortfall in the No Bell income modelled forecast.</p>';
+        if (estOn && E.bellYears) {
+            if (E.short) h += '<p><b>Spendable income still falls short at age ' + E.short.age + ' in the planning estimate.</b> Of the ' + money(E.short.target) + ' wanted that year, ' + money(E.short.takeHome) + ' was funded, ' + money(E.short.bellAfterTax) + ' of it (about) from hypothetical Bell withdrawals (' + money(E.short.bellDraw) + ' taxable). The remaining gap is ' + money(E.short.gap) + '.</p>';
+            else h += '<p>In the planning estimate no year falls short. Hypothetical Bell withdrawals support about ' + money(E.bellFirstAfterTax) + ' of after-tax spending in the first year (age ' + E.bellFirstAge + ').</p>';
+        }
+        if (I.limit) h += '<p class="note-text" style="display:block;"><b>Limit:</b> ' + bellEsc(I.limit) + '</p>';
+        // assumptions that stay attached to every affected number
+        h += '<div class="note-text" style="display:block;"><b>Assumptions behind the estimate (' + lab + '):</b> start age ' + bellEsc(E.illus ? E.illus.startAge : (p.bellIllusAge || 65)) + ' (editable, not an election); optional draws up to the ' + bellEsc((E.illus || I).proxyMaxName || 'current federal LIF maximum (a conservative modelling proxy, not a Bell rule)') + '; ' + bellEsc((E.illus || I).minRule || '') + ' ' + bellEsc((E.illus || I).unknown || '') + ' Not modelled: annuity and any Bell-specific rule.</div>';
+        // routes
+        h += '<table class="bell-ways" style="width:100%; border-collapse:collapse; font-size:0.92em; margin-top:6px;"><thead><tr><th style="text-align:left;">Way Bell money can become spendable</th><th style="text-align:left;">Status here</th></tr></thead><tbody>' +
+            '<tr><td>Deferral (stay in the Bell pension)</td><td>Modelled: this is the No Bell income modelled case.</td></tr>' +
+            '<tr><td>Bell Retirement Income (the plan\'s own variable benefit)</td><td>' + (estOn ? 'Modelled provisionally in the planning estimate (' + lab + '). Bell\'s own terms are unconfirmed.' : 'Not modelled in this forecast.') + '</td></tr>' +
+            '<tr><td>Eligible transfer outside a LIRA/LIF, or into a federal RLIF</td><td>' + (P ? 'Provisional scenario below (' + lab + ').' : 'Unconfirmed. Provisional only if you opt in; a real, dated route is checked separately. Other outside transfers are Not modelled.') + '</td></tr>' +
+            '<tr><td>Annuity</td><td>Not modelled.</td></tr></tbody></table>';
+        // provisional unlock
+        const av = cmp.provAvail;
         if (p.rlifUnlockEnabled) {
-            const dest = ACCT_RULES.routeDest(p.rlifDest), ck = ACCT_RULES.rlifRouteCheck(rr);
-            const tr = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
-            routeHtml = '<div style="margin-top:8px;"><strong>Your unlock route: ' + esc2(ck.label) + '</strong><div class="note-text" style="display:block;margin:2px 0;">' + (dest ? esc2((rr.src === 'bell' ? 'Bell pension' : 'LIRA') + ' → its own RLIF → ' + dest.label) : 'No receiving account named yet') + '. ' + ck.reasons.map(esc2).join(' ') + '</div>' +
-                (tr.length ? '<div class="note-text" style="display:block;margin:2px 0;">From your last calculated plan: ' + tr.map(x => esc2(x.year + ': ' + (x.srcId || x.from) + ' → ' + (x.dstId || x.to) + ' ' + fm(x.amount) + ' (source keeps ' + fm(x.srcAfter) + ', destination holds ' + fm(x.dstAfter) + ')')).join('; ') + '</div>' : '') + '</div>';
-        }
-        const bi = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellIncome) || null;
-        if (bellHasFunds(p) || (bi && bi.hasBell)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell Retirement Income (in-plan variable benefit): Not modelled.</b> ' + esc2(bi ? bi.reason : 'Not modelled. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan\'s own variable benefit, not for an external LIF or RLIF. Bell\'s own terms still need confirmation. Its withdrawals are not counted as spendable cash.') + (p.bellIncomeElection === 'on' ? ' You marked that you plan to take it, so your plan funds spending from other accounts only.' : '') + '</div>';
-        const nmH = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.lifHeldNotModelled) || '';
-        if (nmH) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIF you hold: Not modelled.</b> ' + esc2(nmH) + '</div>';
-        if ((p.liraBalance || 0) > 0 && !(p.lifOpenAge > 0)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIRA with no LIF age:</b> treated as a LIRA that pays nothing. Older saved plans may have assumed it paid out; the planner does not guess. Enter a LIF opening age, or a LIF you already hold, to change that.</div>';
-        const nmR = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.rlifNotModelled) || '';
-        if (nmR) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>RLIF: Not modelled.</b> ' + esc2(nmR) + '</div>';
-        const ba = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellAccess) || null;
-        if (ba && ba.hasBell) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell pension (deferred, pays nothing)' + (ba.status === 'unconfirmed' ? '; Bell-to-RLIF route not confirmed' : '; eligible date confirmed') + '</b> ' + esc2(ba.reason) + '</div>';
-        const sk = (p.rlifUnlockEnabled && typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.routeSkipped) ? lastFinalRun.routeSkipped : null;
-        if (sk) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>No transfer in your last calculated plan (' + esc2(sk.year) + '):</b> ' + esc2(sk.reason) + '</div>';
-        box.innerHTML = acctHtml + routeHtml + groups.map(g => {
-            const items = list.filter(m => m.status === g[0]);
-            if (!items.length) return '';
-            return '<div style="margin-top:8px;"><strong>' + g[1] + '</strong>' + items.map(m => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(m.from) + ' → ' + esc2(m.to) + '</b>' + (m.reasons.length ? ': ' + m.reasons.map(esc2).join(' ') : '') + '</div>').join('') + '</div>';
-        }).join('');
-        box.setAttribute('data-moves', list.map(m => m.from + '>' + m.to + ':' + m.status).join('|'));
+            h += '<div id="bellProvResults" style="margin-top:8px; border-top:1px dashed #b45309; padding-top:6px;"><b>Provisional Bell unlock scenario (alternative only, not ranked, not mixed with the estimate above)</b>';
+            if (!av.ok) h += '<p class="note-text" style="display:block;">' + bellEsc(av.why) + '</p>';
+            else if (!P) {
+                h += '<p class="note-text" style="display:block;">Assumptions (' + lab + '): Bell DC moves into its own federal RLIF, then up to ' + Math.min(50, p.rlifUnlockPct || 0) + '% of the projected RLIF at initial funding goes directly to the named RRSP or RRIF at age ' + (p.rlifUnlockAgeEntered || p.rlifUnlockAge) + '. Assumed: direct Bell eligibility; first funding and unlock in the same modelled year; the 60-day window, an unused unlock right and your spouse\'s signed consent are not verified. The retained RLIF follows its own limits, treated like a LIF\'s (a proxy). The unlock is a transfer, not spendable cash.</p>' +
+                    '<button type="button" class="btn-secondary" onclick="bellOptInProvisional()">Show provisional Bell unlock scenario</button>';
+            } else {
+                if (cmp.provDestMissing || (P.routeSkipped && !P.bellMovedToRlif)) h += '<p><b>No move shown.</b> ' + bellEsc(cmp.provDestMissing ? 'Choose the named RRSP or RRIF that receives the money (Step 2), and the scenario will show the move.' : P.routeSkipped) + '</p>';
+                else h += '<p>Age ' + P.transferAge + ' (' + P.transferYear + '): ' + money(P.bellMovedToRlif) + ' moves from Bell into its own RLIF (a transfer), and ' + money(P.bellDirectOut) + ' goes directly to the named account (a transfer, not spendable cash, no tax on the move). The retained RLIF (' + money(P.bellMovedToRlif - P.bellDirectOut) + ' at funding) belongs to that RLIF alone; nothing more is paid from Bell on it. Later RLIF withdrawals in this alternative total ' + money(P.rlifDrawTotal) + ', and spendable income ' + (P.shortAge === null ? 'does not fall short' : 'falls short at age ' + P.shortAge) + '. RLIF balance at the end: ' + money(P.rlifEndBalance) + '.</p>';
+            }
+            h += '</div>';
+        } else h += '<p class="note-text" style="display:block;">The 50% unlock toggle is off, so no unlock is shown. The Bell income estimate above can still be viewed or switched off in Step 2.</p>';
+        h += '</div>';
+        card.innerHTML = h;
     }
-    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target && e.target.closest && e.target.closest('[data-step="2"]')) renderMoves(); }));
-    document.addEventListener('DOMContentLoaded', renderMoves);
+    var lastBellRuns = null, bellRunToken = 0;
+    // A compact, JSON-safe summary of one run, for the side-by-side Bell comparison. Every Bell number carries its basis (the same row dollars as the take-home figure).
+    function bellRunSummary(run, p, annualTarget, real) {
+        // real = today's dollars: every row amount (and every transfer, at that year's price level) is scaled exactly like the year-by-year take-home figures.
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const idxOfYear = y => { if (!real) return 1; const w = run.scheduleRows.find(r => r.year === y); return (w && w.inflationIndex) || 1; };
+        const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98) || null;
+        const bellRows = rows.filter(r => (r.bellDraw || 0) > 0.5), last = rows[rows.length - 1] || {};
+        const sum = k => bellRows.reduce((t, r) => t + (r[k] || 0), 0);
+        const xf = (run.acctTransfers || []).filter(t => t.kind === 'to-rlif' && /^bell/.test(String(t.srcId || t.from || '')));
+        const dx = (run.acctTransfers || []).filter(t => t.kind === 'direct');
+        const amtOf = t => (t.amount || 0) / idxOfYear(t.year);
+        return {
+            shortAge: sh ? sh.age : null,
+            short: sh ? { age: sh.age, takeHome: sh.actualNetTakeHome, target: (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0), gap: Math.max(0, (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0) - sh.actualNetTakeHome),
+                bellBalance: sh.simBellBal || 0, bellDraw: sh.bellDraw || 0, bellAfterTax: sh.bellAfterTax || 0, spendingFunded: sh.actualNetTakeHome } : null,
+            bellFirstAge: bellRows.length ? bellRows[0].age : null, bellFirstDraw: bellRows.length ? bellRows[0].bellDraw : 0, bellFirstAfterTax: bellRows.length ? bellRows[0].bellAfterTax : 0,
+            bellDrawTotal: sum('bellDraw'), bellAfterTaxTotal: sum('bellAfterTax'), bellYears: bellRows.length, bellEndBalance: last.simBellBal || 0, endAge: last.age || null,
+            bellMovedToRlif: xf.reduce((t, x) => t + amtOf(x), 0), bellDirectOut: dx.reduce((t, x) => t + amtOf(x), 0), real: !!real, transferYear: xf.length ? xf[0].year : null, transferAge: xf.length ? xf[0].age : null,
+            routeSkipped: run.routeSkipped ? run.routeSkipped.reason : '', illus: run.bellIllus || null, rlifEndBalance: last.rlifAcctBal || 0, rlifDrawTotal: rows.reduce((t, r) => t + (r.rlifAcctDraw || 0), 0)
+        };
+    }
+    function calculateRetirementPlanCore() {
+        const p = hhActiveProfile || getProfileData();
+        const taxRules = getTaxRules();
+        saveProfileProgress();
 
-    const ACCT_COLS = ['Year', 'Age', 'Owner', 'Move', 'From', 'To', 'Amount', 'Required part', 'Extra part', 'Jan 1 RRIF balance', 'Age used', 'Factor', 'Income tax on it', 'OAS recovery tax on it', 'Withheld at source', 'Net cash', 'Net cash goes to', 'RRSP left at year end', 'Source balance after', 'Destination balance after', 'Why'];
-    function acctTimelineTable(run) {
-        const tl = (run && run.acctTimeline) || [], R = v => (v === null || v === undefined || v === '') ? '' : Math.round(v);
-        return tl.map(e => [e.year, Math.round(e.age), e.owner, e.type, e.source, e.dest, Math.round(e.amount), Math.round(e.required || 0), Math.round(e.optional || 0),
-            R(e.jan1), (e.ageUsed === undefined || e.ageUsed === null) ? '' : e.ageUsed, (e.factor === undefined || e.factor === null) ? '' : (e.factor * 100).toFixed(2) + '%',
-            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.tax || 0) : 'See Est. Tax in the Detailed table'),
-            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.clawback || 0) : 'See OAS Clawback in the Detailed table'),
-            R(e.withheld), e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.cash) : 'See Net Spend in the Detailed table'), e.netTo || '', R(e.rrspLeft), R(e.srcAfter), R(e.dstAfter), e.reason || '']);
-    }
-    function acctRenderTimeline() {
-        const box = document.getElementById('acctTimelineBox'); if (!box) return;
-        if (!lastFinalRun) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
-        const rows = acctTimelineTable(lastFinalRun), inc = lastFinalRun.acctIncomplete || [];
-        const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        let h = '';
-        if (inc.length) h += '<p class="note-text"><b>Incomplete:</b> ' + esc2(inc.join('; ')) + '. Fill that in (Step 2) so the tax on money moved while you still work is right.</p>';
-        if (!rows.length) h += '<p class="note-text">No account moves: no RRIF is opened, nothing is transferred, and no RRIF minimum is due.</p>';
-        else h += '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + ACCT_COLS.map(c => '<th>' + c + '</th>').join('') + '</tr>' + rows.map(r => '<tr data-move="' + esc2(r[3]) + '">' + r.map((c, i) => '<td' + (i === 16 || i === 20 ? '' : ' style="white-space:nowrap"') + '>' + ([6, 7, 8, 9, 12, 13, 14, 15, 17, 18, 19].indexOf(i) >= 0 ? (c === '' ? '—' : (c ? c.toLocaleString() : '—')) : esc2(c)) + '</td>').join('') + '</tr>').join('') + '</table></div><p class="note-text">Order each year: Open, then Transfer, then Withdraw. A transfer is not income, not cash and not withheld; only a withdrawal is taxed, once. Withholding at source is a prepayment of that tax, shown separately from it. OAS recovery tax (the clawback) is its own column, not part of income tax. In retired years the tax, OAS recovery and net cash for the whole year are in the Detailed table and the schedule CSV (Est. Tax, OAS Clawback, Net Spend); those cells say so here instead of staying blank. Putting the after-tax cash of a working-year withdrawal into the non-registered account is a planner policy, not a rule. Amounts are in the dollars of that year; the year cards start at your retirement year, so earlier years appear only here.</p>';
-        box.innerHTML = h;
-    }
-    function acctMovesCsv() {
-        if (!lastFinalRun) return null;
-        const q = v => { const t = String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; };
-        const moves = [ACCT_COLS.map(q).join(',')].concat(acctTimelineTable(lastFinalRun).map(r => r.map(q).join(','))).join('\n');
-        return moves + '\n\n' + acctLedgerCsv(q);
-    }
-    // The account ledger as CSV: totals for the whole plan, then every account every year. Same numbers as the on-screen ledger (dollars of each year).
-    function acctLedgerCsv(q) {
-        q = q || (v => { const t = String(v); return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t; });
-        const L = lastFinalRun && lastFinalRun.acctLedger; if (!L) return 'Account ledger\nNot available';
-        const R = v => Math.round(v);
-        const tot = ['Account ledger, totals from today to the end of the plan (start + contributions + transfers in + growth - transfers out - withdrawals = end)', ['Account ID', 'Account', 'Owner', 'Start', 'Contributions', 'Transfers in', 'Growth', 'Transfers out', 'Withdrawals', 'End', 'Check (should be 0)'].map(q).join(',')]
-            .concat(L.accounts.map(a => [a.id, a.label, a.owner, R(a.start), R(a.contrib), R(a.inn), R(a.growth), R(a.out), R(a.draw), R(a.end), R(a.diff)].map(q).join(',')));
-        const yr = ['Account ledger by year', ['Year', 'Age', 'Owner', 'Account ID', 'Account', 'Start', 'Contributions', 'Transfers in', 'Growth', 'Transfers out', 'Withdrawals', 'End', 'Reconciles'].map(q).join(',')]
-            .concat(L.rows.map(x => [x.year, Math.round(x.age), x.owner, x.id, x.label, R(x.start), R(x.contrib), R(x.inn), R(x.growth), R(x.out), R(x.draw), R(x.end), x.reconciles ? 'yes' : 'NO'].map(q).join(',')));
-        return tot.join('\n') + '\n\n' + yr.join('\n');
-    }
-    function exportAcctMovesCsv() {
-        const csv = acctMovesCsv();
-        if (csv === null) { alert('Calculate a plan first, then export.'); return; }
-        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
-        const a = document.createElement('a'); a.href = url; a.download = 'account-moves-' + new Date().toISOString().slice(0, 10) + '.csv';
-        document.body.appendChild(a); a.click(); document.body.removeChild(a); URL.revokeObjectURL(url);
-        showSaveBadge('Account moves CSV downloaded!');
-    }
+        const __ch = hhChooseAges(p, taxRules);
+        let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
 
-    function exportScheduleCsv(level) {
-        const lv = level === 'purposes' ? 'purposes' : 'summary';
-        const csv = buildScheduleCsv(lv);
-        if (csv === null) {
-            alert('Calculate a plan first, then export.');
-            return;
-        }
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = 'retirement-schedule-' + lv + '-' + new Date().toISOString().slice(0, 10) + '.csv';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        showSaveBadge(lv === 'purposes' ? 'Purpose-detail CSV downloaded!' : 'Summary CSV downloaded!');
-    }
+        let finalRun = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, chosenQppAge, chosenOasAge, taxRules, true));
+        // Bell assumption paths. The conservative run above (No Bell income modelled) is never changed. The estimate and the provisional unlock are separate
+        // alternative runs, shown side by side and never ranked or mixed. Only the one picked with the switch becomes the main forecast.
+        let bellCmp = null;
+        if (!hhActiveProfile && bellHasFunds(p)) {
+            // Market sequences: with Repeatable ON every path restarts the same seeded sequence (like for like). With Repeatable OFF each run draws its OWN markets,
+            // exactly as the main forecast always has, so no path borrows another's sequence. The conservative run is the main run just made above.
+            const rr = fn => withRepeatableRandom(p.returnModel === 'montecarlo' && !!p.mcRepeatable, fn);
+            // A valid-looking confirmed, dated Bell exit route runs ONLY in its own forecast (the main run above, with no assumed Bell withdrawals). The deferred case and
+            // the estimate are run with __bellNoRoute so neither one executes that route, and the dated forecast never contains assumed in-plan Bell draws.
+            const realRoute = !!(p.rlifUnlockEnabled && p.rlifSrc === 'bell' && p.rlifUnlockPct > 0 && ACCT_RULES.routeDest(p.rlifDest) && p.bellExitConfirmed === 'on' && String(p.bellExitDate || '').trim() !== '');
+            const nr = o => realRoute ? Object.assign(o, { __bellNoRoute: true }) : o;
+            const dated = realRoute ? finalRun : null;
+            const conservative = realRoute ? rr(() => runSimulation(nr(Object.assign({}, p)), chosenQppAge, chosenOasAge, taxRules, true)) : finalRun;
+            const illus = rr(() => runSimulation(nr(Object.assign({}, p, { __bellIllus: true })), chosenQppAge, chosenOasAge, taxRules, true));
+            const avail = bellProvAvailable(p);
+            const provOn = p.bellProvOptIn === 'on' && avail.ok;
+            const prov = provOn ? rr(() => runSimulation(Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: p.bellProvDest || '', rlifUnlockEnabled: true }), chosenQppAge, chosenOasAge, taxRules, true)) : null;
+            const annualT = getAnnualNetNeed(p);
+            lastBellRuns = { conservative: conservative, illus: illus, prov: prov, dated: dated, token: ++bellRunToken };
+            bellCmp = { token: bellRunToken, realRoute: realRoute, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
+                provAsked: p.bellProvOptIn === 'on', provAvail: avail, provDestMissing: provOn && !(ACCT_RULES.routeDest(p.bellProvDest || '')), mode: p.bellIllusMode === 'income' ? 'income' : 'none' };
+            if (!realRoute && bellCmp.mode === 'income' && illus.bellIllus && illus.bellIllus.on) finalRun = illus;   // with a confirmed dated route the main forecast stays the real dated one
+        } else lastBellRuns = null;
+        finalRun.bellCmp = bellCmp;
+        lastFinalRun = finalRun;
+        try { acctRenderTimeline(); } catch (e) { /* the button redraws it */ }
+        balRecordForecast(p, finalRun);
+        leanRender(p, finalRun);
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        lastExportProfile = p;
+        lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
+        showStep(4);

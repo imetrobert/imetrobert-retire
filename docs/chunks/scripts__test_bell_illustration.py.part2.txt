@@ -1,0 +1,102 @@
+[scripts/test_bell_illustration.py lines 209-309; generated piece: copy FIND text from here; the change file names scripts/test_bell_illustration.py]
+          const q=id=>document.getElementById(id).textContent;
+          return {age:s.age, nom:s.actualNetTakeHome, today:real.actualNetTakeHome, hero:q('heroSummary'), warn:q('deficitReportBanner'), nomFmt:fmtNum(s.actualNetTakeHome), todayFmt:fmtNum(real.actualNetTakeHome),
+            nomLoc:'$'+Math.round(s.actualNetTakeHome).toLocaleString(), todayLoc:'$'+Math.round(real.actualNetTakeHome).toLocaleString()}}"""
+        hf = pg.evaluate(HJS, [dict(INF4, showRealDollars=False)]); ht = pg.evaluate(HJS, [dict(INF4, showRealDollars=True)])
+        chk(hf['age'] > 60 and abs(hf['nom'] - hf['today']) > 100, 'fixture needs inflation and a shortfall after the first year %s' % [hf['age'], hf['nom'], hf['today']])
+        chk(('drops to ' + ht['todayFmt']) in ht['hero'] and ht['nomFmt'] not in ht['hero'].split('drops to')[-1][:40] and ('age %d' % ht['age']) in ht['hero'], 'today\'s dollars: the hero take-home must match the year-by-year figure %s' % ht['hero'][:260])
+        chk((ht['todayLoc'] + '/yr') in ht['warn'] and ht['nomLoc'] not in ht['warn'] and ('age %d' % ht['age']) in ht['warn'] and "today's dollars" in ht['warn'], 'today\'s dollars: the Deficit Warning must match %s' % ht['warn'][:300])
+        chk(('drops to ' + hf['nomFmt']) in hf['hero'] and (hf['nomLoc'] + '/yr') in hf['warn'] and 'future dollars' in hf['warn'] and ('age %d' % hf['age']) in hf['warn'], 'future dollars: hero and Deficit Warning must show the nominal figure %s %s' % (hf['hero'][:200], hf['warn'][:260]))
+        # FIX2-4. The Monte Carlo label says matched markets when Repeatable is on, own markets when it is off.
+        lab_off = pg.evaluate(MJS, [MC])['card']; lab_on = pg.evaluate(MJS, [dict(MC, mcRepeatable=True)])['card']
+        chk('own markets per path' in lab_off and 'matched markets' not in lab_off, 'Repeatable off: label must say own markets')
+        chk('matched markets' in lab_on and 'own markets' not in lab_on, 'Repeatable on: label must say matched markets')
+        # ---- v38-fix3 ----
+        PV = dict(PV, rlifDepositDate='', rlifUnlockDate='', bellExitDate='', rlifSpouseAttest='')   # date inputs keep their last value: start every case blank
+        DT = dict(DT, rlifSpouseAttest='')
+        PJS = """([o,imp])=>{populateForm(Object.assign(getProfileData(),o)); const g=getProfileData; if(imp) getProfileData=()=>Object.assign(g(),imp);
+          try{ calculateRetirementPlan(); } finally { getProfileData=g; }
+          const B=lastBellRuns, r=lastFinalRun, x=B&&B.prov;
+          return {xf:x?x.acctTransfers.filter(t=>t.kind==='to-rlif'||t.kind==='direct').map(t=>[t.kind,t.year,Math.round(t.amount)]):null, skipped:x&&x.routeSkipped&&x.routeSkipped.reason,
+            card:document.getElementById('bellIllusCard').textContent, ban:document.getElementById('bellIllusBanner').textContent,
+            mainXf:r.acctTransfers.filter(t=>t.kind==='to-rlif'||t.kind==='direct').length, mainSkipped:r.routeSkipped&&r.routeSkipped.reason}}"""
+        pj = lambda o, imp=None: pg.evaluate(PJS, [o, imp])
+        # FIX3-1. Full-date validation and ordering in the provisional route.
+        A = pj(dict(PV, bellExitDate='%d-12-21' % Y, rlifDepositDate='%d-02-03' % Y, rlifUnlockDate='%d-03-03' % Y))
+        chk(A['xf'] == [] and 'Bell date' in (A['skipped'] or '') and ('%d-12-21' % Y) in (A['skipped'] or '') and 'Neither leg' in (A['skipped'] or ''), 'A: both legs precede the entered Bell date, so nothing may move and the reason must name it: %s %s' % (A['xf'], A['skipped']))
+        chk('No move shown' in A['card'] and ('%d-12-21' % Y) in A['card'], 'A: Results must show no move and the Bell date')
+        Bd = pj(dict(PV), {'bellExitDate': '%d-02-31' % Y})
+        chk(Bd['xf'] == [] and 'not a real calendar date' in (Bd['skipped'] or '') and ('%d-02-31' % Y) in (Bd['skipped'] or ''), 'B: an impossible Bell date (imported) must block as invalid: %s %s' % (Bd['xf'], Bd['skipped']))
+        for k, v in (('rlifDepositDate', '%d-02-30' % Y), ('rlifUnlockDate', '%d-13-01' % Y)):
+            iv = pj(dict(PV), {k: v})
+            chk(iv['xf'] == [] and 'not a real calendar date' in (iv['skipped'] or ''), 'an impossible %s must block as invalid: %s' % (k, iv['skipped']))
+        ok = pj(dict(PV, bellExitDate='%d-02-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y))
+        chk(len([x for x in (ok['xf'] or []) if x[0] == 'to-rlif']) == 1 and len([x for x in ok['xf'] if x[0] == 'direct']) == 1, 'a feasible same-year window must still run once %s %s' % (ok['xf'], ok['skipped']))
+        win = pj(dict(PV, bellExitDate='%d-12-21' % Y))
+        chk(len([x for x in (win['xf'] or []) if x[0] == 'to-rlif']) == 1, 'a Bell date that leaves a feasible window later in the year must still run once %s' % win['skipped'])
+        late = pj(dict(PV, bellExitDate='%d-01-05' % (Y + 1)))
+        chk(late['xf'] == [] and ('%d-01-05' % (Y + 1)) in (late['skipped'] or ''), 'a Bell date after the move year must block and name the date %s' % late['skipped'])
+        # FIX3-2. A blocked dated route is labelled honestly.
+        BL = pj(dict(DT, rlifUnlockDate='', bellIllusMode='income'))
+        chk(BL['mainXf'] == 0, 'blocked dated route: no transfer may execute')
+        chk('Dated route: no move, needs confirmation' in BL['ban'] and 'Confirmed dated Bell route' not in BL['ban'] and 'No Bell transfer was modelled' in BL['ban'] and 'unlock date' in BL['ban'] and 'not confirmation' in BL['ban'], 'blocked dated route: banner must say no move and name what is missing: %s' % BL['ban'][:400])
+        chk('Dated route: no move, needs confirmation (no transfer was modelled)' in BL['card'] and 'moves exactly once' not in BL['card'] and 'Confirmed dated route' not in BL['card'] and 'No move:' in BL['card'], 'blocked dated route: comparison row must say no move %s' % BL['card'][:600])
+        chk('three cases' in BL['card'] and 'two ways' not in BL['card'], 'the panel heading must change when three cases are shown')
+        two = pj(dict(DT, rlifUnlockEnabled=False))
+        chk('two ways to look at it' in two['card'] and 'three cases' not in two['card'], 'two cases: the heading stays')
+        good = pj(dict(DT))
+        chk('three cases' in good['card'] and 'Confirmed dated Bell route' in good['ban'] and 'Dated route: no move' not in good['ban'] and good['mainXf'] == 2, 'a working dated route keeps its confirmed headings %s' % good['ban'][:200])
+        # FIX3-3. The attestation gate blocks the real dated path.
+        for tag, o, want in (('spouse yes, attestation unticked', dict(DT, rlifHasSpouse='yes', rlifSpouseAttest=''), 'attestation'), ('spouse unanswered', dict(DT, rlifHasSpouse=''), 'spouse')):
+            at = pj(o)
+            chk(at['mainXf'] == 0 and want in (at['mainSkipped'] or ''), '%s: no leg may execute and the failed requirement must be named: %s' % (tag, at['mainSkipped']))
+            chk('Dated route: no move, needs confirmation' in at['ban'] and want in at['ban'] and 'Confirmed dated Bell route' not in at['ban'], '%s: banner must name it %s' % (tag, at['ban'][:300]))
+            chk('Dated route: no move, needs confirmation' in at['card'] and want in at['card'] and 'moves exactly once' not in at['card'], '%s: row must name it' % tag)
+        okat = pj(dict(DT, rlifHasSpouse='yes', rlifSpouseAttest='yes'))
+        chk(okat['mainXf'] == 2 and 'Confirmed dated Bell route' in okat['ban'], 'spouse yes with the attestation ticked: the route runs once')
+        pa = pj(dict(PV, rlifHasSpouse='yes', rlifSpouseAttest=''))
+        chk(len([x for x in (pa['xf'] or []) if x[0] == 'to-rlif']) == 1 and 'alternative only' in pa['card'] and 'Assumed, pending Bell confirmation' in pa['card'], 'the provisional path still runs once, labelled as an alternative')
+        pre = pj(dict(PV, bellProvOptIn='', rlifHasSpouse='yes', rlifSpouseAttest=''))
+        chk('signed consent' in pre['card'] and 'not verified' in pre['card'] and 'Assumed, pending Bell confirmation' in pre['card'], 'the provisional path states the unresolved attestation as a labelled assumption')
+        # ---- v38-fix4: the real load-to-form-to-calculate workflow (saved profile -> loadSpecificProfile -> populateForm -> calculateRetirementPlan) ----
+        LJS = """([o,inj])=>{const p=Object.assign(getProfileData(),o,inj||{}); p.id='fix4'; localStorage.setItem('csl_all_profiles_v2026', JSON.stringify({fix4:p}));
+          loadSpecificProfile('fix4'); const field=id=>{const e=document.getElementById(id); return {v:e.value, raw:e.dataset.invalidRaw===undefined?null:e.dataset.invalidRaw, aria:e.getAttribute('aria-invalid')}};
+          calculateRetirementPlan();
+          const B=lastBellRuns, r=lastFinalRun, x=B&&B.prov, mv=t=>t.kind==='to-rlif'||t.kind==='direct', g=getProfileData();
+          return {xf:x?x.acctTransfers.filter(mv).map(t=>[t.kind,t.year,Math.round(t.amount)]):null, skipped:x&&x.routeSkipped&&x.routeSkipped.reason, card:document.getElementById('bellIllusCard').textContent,
+            ban:document.getElementById('bellIllusBanner').textContent, mainXf:r.acctTransfers.filter(mv).length, mainSkipped:r.routeSkipped&&r.routeSkipped.reason,
+            bell:field('bellExitDate'), dep:field('rlifDepositDate'), unl:field('rlifUnlockDate'), saved:[g.bellExitDate,g.rlifDepositDate,g.rlifUnlockDate]}}"""
+        ld = lambda o, inj=None: pg.evaluate(LJS, [o, inj])
+        BADB, BADD = '%d-02-31' % Y, '%d-02-30' % Y
+        l1 = ld(dict(PV), {'bellExitDate': BADB})
+        chk(l1['xf'] == [] and 'not a real calendar date' in (l1['skipped'] or '') and BADB in (l1['skipped'] or ''), 'loaded profile with an impossible Bell date: provisional route must block as invalid, moving nothing: %s %s' % (l1['xf'], l1['skipped']))
+        chk(l1['mainXf'] == 0 and 'No move shown' in l1['card'] and BADB in l1['card'], 'loaded impossible Bell date: Results must show no move and the date')
+        chk(l1['bell']['v'] == '' and l1['bell']['raw'] == BADB and l1['bell']['aria'] == 'true' and l1['saved'][0] == BADB, 'the invalid loaded value must survive on the field and in the profile until the person fixes or clears it: %s' % [l1['bell'], l1['saved']])
+        l2 = ld(dict(PV), {'rlifDepositDate': BADD})
+        chk(l2['xf'] == [] and 'not a real calendar date' in (l2['skipped'] or '') and BADD in (l2['skipped'] or ''), 'loaded profile with an impossible first-deposit date must block the same way: %s %s' % (l2['xf'], l2['skipped']))
+        l3 = ld(dict(DT), {'bellExitDate': BADB})
+        chk(l3['mainXf'] == 0 and 'not a real calendar date' in (l3['mainSkipped'] or '') and BADB in (l3['mainSkipped'] or ''), 'confirmed malformed Bell date: the invalid-date explanation must reach the engine: %s' % l3['mainSkipped'])
+        chk('Dated route: no move, needs confirmation' in l3['ban'] and 'not a real calendar date' in l3['ban'] and 'Confirmed dated Bell route' not in l3['ban'] and 'not a real calendar date' in l3['card'], 'confirmed malformed Bell date: the explanation must stay visible in the banner and the panel: %s' % l3['ban'][:300])
+        # valid ISO dates and genuinely empty partial dates behave exactly as before
+        v1 = ld(dict(PV, bellExitDate='%d-02-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y))
+        chk(len([x for x in (v1['xf'] or []) if x[0] == 'to-rlif']) == 1 and v1['bell']['raw'] is None and v1['bell']['aria'] is None and v1['bell']['v'] == '%d-02-01' % Y, 'valid ISO dates must load and run once, with no invalid marker %s %s' % (v1['xf'], v1['skipped']))
+        v2 = ld(dict(PV, rlifDepositDate='%d-03-01' % Y))
+        chk(len([x for x in (v2['xf'] or []) if x[0] == 'to-rlif']) == 1 and v2['unl']['raw'] is None and v2['unl']['v'] == '' and v2['bell']['raw'] is None, 'a genuinely empty partial date must still run once %s' % v2['skipped'])
+        v3 = ld(dict(DT))
+        chk(v3['mainXf'] == 2 and 'Confirmed dated Bell route' in v3['ban'] and v3['saved'][0] == '%d-01-01' % Y, 'a valid confirmed dated route must still run once after load')
+        # the marker goes away when the person fixes or clears the field, and the plan then follows the new value
+        fx = pg.evaluate("""([o,inj])=>{const p=Object.assign(getProfileData(),o,inj); p.id='fix4'; localStorage.setItem('csl_all_profiles_v2026', JSON.stringify({fix4:p})); loadSpecificProfile('fix4');
+          const e=document.getElementById('bellExitDate'), a=e.dataset.invalidRaw; e.value=''; e.dispatchEvent(new Event('input',{bubbles:true}));
+          calculateRetirementPlan(); const x=lastBellRuns.prov; return [a, e.dataset.invalidRaw===undefined, e.getAttribute('aria-invalid'), getProfileData().bellExitDate, x.acctTransfers.filter(t=>t.kind==='to-rlif').length]}""", [dict(PV), {'bellExitDate': BADB}])
+        chk(fx[0] == BADB and fx[1] is True and fx[2] is None and fx[3] == '' and fx[4] == 1, 'clearing the invalid field must drop the marker and let the plan run on the empty date %s' % fx)
+        # Setup
+        run(dict(P))
+        ui = pg.evaluate("""()=>{const g=id=>document.getElementById(id); g('rlifUnlockEnabled').checked=false; bellIllusUi(); const a=g('bellProvOptIn').disabled; g('rlifUnlockEnabled').checked=true; g('bellExitConfirmed').checked=false; bellIllusUi();
+            return [a, g('bellProvOptIn').disabled, g('bellProvOptIn').checked, g('bellProvBox').textContent.includes('Assumed, pending Bell confirmation'), g('bellIllusBox').textContent.includes('Assumed, pending Bell confirmation')]}""")
+        chk(ui[0] is True and ui[1] is False and ui[2] is False and ui[3] and ui[4], 'Setup panel: availability and labels %s' % ui)
+        br.close()
+    if bad:
+        for m in bad: print('FAIL', m[:600])
+        print('FAIL: %d problem(s)' % len(bad)); raise SystemExit(1)
+    print('OK: Bell income assumptions (conservative case unchanged, estimate from the assumed age, no minimum before 72, opt-in provisional unlock, fail-closed cases, legacy $0 never completed, rankings unchanged)')
+main()

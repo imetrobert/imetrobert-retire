@@ -12,61 +12,71 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
 - part 2: lines 300-432 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/account.js.part2.txt
   showChecking, devState, closePanel, say, openPanel, render, name, openPlan, signOutDialog, finish, welcome, refreshMenu, hookMenu, unlocked, boot
 
-## index.html (746 KB, 9202 lines)
+## index.html (786 KB, 9484 lines)
 
-- part 1: lines 1-265 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part1.txt
-- part 2: lines 266-532 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part2.txt
-- part 3: lines 533-848 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part3.txt
-- part 4: lines 849-1157 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part4.txt
-- part 5: lines 1158-1457 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part5.txt
-- part 6: lines 1458-1894 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part6.txt
-- part 7: lines 1895-2307 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part7.txt
-- part 8: lines 2308-2692 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part8.txt
-  getDefaultTaxRules, getTaxRules, saveTaxRules, buildUpdatePrompt, copyUpdatePrompt, populateTaxRulesForm, saveTaxRulesFromForm, num, resetTaxRulesToDefault, showTaxRulesPanel, updateMainRulesDateLabel, rulesTaxYear, rulesUpdateWindow, oneTapRulesState, oneTapRulesRender
-- part 9: lines 2693-3039 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part9.txt
-  oneTapRulesApply, rulesStaleCheck, validateTaxRulesShape, importTaxRulesFromJson, copyTaxRulesAsJson, bracketTax, cap, fedBpaCredit, frac, fedAgeCredit, fedPensionCredit, qcSeniorCredits, famInc, calculateTax, estimateMarginalRate, federalLifMaxPct, rrifUi, rrifAddRow, rrifDelRow, rrifRowsRead, rrifRowsLoad, rrifConvListOf, rrifMinFactor, ACCT_RULES, minAgeJan1, rrifMinimumDue, rrspMustMature, daysBetween, join, rlifUnlockCheck (+1 more)
-- part 10: lines 3040-3279 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part10.txt
-  routeDest, isLegacyDest, rlifRouteCheck, accountList, add, moveList, rank, buildAccountLedger, flow, tid, iter, move, takeIn, sum, calcWithholdingTax, randomNormal
-- part 11: lines 3280-3687 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part11.txt
-  syncUnlockMin, populateFormRaw, populateEvents, collectEvents, clearEvent, populateRecurringEvents, collectRecurringEvents, clearRecurringEvent, toggleSpouseMode, toggleReturnSubConfigs, updateSpendFrequencyLabel, toggleRlifBlock, toggleRlifFields, updateProgress, progress, evFields, evOpen, evSave, evCancel, showStep, nextStep, prevStep, validatePortfolioStats, num, opt, mcVolFromStats, updateMcVolAvailability, applyMcVolSource, renderPortfolioStatus
-- part 12: lines 3688-4025 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part12.txt
-  withRepeatableRandom, trackerFmt, validateTrackerImport, loadTrackerFile, previewTrackerImport, applyTrackerImport, balIso, balDays, balDateText, balMoney, balVal, balOn, balLoad, balForecastAt, balOnChange, balRecordForecast, balStatus, balConfirmAll, balGoImport, balLatestLog, balDiffHtml, balPanelHtml
-- part 13: lines 4026-4361 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part13.txt
-  balRender, editProfile, numOr, getFormProfile, saveProfileProgress, resultsSummary, resultsLine, money, savedScenarioLabel, close, saveWithChoice, typed, saveProfileAndResults, saveProfileAndResultsNow, cloudAvailable, cloudOn, saveScenario, saveScenarioNow, updateCloudNote, syncAllToCloud, renderCloudBox
-- part 14: lines 4362-4762 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part14.txt
-  syncSavedResults, updateSaveStatus, showSaveBadge, escHtml, getAllProfiles, putAllProfiles, planSig, norm, getSyncMap, renderProfileManager, syncBtn, showProfileManager, renameSpecificProfile, loadSpecificProfile, deleteSpecificProfile, localScenarioCount, refreshLoadItem, set, openLoadScenario, deleteScenarioEverywhere, startNewScenario, fmtNum, getPeriodsPerYear, freqMult, freqWord, freqShort, getAnnualNetNeed, growWithPeriodicWithdrawals, growAsset, pensionAmt (+6 more)
-- part 15: lines 4763-5107 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part15.txt
-  attributeWithdrawalPurposes, draw, sumOf, share, roundToTotal, scalePurposes, purposeParts, purposeLineHtml, drawCellHtml, ageCellHtml, purposeToolbarHtml, togglePurposeCell, togglePurposeRow, setAllPurposes, purposesAreOpen, scaleRowsForDisplay, gisAnnual, max, topCut, topFree, runSimulation, inflOn, idxAtAge, infRateAtAge, otherAgeA, work, clawF
-- part 16: lines 5108-5359 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part16.txt
-  rrspExistsAtStart, cgRatio, cgTracked, tfsaLimitAtAge, yrOfDate, routeTiming, bellExitMs, bellOpenIn, bellAccess, needBaseY, avail, share
-- part 17: lines 5360-5685 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part17.txt
-  otherEligible, transferAmt, lifJurisdiction, otherAgeSim, minAgeJan1, forcedRrsp, forcedOther, fedMaxNow, rrifPartDraw, whtNow, whtParts, pensionElig, splitAdj, taxAndClawback
-- part 18: lines 5686-6001 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part18.txt
-  netCashFromTaxableSources, topUpFromNonReg, evalExtra, mid, topUpFromRegistered, evalG, tfsaSkipThisYear, surplusNow, guardOn, headroom, more, estAlone, estClaw, routeX
-- part 19: lines 6002-6283 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part19.txt
-  mcRunBannerHtml, mean, chip, mcRerun, runMonteCarlo, pct, evMine, calculateRetirementPlanCore, inflationOnForSummary, combinedTargetForRow
-- part 20: lines 6284-6508 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part20.txt
-  buildScheduleCsv, csvEscape, esc, bellHasFunds, movesInput, fedLira, routeInputOf, renderMoves, esc2, nmH, nmR, acctTimelineTable, acctRenderTimeline, acctMovesCsv, acctLedgerCsv, exportAcctMovesCsv, exportScheduleCsv
-- part 21: lines 6509-6738 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part21.txt
-  roundPurposes, buildAuditExportText, copyAuditExport, downloadAuditExport, compareExtraWithdrawals, fmt, toggleInflationFields, updateEventFutureHints, idx, setHint, lim
-- part 22: lines 6739-7111 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part22.txt
-  toggleAlreadyRetired, findMaxSpending, target, fmt, yieldUi, status, seeded, okFlat, succ, mid, line, diff, exportSchedulePdf, cleanup, toggleMenu, open, closeMenu, navActiveStep, navBackUi, navBack, updateStepper, goStep, cardIsCollapsed, setCardCollapsed, setAllCards, fmtInputMoney, cardSummary, val, ttl, refreshCardSummary (+13 more)
-- part 23: lines 7112-7374 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part23.txt
-  yearCardsHtml, xAcctLabel, has, tgt, pens, taxBill, routeX, xBal, lockHtml, need, spare, accLines, sumP, frm, det, whOf, whTag, put, blk, balOf, evDet, dIn, dOut, stepH
-- part 24: lines 7375-7587 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part24.txt
-  withdrawChartSvg, startLine, retCalendarItems, add, retCalendarHtml, retCalendarIcs, esc, pad, incomeMixParts, life, sav, incomeMixHtml, leg, askAiText, bal, askAiHtml, askAiCopy, done, estateCardHtml, row, resultCardsCollapsible
-- part 25: lines 7588-7856 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part25.txt
-  flip, careCredit, careCardHtml, inc70, money, careResultHtml, oasPartial, oasFromYears, planSummaryHtml, has, hsActive, hsAgeEff, hsNum, hsNetProceeds, hsCostDelta, hsMode, hsProfile, hsLoad, set, hsMoney, hsSummary, hsUi, hsCardNote, mcSetJudge, renderResultsUi, infl, sumRows, estate, endBal, perN (+5 more)
-- part 26: lines 7857-8157 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part26.txt
-  hhIsCouple, hhEsc, hhLabel, hhClone, hhPick, hhStrip, hhBlank, hhFromLegacy, hhEnsureSpouse, getProfileData, populateForm, hhOnMode, hhNameInput, hhUi, hhSwitch, hhCap, sav, hhShares, hhExpenseShare, hhMk, hhPlanProfiles, hhPlanFor, hhNeedSpouse, calculateRetirementPlan, hhCalculate, hhRunFixed, hhTaxSum, hhSplitPensions, seed, hhSetPis (+19 more)
-- part 27: lines 8158-8410 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part27.txt
-  cell, need, net, tax, stat, endTot, hhOptimizeSplit, hhRecommendSplit, hhPctClamp, hhOptimizeEvents, hhRecommendEvents, hhExpPctInput, fill, hhOpenSharedExp, hhChooseAges, expState, expMult, expFreqOf, expTotal, expClean, expShareMode, expSpend, expDefFreq, expSetAllFreq, expSetAll, expMoney, expLoad, expSync, expStop, buildExpSheet
-- part 28: lines 8411-8690 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part28.txt
+- part 1: lines 1-258 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part1.txt
+- part 2: lines 259-533 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part2.txt
+- part 3: lines 534-860 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part3.txt
+- part 4: lines 861-1126 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part4.txt
+- part 5: lines 1127-1424 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part5.txt
+- part 6: lines 1425-1893 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part6.txt
+- part 7: lines 1894-2317 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part7.txt
+- part 8: lines 2318-2694 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part8.txt
+  getDefaultTaxRules, getTaxRules, saveTaxRules, buildUpdatePrompt, copyUpdatePrompt, populateTaxRulesForm, saveTaxRulesFromForm, num, resetTaxRulesToDefault, showTaxRulesPanel, updateMainRulesDateLabel, rulesTaxYear, rulesUpdateWindow
+- part 9: lines 2695-3023 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part9.txt
+  oneTapRulesState, oneTapRulesRender, oneTapRulesApply, rulesStaleCheck, validateTaxRulesShape, importTaxRulesFromJson, copyTaxRulesAsJson, bracketTax, cap, fedBpaCredit, frac, fedAgeCredit, fedPensionCredit, qcSeniorCredits, famInc, calculateTax, estimateMarginalRate, federalLifMaxPct, rrifUi, rrifAddRow, rrifDelRow, rrifRowsRead, rrifRowsLoad, rrifConvListOf, rrifMinFactor, ACCT_RULES, minAgeJan1
+- part 10: lines 3024-3269 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part10.txt
+  rrifMinimumDue, rrspMustMature, daysBetween, strict, join, rlifUnlockCheck, bellExitCheck, routeDest, isLegacyDest, rlifRouteCheck, accountList, add, moveList, rank, buildAccountLedger, flow, tid, iter, move, takeIn
+- part 11: lines 3270-3632 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part11.txt
+  sum, calcWithholdingTax, randomNormal, syncUnlockMin, populateFormRaw, populateEvents, collectEvents, clearEvent, populateRecurringEvents, collectRecurringEvents, clearRecurringEvent, toggleSpouseMode, toggleReturnSubConfigs, updateSpendFrequencyLabel, toggleRlifBlock, setDateField, raw, markDateValid, getDateField, toggleRlifFields, bellProvAvailable, bellIllusUi, updateProgress, progress, evFields, evOpen
+- part 12: lines 3633-3969 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part12.txt
+  evSave, evCancel, showStep, nextStep, prevStep, validatePortfolioStats, num, opt, mcVolFromStats, updateMcVolAvailability, applyMcVolSource, renderPortfolioStatus, withRepeatableRandom, trackerFmt, validateTrackerImport, loadTrackerFile, previewTrackerImport, applyTrackerImport, balIso, balDays, balDateText, balMoney, balVal, balOn
+- part 13: lines 3970-4258 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part13.txt
+  balLoad, balForecastAt, balOnChange, balRecordForecast, balStatus, balConfirmAll, balGoImport, balLatestLog, balDiffHtml, balPanelHtml, balRender, editProfile, numOr, getFormProfile
+- part 14: lines 4259-4618 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part14.txt
+  saveProfileProgress, resultsSummary, resultsLine, money, savedScenarioLabel, close, saveWithChoice, typed, saveProfileAndResults, saveProfileAndResultsNow, cloudAvailable, cloudOn, saveScenario, saveScenarioNow, updateCloudNote, syncAllToCloud, renderCloudBox, syncSavedResults, updateSaveStatus, showSaveBadge, escHtml, getAllProfiles, putAllProfiles, planSig, norm, getSyncMap, renderProfileManager, syncBtn, showProfileManager
+- part 15: lines 4619-5033 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part15.txt
+  renameSpecificProfile, loadSpecificProfile, deleteSpecificProfile, localScenarioCount, refreshLoadItem, set, openLoadScenario, deleteScenarioEverywhere, startNewScenario, fmtNum, getPeriodsPerYear, freqMult, freqWord, freqShort, getAnnualNetNeed, growWithPeriodicWithdrawals, growAsset, pensionAmt, diffMonths, oasAmt, inflationRateForYear, longRun, inflationIndex, scaleTaxRules, attributeWithdrawalPurposes, draw, sumOf, share, roundToTotal, scalePurposes (+5 more)
+- part 16: lines 5034-5318 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part16.txt
+  togglePurposeCell, togglePurposeRow, setAllPurposes, purposesAreOpen, scaleRowsForDisplay, gisAnnual, max, topCut, topFree, runSimulation, inflOn, idxAtAge, infRateAtAge, otherAgeA, work, clawF, rrspExistsAtStart, cgRatio, cgTracked, tfsaLimitAtAge, yrOfDate, routeTiming, dateSet, iso, provDateIssue
+- part 17: lines 5319-5589 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part17.txt
+  bellExitMs, bellOpenIn, bellAccess, needBaseY, avail, share, otherEligible, transferAmt
+- part 18: lines 5590-5900 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part18.txt
+  lifJurisdiction, otherAgeSim, minAgeJan1, forcedRrsp, forcedOther, forcedBell, fedMaxNow, bellPart, rrifPartDraw, whtNow, whtParts, pensionElig, splitAdj, taxAndClawback, netCashFromTaxableSources, topUpFromNonReg, evalExtra, mid, topUpFromRegistered
+- part 19: lines 5901-6128 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part19.txt
+  evalG, mid, tfsaSkipThisYear, surplusNow, guardOn, headroom, more, estAlone, estClaw, routeX
+- part 20: lines 6129-6342 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part20.txt
+  mcRunBannerHtml, mean, chip, mcRerun, runMonteCarlo, pct, evMine, bellEsc, bellOptInProvisional, bellRenderResults, money, dollarsTxt, dcell, bellRunSummary, idxOfYear, sum, amtOf, calculateRetirementPlanCore
+- part 21: lines 6343-6576 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part21.txt
+  inflationOnForSummary, mcMainP, mcOf, combinedTargetForRow
+- part 22: lines 6577-6849 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part22.txt
+  buildScheduleCsv, csvEscape, esc, bellHasFunds, movesInput, fedLira, routeInputOf, renderMoves, esc2, nmH, nmR, acctTimelineTable, acctRenderTimeline, acctMovesCsv, acctLedgerCsv, exportAcctMovesCsv, exportScheduleCsv, roundPurposes, buildAuditExportText
+- part 23: lines 6850-7136 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part23.txt
+  copyAuditExport, downloadAuditExport, compareExtraWithdrawals, fmt, toggleInflationFields, updateEventFutureHints, idx, setHint, lim, toggleAlreadyRetired, findMaxSpending, target, yieldUi, status, seeded, okFlat, succ, mid, line, diff, exportSchedulePdf, cleanup
+- part 24: lines 7137-7471 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part24.txt
+  toggleMenu, open, closeMenu, navActiveStep, navBackUi, navBack, updateStepper, goStep, cardIsCollapsed, setCardCollapsed, setAllCards, fmtInputMoney, cardSummary, val, ttl, refreshCardSummary, refreshCollapsibleSummaries, updateReturnPresets, applyReturnPreset, markAllTouched, initCollapsibles, toggle, touch, setScheduleView, goToYear, heroIcon, fmtCompact, rowTotalBalance, balanceChartSvg, yearCardsHtml (+13 more)
+- part 25: lines 7472-7698 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part25.txt
+  det, whOf, whTag, put, blk, balOf, evDet, dIn, dOut, stepH, withdrawChartSvg, startLine
+- part 26: lines 7699-7902 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part26.txt
+  retCalendarItems, add, retCalendarHtml, retCalendarIcs, esc, pad, incomeMixParts, life, sav, incomeMixHtml, leg, askAiText, bal, askAiHtml, askAiCopy, done, estateCardHtml, row, resultCardsCollapsible, flip, careCredit, careCardHtml, inc70, money
+- part 27: lines 7903-8152 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part27.txt
+  careResultHtml, oasPartial, oasFromYears, planSummaryHtml, has, hsActive, hsAgeEff, hsNum, hsNetProceeds, hsCostDelta, hsMode, hsProfile, hsLoad, set, hsMoney, hsSummary, hsUi, hsCardNote, mcSetJudge, renderResultsUi, infl, sumRows, estate, endBal, perN, todayNote, hhPctVal, hhSetPct, hhEnsureEventPct, hhShareEvents (+7 more)
+- part 28: lines 8153-8455 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part28.txt
+  hhFromLegacy, hhEnsureSpouse, getProfileData, populateForm, hhOnMode, hhNameInput, hhUi, hhSwitch, hhCap, sav, hhShares, hhExpenseShare, hhMk, hhPlanProfiles, hhPlanFor, hhNeedSpouse, calculateRetirementPlan, hhCalculate, hhRunFixed, hhTaxSum, hhSplitPensions, seed, hhSetPis, hhSplitCell, hhPisBlock, hhRerun, hhYearSnap, hhRollover, deadGov, hhSurvivorTable (+17 more)
+- part 29: lines 8456-8692 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part29.txt
+  endTot, hhOptimizeSplit, hhRecommendSplit, hhPctClamp, hhOptimizeEvents, hhRecommendEvents, hhExpPctInput, fill, hhOpenSharedExp, hhChooseAges, expState, expMult, expFreqOf, expTotal, expClean, expShareMode, expSpend, expDefFreq, expSetAllFreq, expSetAll, expMoney, expLoad, expSync, expStop, buildExpSheet
+- part 30: lines 8693-8972 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part30.txt
   openExpenses, closeExp, expCancel, expToEvents, expPasteRows, expAddRow, expRender, expUpdateTotal, expCommit, leanFrac, leanOnNow, leanPctNow, leanHasNum, leanExpTotal, leanCheck, leanFlagHtml, leanUi, leanFillSaved, leanFillDraft, leanSheetUpdate, leanLoad, leanSkipBox, leanResultHtml, leanRender, oiRange, oiClean, oiMoney, oiDeclared, oiTotal, oiSummary (+4 more)
-- part 29: lines 8691-8993 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part29.txt
+- part 31: lines 8973-9275 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part31.txt
   openOtherIncome, closeOi, oiCancel, oiFill, oiRender, oiUpdateTotal, oiCommit, showInfo, closeInfo, initInfoNotes, txt, initUi, sync, money, flatOf, ctx, sim, shortAge, metrics, lastsTxt, bestIdx, table, finish, note, unit, lockedBal, routeWhy, legacyBlock, usesUnlock, usesBell (+2 more)
-- part 30: lines 8994-9202 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part30.txt
+- part 32: lines 9276-9484 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part32.txt
   savedList, sideOf, lasts, est, spend, onePageHtml, infl, cleanup, applySize, set
+
+## scripts/test_bell_illustration.py (39 KB, 309 lines)
+
+- part 1: lines 1-208 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_bell_illustration.py.part1.txt
+  rows, chk, main, rowOf
+- part 2: lines 209-309 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_bell_illustration.py.part2.txt
 
 ## scripts/test_rlif_route.py (34 KB, 282 lines)
 

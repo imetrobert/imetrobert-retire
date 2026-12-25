@@ -1,270 +1,228 @@
-[index.html lines 7588-7856; generated piece: copy FIND text from here; the change file names index.html]
-            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
-            h.addEventListener('click', flip);
-            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-        });
+[index.html lines 7472-7698; generated piece: copy FIND text from here; the change file names index.html]
+                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
+                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
+                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
+                const evPen = Math.max(0, evt - sumP('event'));
+                s1 += R('One-time costs', evt);
+                det.forEach(e => {
+                    const sh = (e.future || 0) / dsum;
+                    s1 += R(escHtml(e.name), evt * sh, true);
+                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
+                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
+                });
+            }
+            // 2) Taxes
+            const taxPen = Math.max(0, taxBill - sumP('tax'));
+            const WH = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
+            const whLines = accLines(k => WH[k] || 0);
+            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
+            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
+            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
+            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
+            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
+            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
+            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
+            if (has(r.pensionCredFed)) s2 += R('Federal pension income credit: your RRIF and pension income saves you about ' + fmtNum(r.pensionCredFed) + ' of tax this year.', null, true);
+            if (has(r.pensionCredMissed)) s2 += R('Your RRSP withdrawal does not count as pension income. If that money were in a RRIF, the federal credit would be about ' + fmtNum(r.pensionCredMissed) + ' higher (and the provincial credit too).', null, true);
+            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
+                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
+            }
+            // 3) Moved or reinvested
+            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
+            const dTot = dest.reduce((t, d) => t + d[1], 0);
+            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
+            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
+            const penMove = Math.max(0, dTot - srcTot);
+            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
+            let s3 = '';
+            srcLines.forEach(x => {
+                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
+                else s3 += R(x[0] + ' (moved on)', x[1]);
+            });
+            if (has(unlock)) s3 += R(unlockTxt, unlock);
+            const moveTot = toTfsa + toNon + unlock;
+            // ---- Account-first "Do this" view ----
+            const AB = {};
+            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
+            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
+            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
+            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
+            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
+            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
+            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
+            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
+            if (has(toNon)) blk('Non-registered savings').recv += toNon;
+            if (has(r.rrifConvThisYear)) {
+                blk('RRSP').note.push('Moved ' + fmtNum(r.rrifConvThisYear) + ' into your RRIF (no tax)');
+                blk('RRIF').recv += r.rrifConvThisYear;
+                blk('RRIF').note.push('Created from your RRSP (no tax when converted)');
+            }
+            if (has(unlock)) {
+                const PN = 'Bell pension (DC)';
+                blk('Unlocked RRSP / RRIF').recv += unlock;
+                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
+                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
+            }
+            const balOf = lbl => {
+                const L = r[SPLB] || 0;
+                if (lbl === 'RRSP') return r.simRrspOnly; if (lbl === 'RRIF') return r.simRrifPart; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
+                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
+                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
+                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
+            };
+            const order = ['RRSP', 'RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
+            const trDen = srcTot + penMove;
+            let acctHtml = '';
+            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
+            if (has(pens)) {
+                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
+                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
+                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
+                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
+                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
+            }
+            const idle = [];
+            const splitOn = has(r[SPLB]) || has(r[SPLD]);
+            order.forEach(lbl => {
+                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
+                const x = AB[lbl];
+                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
+                const bv = balOf(lbl);
+                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
+                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
+                if (has(x.evt)) {
+                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
+                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
+                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
+                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
+                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
+                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
+                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
+                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
+                            const whoTxt = who;
+                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
+                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
+                        }
+                    });
+                }
+                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
+                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
+                if (has(x.tr)) {
+                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
+                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
+                }
+                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
+                if (has(x.recv) && trDen > 0) {
+                    const dd = dest.find(d => d[0] === lbl);
+                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
+                }
+                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
+                const RF = (() => {
+                    const L = r.oBell || 0;
+                    const dIn = ids => routeX.filter(t => t.kind === 'direct' && ids.indexOf(t.dstId ? String(t.dstId).split(':')[0] : t.to) >= 0).reduce((a, t) => a + (t.inn || 0), 0);
+                    const dOut = (id, kind) => routeX.filter(t => (kind ? t.kind === kind : true) && String(t.srcId ? t.srcId : t.from).split(':')[0] === id).reduce((a, t) => a + (t.out || 0), 0);
+                    if (lbl === 'RRSP') return [r.oRrspOnly, dIn(['rrsp', 'rrsp-new']), x.wd, r.rrifConvThisYear || 0];
+                    if (lbl === 'RRIF') return [r.oRrif, (r.rrifConvThisYear || 0) + dIn(['rrif', 'rrif-new']), x.wd, 0];
+                    if (routeX.length && lbl === 'Bell pension') return [L, 0, x.wd, dOut('bell')];
+                    if (routeX.length && lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, 0];
+                    if (routeX.length && /^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, dOut('rlif', 'direct')];
+                    if (lbl === 'Unlocked RRSP / RRIF') return [r.oRlif, unlock, x.wd, 0];
+                    if (lbl === 'Bell pension') return [L, 0, x.wd, r.ulFromBell || 0];
+                    if (lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, r.ulFromOther || 0];
+                    if (/^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, unlock];
+                    if (lbl === 'Non-registered savings') return [r.oNon, toNon, x.wd, 0];
+                    if (lbl === 'FTQ fund') return [r.oFtq, 0, x.wd, 0];
+                    if (lbl === 'TFSA') return [r.oTfsa, toTfsa, x.wd, 0];
+                    return null;
+                })();
+                if (RF) {
+                    const gr = bv - RF[0] - RF[1] + RF[2] + RF[3];
+                    const rl = (t, v, sign) => '<div class="yp-rl"><span>' + t + '</span><b>' + (sign || '') + fmtNum(Math.abs(v)) + '</b></div>';
+                    acctHtml += '<details class="yp-roll"><summary>Left after growth <b>' + fmtNum(bv) + '</b></summary>' +
+                        rl('Start of year', RF[0]) +
+                        (has(RF[1]) ? rl('+ Moved in', RF[1]) : '') +
+                        (has(RF[2]) ? rl('− Withdrawn', RF[2]) : '') +
+                        (has(RF[3]) ? rl(lbl === 'RRSP' ? '− Moved into your RRIF' : (routeX.length ? '− Direct transfer out' : '− Unlocked into the new RRSP / RRIF'), RF[3]) : '') +
+                        rl((gr < 0 ? '− ' : '+ ') + 'Market ' + (gr < 0 ? 'loss' : 'growth') + ' (' + (r.rate * 100).toFixed(1) + '% for the year)', gr) +
+                        '<div class="yp-rl tot"><span>= Left in this account</span><b>' + fmtNum(bv) + '</b></div></details></div>';
+                } else acctHtml += '<div class="yp-ab">Left after growth <b>' + fmtNum(bv) + '</b></div></div>';
+            });
+            if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
+            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
+            const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
+            const body =
+                '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
+                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
+                routeHtml + lockHtml +
+                (has(unlock) ? ('<div class="yp-unlock"><b>' + unlockTxt + '</b><div class="yp-ulsub">This year you moved ' + ulPct + '% of your locked-in money into an unlocked RRSP / RRIF. No tax is due on the transfer.</div>' +
+                    '<div class="yp-ulh">1) Locked-in accounts: before → after</div>' +
+                    (r.ulBellBefore > 0.5 ? '<div class="yp-ul"><span>Bell pension (DC)</span><b>' + fmtNum(r.ulBellBefore) + ' → ' + fmtNum(r.ulBellBefore - r.ulFromBell) + '</b></div>' : '') +
+                    (r.ulOtherBefore > 0.5 ? (r.ulOtherElig ? '<div class="yp-ul"><span>LIRA / LIF (other)</span><b>' + fmtNum(r.ulOtherBefore) + ' → ' + fmtNum(r.ulOtherBefore - r.ulFromOther) + '</b></div>' : '<div class="yp-ul"><span>Quebec LIRA / LIF: cannot be unlocked this way</span><b>' + fmtNum(r.ulOtherBefore) + ' (unchanged)</b></div>') : '') +
+                    '<div class="yp-ulh">2) New unlocked RRSP / RRIF</div>' +
+                    (has(r.ulFromBell) ? '<div class="yp-ul"><span>From Bell pension (DC)</span><b>' + fmtNum(r.ulFromBell) + '</b></div>' : '') +
+                    (has(r.ulFromOther) ? '<div class="yp-ul"><span>From LIRA / LIF (other)</span><b>' + fmtNum(r.ulFromOther) + '</b></div>' : '') +
+                    '<div class="yp-ul tot"><span>New unlocked RRSP / RRIF</span><b>' + fmtNum(unlock) + '</b></div></div>') : '') + hsCardNote(r) + '<div class="yp-do"><h5>Do this</h5>' + acctHtml + '</div>' +
+                '<details class="yp-why"><summary>How each dollar is used: spending, taxes, moves</summary>' +
+                '<div class="yp-row sub"><span>for spending, tax and money moved' + (has(pens) ? ' (QPP, OAS and pension income of ' + fmtNum(pens) + ' comes in on top)' : '') + '</span></div>' +
+                stepH(1, 'Spending', living + evt) + s1 + '</div>' +
+                stepH(2, 'Taxes', taxBill) + (s2 || R('No tax this year', null)) + '</div>' +
+                (s3 ? stepH(3, 'Moved or reinvested', moveTot) + s3 + '</div>' : '') +
+                '</details>' +
+                '<div class="yp-check"><span>Money in</span> <b>' + fmtNum(withdrawn + pens) + '</b> = <span>spending</span> <b>' + fmtNum(living + evt) + '</b> + <span>tax</span> <b>' + fmtNum(taxBill) + '</b> + <span>reinvested</span> <b>' + fmtNum(r.reinvested || 0) + '</b></div>' +
+                '<details class="bal"><summary>Left in each account after growth · ' + fmtCompact(total) + '</summary>' +
+                BAL.map(b2 => { const v = b2[1] === 'LIRA_ONLY' ? Math.max(0, (r.simLira || 0) - (r[SPLB] || 0)) : r[b2[1]]; return has(v) ? R(b2[0], v) : ''; }).join('') +
+                '<div class="yp-row sub"><span>Market return this year</span><span>' + (r.rate * 100).toFixed(1) + '%</span></div></details>';
+            const perMo = fmtNum((r.actualNetTakeHome) / 12);
+            const headline = deficit ? 'Short: only ' + perMo + '/mo' : 'Take out ' + fmtCompact(withdrawn);
+            const sub = deficit ? 'Target not fully met' : 'To spend ' + perMo + '/mo' + (has(taxBill) ? ' · tax ' + fmtCompact(taxBill) : '') + (moveTot > 1 ? ' · move ' + fmtCompact(moveTot) : '');
+            return '<details class="yp' + (deficit ? ' deficit' : '') + '" id="yp-' + Math.round(r.age) + '"><summary>' +
+                '<span class="yp-age">' + ((p && p.currentAge > 0) ? '<small class="yp-yr">' + (new Date().getFullYear() + Math.round(r.age - p.currentAge)) + '</small>' : '') + r.age + '<small>age</small><em class="yp-rate ' + (r.rate > 0.00005 ? 'up' : r.rate < -0.00005 ? 'down' : '') + '">' + (r.rate > 0 ? '+' : '') + (r.rate * 100).toFixed(1) + '%</em><small>growth</small></span>' +
+                '<span class="yp-main"><b>' + headline + '</b><small>' + sub + '</small></span>' +
+                '<span class="yp-chev">›</span></summary><div class="yp-body">' + body + '</div></details>';
+        }).join('');
     }
-    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
 
-    function careCredit(cost, income, couple) {
-        const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
-        return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
-    }
-    function careCardHtml(rows, p) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, qc = 'qcBpa' in getDefaultTaxRules();
-        const r70 = rows.find(r => r.age === CARE.homeAge) || rows[rows.length - 1] || {};
-        const inc70 = (r70.splitBase || 0) / (r70.inflationIndex || 1);
-        window._careInc = inc70; window._careCouple = p.calcMode === 'couple';
-        const money = v => '$' + Math.round(v).toLocaleString('en-CA');
-        const drug = qc
-            ? (fr ? '<b>Assurance médicaments (RAMQ), dès 65 ans :</b> une prime annuelle payée avec votre déclaration, jusqu’à ' + money(CARE.drugPremiumMax) + ' par personne (moins si votre revenu est faible), plus au maximum ' + money(CARE.drugOutOfPocketMax) + ' par année à la pharmacie (franchise et coassurance). Prévoyez-le dans vos dépenses courantes si vous prenez des médicaments.'
-                  : '<b>Drug insurance (RAMQ), from 65:</b> a yearly premium paid with your tax return, up to ' + money(CARE.drugPremiumMax) + ' per person (less at low income), plus at most ' + money(CARE.drugOutOfPocketMax) + ' a year at the pharmacy (deductible and co-insurance). Include it in your everyday spending if you take medication.')
-            : '<b>Ontario Drug Benefit, from 65:</b> a $100 yearly deductible, then up to $6.11 per prescription. With a low income, apply to the Seniors Co-Payment Program: no deductible and $2 per prescription (ontario.ca/seniorscopayment).';
-        const home = qc
-            ? (fr ? '<b>Crédit pour maintien à domicile des aînés, dès 70 ans :</b> Revenu Québec rembourse ' + Math.round(CARE.homeRate * 100) + ' % des services d’aide à domicile (ménage, repas, soins, une partie du loyer en résidence pour aînés), jusqu’à ' + money(CARE.homeMax) + ' de dépenses par année (personne autonome seule), réduit au-delà de ' + money(CARE.homeThresh) + ' de revenu familial.'
-                  : '<b>Home-support credit for seniors, from 70:</b> Revenu Québec pays back ' + Math.round(CARE.homeRate * 100) + '% of home-support services (housekeeping, meals, care, part of a seniors\' residence rent), on up to ' + money(CARE.homeMax) + ' of costs a year (independent senior living alone), reduced above ' + money(CARE.homeThresh) + ' of family income.')
-            : '<b>Seniors Care at Home Tax Credit, from 70:</b> Ontario pays back 25% of eligible medical expenses (attendant care, hearing aids, mobility devices and more) up to $6,000 a year, so up to $1,500, reduced by 5% of family income over $35,000.';
-        const extra = qc
-            ? (fr ? '<b>Si vous travaillez après le début de votre rente :</b> vous cotisez encore au RRQ et chaque année de travail ajoute un supplément à votre rente.'
-                  : '<b>If you work after your pension starts:</b> you keep contributing to the QPP, and each year of work adds a supplement to your pension.')
-            : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
-        return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
-            '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
-            careResultHtml(p, inc70, fr) +
-            '<p class="chart-note">' + extra + '</p>' +
-            '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
-    }
-    // Credit worked out from the optional Step 2 field careCostAnnual (no input on the results page).
-    function careResultHtml(p, inc70, fr) {
-        const cost = Math.max(0, parseFloat(p.careCostAnnual) || 0), money = v => '$' + Math.round(v).toLocaleString('en-CA');
-        if (!(cost > 0)) return '<p class="chart-note"><span>' + (fr ? 'Pour voir le crédit estimé, entrez vos coûts prévus de soins à domicile à l’étape 2 (Argent), carte « Coûts de santé et de soins ».' : 'To see your estimated credit, enter your expected care costs in Step 2 (Money), card "Health and care costs".') + '</span></p>';
-        const cr = careCredit(cost, inc70 || 0, p.calcMode === 'couple');
-        return '<p class="chart-note" id="careOut"><b>' + (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + money(cr) + (fr ? ' par année' : ' a year') + '</b> ' +
-            (fr ? 'sur ' + money(cost) + ' de coûts par année dès 70 ans, selon le revenu de ce plan à 70 ans (' + money(inc70) + ', dollars d’aujourd’hui). Remboursé même si vous ne payez pas d’impôt.'
-                : 'on ' + money(cost) + ' of costs a year from 70, using this plan\'s income at 70 (' + money(inc70) + ', today\'s dollars). Paid even if you owe no tax.') + '</p>';
-    }
-    // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
-    // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
-    const OAS_FULL_MONTHLY = 762.50;
-    function oasPartial(years) { const y = Math.floor(Number(years) || 0); return y < 10 ? 0 : Math.round(OAS_FULL_MONTHLY * Math.min(y, 40) / 40 * 100) / 100; }
-    function oasFromYears() {
-        const y = document.getElementById('oasYearsCanada').value;
-        if (y === '' || y == null) return;
-        document.getElementById('oasMonthlyAmt').value = oasPartial(y).toFixed(2);
-    }
-    function planSummaryHtml(rows, p, PA, OA, shortAge) {
-        const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const has = v => Math.round(v || 0) !== 0;
-        const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
+    // Bar chart for the results top: one stacked bar per year, one colour per account you withdraw from that year,
+    // the year's total above the bar. Wider than the screen on purpose: it scrolls sideways (bars keep a readable width).
+    const WD_COLORS = { rrsp: '#2563eb', rrif: '#1e3a8a', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
+    function withdrawChartSvg(list, ACCS, PA, OA, pn) {
         if (!list.length) return '';
-        let h = '<div class="plan-sum"><h3>Your plan in a few lines</h3>' + withdrawChartSvg(list, ACCS, PA, OA, 'QPP');
-        const tfsaUsed = list.find(r => has(r.tfsaDraw));
-        if (tfsaUsed) h += '<p class="ps-note">Your TFSA is used from age ' + tfsaUsed.age + '.</p>';
-        else if (has(list[0].simTfsa)) h += '<p class="ps-note">Your TFSA is not used: it keeps growing tax-free and is left to your family.</p>';
-        h += hsCardNote(list.find(r => r.homeSaleNet > 0), true);
-        h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
-        if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
-        return h + '</div>';
-    }
-
-    // ---- Optional sale of the family home during retirement (Step 1 question homeSaleDecl, Step 2 card homeSaleCard) ----
-    // Saved as homeSaleMode (no / downsize / rent), homeSaleAge, homeSalePrice, homeSaleCostPct, homeSaleOwing, homeSaleNewPrice, homeSaleBuyPct,
-    // homeSaleSaved, homeSaleNewCost, homeSaleDest (tfsa / nonreg). Prices are in today's dollars and rise with the inflation index.
-    function hsActive(p) { return !!p && (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent'); }
-    function hsAgeEff(p) { return Math.max(Math.round(p.targetAge || 0), Math.round(parseFloat(p.homeSaleAge) || 0)); }
-    function hsNum(v) { return Math.max(0, parseFloat(v) || 0); }
-    function hsNetProceeds(p, idx) {   // net money to invest, in the sale year's dollars (never below 0)
-        const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
-        const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
-        return Math.max(0, sell - buy);
-    }
-    function hsCostDelta(p, age, idx) {   // change in yearly spending from the sale year on (+ means you spend more)
-        if (!hsActive(p) || age < hsAgeEff(p)) return 0;
-        return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
-    }
-    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
-    function hsProfile() {
-        const g = id => document.getElementById(id);
-        if (!g('homeSaleDecl')) return {};
-        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
-            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
-            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa' };
-    }
-    function hsLoad(p) {   // called by populateFormRaw
-        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
-        p = p || {};
-        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
-        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
-        set('homeSaleAge', 'homeSaleAge', 75); set('homeSalePrice', 'homeSalePrice', 700000); set('homeSaleCostPct', 'homeSaleCostPct', 5);
-        set('homeSaleOwing', 'homeSaleOwing', 0); set('homeSaleNewPrice', 'homeSaleNewPrice', 450000); set('homeSaleBuyPct', 'homeSaleBuyPct', 3);
-        set('homeSaleSaved', 'homeSaleSaved', 0); set('homeSaleNewCost', 'homeSaleNewCost', 0);
-        g('homeSaleDest').value = p.homeSaleDest === 'nonreg' ? 'nonreg' : 'tfsa';
-        hsUi();
-    }
-    function hsMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
-    function hsSummary() {
-        const m = hsMode(); if (m === 'no') return '';
-        const p = hsProfile(); return 'Age ' + hsAgeEff(Object.assign({ targetAge: 0 }, p)) + ' · ' + hsMoney(hsNetProceeds(p, 1)) + ' to invest';
-    }
-    function hsUi(opened) {
-        const card = document.getElementById('homeSaleCard'); if (!card) return;
-        const m = hsMode();
-        card.style.display = m === 'no' ? 'none' : '';
-        if (m !== 'no' && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
-        document.getElementById('hsDownRows').style.display = m === 'downsize' ? '' : 'none';
-        const pv = document.getElementById('hsPreview');
-        if (m !== 'no') {
-            const p = hsProfile(), net = hsNetProceeds(p, 1), d = hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved);
-            pv.innerHTML = '<span>Left to invest after the sale (today\'s dollars):</span> <b>' + hsMoney(net) + '</b><br><span>Change in your yearly spending (today\'s dollars):</span> <b>' + (d < 0 ? '−' : '+') + hsMoney(Math.abs(d)) + '</b>';
-        } else pv.innerHTML = '';
-        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function hsCardNote(r, summary) {
-        if (!r || !(r.homeSaleNet > 0)) return '';
-        const body = '<span>Home sale at age ' + r.age + ':</span> <b>' + fmtNum(r.homeSaleNet) + '</b> <span>is invested.</span>' +
-            (r.homeSaleTfsa > 0 ? ' <span>TFSA</span> <b>' + fmtNum(r.homeSaleTfsa) + '</b>' : '') +
-            (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
-        return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
-    }
-
-    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
-    let mcJudge = 'run', lastResultsArgs = null;
-    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
-    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
-
-        const hero = document.getElementById('heroSummary');
-        if (!hero) return;
-        const infl = (p.inflationMode || 'none') !== 'none';
-        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
-        const annualTarget = getAnnualNetNeed(p);
-        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
-            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
-        const short = !!shortfall;
-        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
-        const sumRows = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
-        const te = finalRun.taxAtDeath;
-        const estate = (infl && p.showRealDollars) ? te.afterTaxEstateToday : te.afterTaxEstate;
-        const endBal = (infl && p.showRealDollars) ? te.portfolioAtEndToday : te.portfolioAtEnd;
-        const dollars = infl ? (p.showRealDollars ? "today's dollars" : 'future dollars') : "today's dollars";
-        const perN = ({ weekly: 52, yearly: 1 })[p.spendFrequency] || 12;
-        const lastRow = rows.filter(r => r.age <= p.lifeExpectancy).slice(-1)[0];
-        const todayNote = (infl && !p.showRealDollars && !short && rows.length && lastRow)
-            ? '<p class="hero-note">In future dollars that is ' + fmtNum(rows[0].actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + rows[0].age + ' and ' + fmtNum(lastRow.actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + lastRow.age + ': the same buying power as ' + spendTxt + ' today.</p>' : '';
-        const mc = (p.returnModel === 'montecarlo' && lastAuditMeta && lastAuditMeta.monteCarlo) ? lastAuditMeta.monteCarlo : null;
-        lastResultsArgs = [finalRun, p, taxRules, qppAge, oasAge];
-        const judgeOn = !!mc && !p.hhRole;
-        const byAll = judgeOn && mcJudge === 'all';
-        const pctAll = mc ? Math.round(mc.successRate * 100) : 0;
-        const level = byAll ? 'all' : (short ? 'short' : 'ok');
-        const badgeTxt = level === 'ok' ? 'You are on track' : (level === 'risk' ? 'Some risk' : 'Needs a change');
-        // All-markets view is neutral on purpose: no verdict, tick or X; the person judges it against their own risk tolerance.
-        const judgeHtml = judgeOn ? '<div class="mc-judge"><span>Judge the plan by</span>' +
-            '<button type="button" class="' + (byAll ? '' : 'on') + '" onclick="mcSetJudge(\'run\')">This run</button>' +
-            '<button type="button" class="' + (byAll ? 'on' : '') + '" onclick="mcSetJudge(\'all\')">All markets</button></div>' : '';
-        hero.innerHTML =
-            '<div class="hero' + (level !== 'ok' && level !== 'all' ? ' short' : '') + '">' +
-            (byAll ? '' : '<span class="hero-badge">' + badgeTxt + '</span>') +
-            '<h2 class="hero-h ' + level + '">' + heroIcon(level) + '<span>' + (byAll ? 'Your plan works in ' + pctAll + '% of markets' : short ? 'Money runs out at age ' + shortfall.age : 'Your money lasts to age ' + p.lifeExpectancy) + '</span></h2>' +
-            '<p>' + (byAll ? 'Judged across all ' + mc.trials + ' simulated markets, not just this run.</p><p class="hero-advice">As a guide, under 70% is high risk and 90% or more is comfortable. What is right for you depends on how much risk you are comfortable with.' : short
-                ? 'Your ' + spendTxt + ' target can’t be fully met from age ' + shortfall.age + ' (take-home drops to ' + fmtNum(shortfall.actualNetTakeHome) + ' a year). You could spend a little less, retire later, or save more.'
-                : 'You can spend ' + spendTxt + ' every year' + (infl ? ', rising with inflation' : '') + '.') + '</p>' +
-            (byAll ? '' : todayNote) +
-            (mc ? '<p class="hero-mc">🎲 <strong>' + Math.round(mc.successRate * 100) + '%</strong> of ' + mc.trials + ' simulated markets fund the plan.</p>' : '') +
-            judgeHtml +
-            '<div class="stat-grid">' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(sumRows('taxPaid')) + '</span><div class="stat-label">Total income tax</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + (sumRows('clawback') > 0 ? fmtCompact(sumRows('clawback')) : 'None') + '</span><div class="stat-label">OAS paid back</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(endBal) + '</span><div class="stat-label">Savings left at age ' + te.age + '</div></div>' +
-            '<div class="stat-card"><span class="stat-number">' + fmtCompact(estate) + '</span><div class="stat-label">Left to family after tax</div></div>' +
-            '</div>' +
-            '<p class="hero-foot">Retire at ' + p.targetAge + ' · QPP at ' + qppAge + ' · OAS at ' + oasAge + ' · amounts in ' + dollars + '</p>' +
-            '</div>' +
-            planSummaryHtml(rows, p, qppAge, oasAge, short ? shortfall.age : 0) +
-            '<div class="chart-card"><h3>Your savings over time</h3>' + balanceChartSvg(rows, short ? shortfall.age : null) +
-            '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>' +
-            retCalendarHtml(p, qppAge, oasAge) +
-            incomeMixHtml(rows, p) +
-            askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
-            estateCardHtml(te, estate, dollars) +
-            careCardHtml(rows, p);
-        setTimeout(resultCardsCollapsible, 0);
-
-        const cards = document.getElementById('yearCards');
-        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
-        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
-        setScheduleView(scheduleView);
-    }
-
-
-    // ---- Information pop-ups: long notes become a small "More info" button that opens a bottom sheet ----
-    // ---- Household mode: who pays each life event (blank = the person filling in this form pays all) ----
-    function hhPctVal(id) { const el = document.getElementById(id); if (!el || el.value === '') return null; const v = parseFloat(el.value); return isFinite(v) ? Math.min(100, Math.max(0, v)) : null; }
-    function hhSetPct(id, v) {
-        const el = document.getElementById(id); if (el) el.value = (v === null || v === undefined || v === '') ? '' : v;
-        const o = document.getElementById(id + 'O'); if (o) o.value = (v === null || v === undefined || v === '' || !isFinite(parseFloat(v))) ? '' : String(Math.round((100 - parseFloat(v)) * 100) / 100);
-    }
-    function hhEnsureEventPct() {
-        [['event', 'Amount'], ['recur', 'Amount']].forEach(k => {
-            for (let n = 1; n <= 10; n++) {
-                if (document.getElementById(k[0] + n + 'Pct')) continue;
-                const amt = document.getElementById(k[0] + n + k[1]), card = amt && amt.closest('.asset-row'); if (!card) continue;
-                const d = document.createElement('div'); d.className = 'hh-evpct'; d.hidden = true;
-                d.innerHTML = '<label for="' + k[0] + n + 'Pct">Share you pay (%)</label><input type="number" id="' + k[0] + n + 'Pct" min="0" max="100" step="any" placeholder="Blank = you pay all">'
-                    + '<label for="' + k[0] + n + 'PctO" class="hh-evo">Spouse / others (%)</label><input type="number" id="' + k[0] + n + 'PctO" min="0" max="100" step="any" placeholder="0">';
-                card.appendChild(d);
-                const mine = d.querySelector('#' + k[0] + n + 'Pct'), oth = d.querySelector('#' + k[0] + n + 'PctO'); let busy = false;
-                mine.addEventListener('input', () => { if (busy) return; const v = hhPctVal(mine.id); oth.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); });
-                oth.addEventListener('input', () => { const v = hhPctVal(oth.id); busy = true; mine.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); mine.dispatchEvent(new Event('input', { bubbles: true })); mine.dispatchEvent(new Event('change', { bubbles: true })); busy = false; });
-            }
+        // Solid lines where the government pensions start (they pay part of the spending, so withdrawals drop after them)
+        const startLine = (age) => { const i = list.findIndex(r => r.age === Math.round(age)); return i > 0 ? i : -1; };
+        const iQ = startLine(PA), iO = startLine(OA);
+        const marks = [];
+        if (iQ > 0 && iQ === iO) marks.push({ i: iQ, label: pn + ' + OAS start' });
+        else { if (iQ > 0) marks.push({ i: iQ, label: pn + ' starts' }); if (iO > 0) marks.push({ i: iO, label: 'OAS starts' }); }
+        marks.sort((m1, m2) => m1.i - m2.i);
+        const BW = 30, GAP = 5, padL = 6, padR = 6, padT = marks.length ? 44 : 24, padB = 22, H = 190;
+        const n = list.length, W = padL + padR + n * BW + (n - 1) * GAP;
+        const totals = list.map(r => ACCS.reduce((t, a) => t + Math.max(0, r[a[2]] || 0), 0));
+        const maxV = Math.max.apply(null, totals.concat([1]));
+        const plotH = H - padT - padB;
+        const used = ACCS.filter(a => list.some(r => Math.round(r[a[2]] || 0) > 0));
+        let bars = '';
+        list.forEach((r, i) => {
+            const x = padL + i * (BW + GAP);
+            let yBase = H - padB;
+            used.forEach(a => {
+                const v = Math.max(0, r[a[2]] || 0);
+                if (Math.round(v) <= 0) return;
+                const hh = Math.max(1, plotH * v / maxV);
+                yBase -= hh;
+                bars += '<rect x="' + x + '" y="' + yBase.toFixed(1) + '" width="' + BW + '" height="' + hh.toFixed(1) + '" fill="' + WD_COLORS[a[0]] + '"><title>' + a[1] + ': ' + fmtNum(v) + '</title></rect>';
+            });
+            bars += '<rect class="wd-hit" x="' + (x - GAP / 2) + '" y="0" width="' + (BW + GAP) + '" height="' + H + '" fill="transparent" style="cursor:pointer" role="button" tabindex="0" aria-label="Age ' + r.age + ': show the details" onclick="goToYear(' + Math.round(r.age) + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();goToYear(' + Math.round(r.age) + ')}"/>' +
+                '<text class="wd-total" x="' + (x + BW / 2) + '" y="' + (yBase - 5).toFixed(1) + '" font-size="10" font-weight="700" fill="#1e293b" text-anchor="middle">' + (totals[i] > 0 ? fmtCompact(totals[i]) : '–') + '</text>' +
+                '<text x="' + (x + BW / 2) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="middle">' + r.age + '</text>';
         });
-        const st = document.querySelector('.question-step[data-step="7"]');
-        if (st && !document.getElementById('hhEvNote')) {
-            const nt = document.createElement('span'); nt.className = 'note-text hh-evpct'; nt.id = 'hhEvNote'; nt.hidden = true;
-            nt.textContent = 'For each event, enter the % you pay. The other box shows the rest (spouse or others) and adjusts with it. Leave it blank and you pay all of it. Only your share is counted in your plan.';
-            const head = st.querySelector('.step-head'); if (head) head.insertAdjacentElement('afterend', nt); else st.insertBefore(nt, st.firstChild);
-            const ob = document.createElement('div'); ob.className = 'hh-evopt'; ob.id = 'hhEvOpt'; ob.hidden = true;
-            ob.innerHTML = '<button type="button" class="secondary" onclick="hhRecommendEvents()">Recommend an optimized split of these events</button><div class="exp-rec" id="hhEvRec"></div>';
-            nt.insertAdjacentElement('afterend', ob);
-        }
-    }
-    function hhShareEvents(A, B) {   // returns {a: {events, recurringEvents}, b: {...}}: each event split between the two plans
-        const dB = Math.round((B.currentAge || 0) - (A.currentAge || 0));
-        const pc = e => (e.pct === null || e.pct === undefined || e.pct === '' || !isFinite(parseFloat(e.pct))) ? 100 : Math.min(100, Math.max(0, parseFloat(e.pct)));
-        const out = { a: { events: [], recurringEvents: [] }, b: { events: [], recurringEvents: [] } };
-        const go = (src, dstOwn, dstOther, shift, key) => (src[key] || []).forEach(e => {
-            if (!(e && e.amount > 0)) return;
-            const mine = Math.round(e.amount * pc(e)) / 100, rest = Math.round((e.amount - mine) * 100) / 100;
-            if (mine > 0) dstOwn[key].push(Object.assign({}, e, { amount: mine, _full: e.amount, _share: pc(e) }));
-            if (rest > 0) {
-                const o = Object.assign({}, e, { amount: rest, _full: e.amount, _share: 100 - pc(e) });
-                if (key === 'events') o.age = e.age + shift; else { o.startAge = e.startAge + shift; o.endAge = e.endAge + shift; }
-                dstOther[key].push(o);
-            }
+        marks.forEach((m, k) => {
+            const lx = padL + m.i * (BW + GAP) - GAP / 2;
+            const near = lx > W - 110;
+            bars += '<line x1="' + lx + '" y1="' + (k % 2 ? 30 : 16) + '" x2="' + lx + '" y2="' + (H - padB) + '" stroke="#0f172a" stroke-width="2"/>' +
+                '<text x="' + (near ? lx - 4 : lx + 4) + '" y="' + (k % 2 ? 38 : 24) + '" font-size="10" font-weight="700" fill="#0f172a" text-anchor="' + (near ? 'end' : 'start') + '">' + m.label + '</text>';
         });
-        ['events', 'recurringEvents'].forEach(key => { go(A, out.a, out.b, dB, key); go(B, out.b, out.a, -dB, key); });
-        return out;
+        const legend = used.map(a => '<span class="wd-key"><i style="background:' + WD_COLORS[a[0]] + '"></i><span>' + a[1] + '</span></span>').join('');
+        return '<div class="wd-chart"><div class="wd-scroll"><svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Withdrawals by account for each year of the plan, ages ' + list[0].age + ' to ' + list[n - 1].age + '">' +
+            '<line x1="0" y1="' + (H - padB) + '" x2="' + W + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' + bars + '</svg></div>' +
+            '<div class="wd-legend">' + legend + '</div><div class="ps-note">Each bar is one year (the age is under it): what you take out, by account. The amount above each bar is the total for that year. Tap a bar to jump to that year’s details. Swipe sideways to see every year.</div>' + (marks.length ? '<div class="ps-note">The solid lines show when QPP and OAS start: after that, these pensions pay part of your spending, so your accounts pay less.</div>' : '') + '</div>';
     }
-    hhEnsureEventPct();
-    // ---- Household mode: you and a spouse each fill in the SAME form separately; results merge them ----
-    // HH.me / HH.spouse hold each person's full profile. The form shows one of them (HH.who). Household settings
-    // (spending, inflation, returns) live in HH.me and are greyed out in the spouse's view. Each person's plan runs as a
-    // normal single-person plan on their share of the household spending; the Household tab only adds the two together.
-    var HH = { me: null, spouse: null, who: 'me', split: '', visited: false, view: 'house', plans: null, prof: null, shareMe: 50, shareAuto: 50, expShare: null, legacy: '', names: { me: '', sp: '' } };
-    var hhActiveProfile = null;
-    var HH_KEYS = ['name', 'spendFrequency', 'spendAmount', 'expenseOn', 'expenseFreq', 'expenseItems', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars',
-        'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn', 'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'portfolioStats', 'customSeqType', 'customFallbackReturn'];
-    var HH_IDS = ['spendFrequency', 'spendAmount', 'inflationMode', 'inflationPct', 'returnBasis', 'showRealDollars', 'returnPre', 'returnModel', 'returnPost', 'mcAvgReturn',
-        'mcVolatility', 'mcVolSource', 'mcVolBasis', 'mcRepeatable', 'customSeqType', 'customFallbackReturn', 'calcMode', 'profileName'];
-    (function () {
-        const st = document.createElement('style');
-        st.textContent = '.hh-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 10px;padding:8px 10px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe;font-size:13px;color:#1e3a8a}'
-            + '.hh-bar[hidden]{display:none}.hh-bar .hh-seg{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid #93c5fd;background:#fff;color:#1e3a8a;font-weight:700;box-shadow:none}.hh-bar .hh-seg.active{background:#1e3a8a;color:#fff;border-color:#1e3a8a}'
-            + '.hh-bar .hh-note{flex:1 1 100%;font-size:12px;line-height:1.4;color:#475569}.hh-bar .hh-note span{display:block}'
-            + '.hh-names[hidden]{display:none}#hhTabs[hidden],#hhPanel[hidden]{display:none}.hh-hide{display:none !important}'
-            + '.hh-cards{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.hh-card{flex:1 1 30%;min-width:96px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;padding:8px 10px}.hh-card small{display:block;color:#64748b;font-size:11px}.hh-card b{display:block;font-size:17px;color:#0f172a}.hh-card span{font-size:11px;color:#64748b}'
-            + '.hh-split{margin:8px 0}.hh-split input{width:110px;display:inline-block;margin:0 6px}.hh-status{margin:4px 0;font-size:13px}'
-            + '.hh-tablewrap{overflow-x:auto;margin:8px 0}.hh-table{border-collapse:collapse;width:100%;min-width:640px;font-size:12px}.hh-table th,.hh-table td{border-bottom:1px solid #e2e8f0;padding:5px 6px;text-align:right;vertical-align:top}.hh-table th{background:#f1f5f9;position:sticky;top:0}.hh-table td:first-child,.hh-table th:first-child{text-align:left}.hh-table td small{display:block;color:#64748b;font-size:10.5px;white-space:nowrap}.hh-table td small i{font-style:normal}.hh-table tr.hh-short td{background:#fff7ed}'
-            + '#expSheet .exp-row .ep{flex:0 0 62px}#expSheet .exp-row .ep2{display:flex;gap:6px;flex:1 1 100%;min-width:0}#expSheet .ep2 label{display:flex;flex-direction:column;font-size:11px;margin:0;flex:1 1 0;min-width:0;color:#475569}#expSheet .ep2 .ep{flex:1 1 auto;width:100%;margin:0}#expSheet .exp-note[hidden]{display:none}.hh-evopt[hidden],.hh-evpct[hidden]{display:none}.hh-evopt{margin:6px 0}#expSheet .exp-tot[hidden]{display:none}#expSheet .exp-rec{font-size:13px;color:#1e3a8a;margin:6px 0}';
-        document.head.appendChild(st);
-    })();

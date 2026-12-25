@@ -1,4 +1,29 @@
-[index.html lines 2693-3039; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2695-3023; generated piece: copy FIND text from here; the change file names index.html]
+    function oneTapRulesState(today) {
+        const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
+        const newer = saved && String(def.verifiedDate || '') > String(cur.verifiedDate || '');
+        return { saved: saved, newer: newer, inWindow: rulesUpdateWindow(today || new Date()), def: def.verifiedDate, cur: cur.verifiedDate,
+                 active: newer && rulesUpdateWindow(today || new Date()) };
+    }
+    function oneTapRulesRender() {
+        const box = document.getElementById('oneTapRules');
+        if (!box) return;
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, st = oneTapRulesState();
+        let msg;
+        if (!st.saved) msg = fr ? 'Vous utilisez déjà les règles officielles intégrées au planificateur (datées du <span style="white-space:nowrap">' + st.def + '</span>). Rien à faire.'
+                                : 'You already use the official rules built into the planner (dated <span style="white-space:nowrap">' + st.def + '</span>). Nothing to do.';
+        else if (st.active) msg = fr ? 'De nouvelles règles officielles sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Vos règles sur cet appareil datent du <span style="white-space:nowrap">' + st.cur + '</span>. Touchez le bouton pour passer aux nouvelles.'
+                                     : 'Newer official rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The rules on this device are dated <span style="white-space:nowrap">' + st.cur + '</span>. Tap the button to switch to the new ones.';
+        else if (st.newer) msg = fr ? 'Des règles plus récentes sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Le bouton s’active du 12 décembre au 31 mars; vous pouvez aussi utiliser « Rétablir les valeurs par défaut » plus bas.'
+                                    : 'Newer rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The button is active from December 12 to March 31; you can also use the reset to defaults further down.';
+        else msg = fr ? 'Vos règles sur cet appareil (datées du <span style="white-space:nowrap">' + st.cur + '</span>) sont aussi récentes que celles intégrées (<span style="white-space:nowrap">' + st.def + '</span>). Les règles de la nouvelle année sont ajoutées après leur publication par les gouvernements (vérification le 12 décembre et le 12 janvier).'
+                      : 'The rules on this device (dated <span style="white-space:nowrap">' + st.cur + '</span>) are as new as the built-in ones (<span style="white-space:nowrap">' + st.def + '</span>). The new year\'s rules are added after the governments publish them (checked December 12 and January 12).';
+        box.innerHTML = '<h4>' + (fr ? 'Mettre à jour en une touche' : 'Update in one tap') + '</h4>' +
+            '<p class="note-text" id="oneTapMsg" style="margin:0 0 10px">' + msg + '</p>' +
+            '<button type="button" class="save-btn" id="oneTapBtn" onclick="oneTapRulesApply()"' + (st.active ? '' : ' disabled style="opacity:.5;cursor:default"') + '>' +
+            (fr ? 'Utiliser les règles officielles les plus récentes' : 'Use the newest official rules') + '</button>' +
+            '<p class="note-text" style="margin:10px 0 0;font-size:12px">' + (fr ? 'Ou, en tout temps, utilisez le copier-coller avec une IA ci-dessous.' : 'Or, at any time, use the copy and paste with an AI below.') + '</p>';
+    }
     function oneTapRulesApply() {
         if (!oneTapRulesState().active) return;
         resetTaxRulesToDefault();
@@ -303,46 +328,3 @@
             return (useSpouse && spouseAgeReached !== null && spouseAgeReached !== undefined && isFinite(spouseAgeReached)) ? Math.min(own, spouseAgeReached - 1) : own;
         }
         // Minimum owed for one calendar year. startBal = the RRIF balance on January 1 (never includes this year's transfers).
-        function rrifMinimumDue(startBal, factor, openedThisYear) {
-            return openedThisYear ? 0 : Math.max(0, startBal || 0) * factor;
-        }
-        function rrspMustMature(ageReached) { return ageReached >= RRSP_MATURITY_AGE; }
-        function daysBetween(isoA, isoB) {
-            const a = Date.parse(isoA), b = Date.parse(isoB);
-            return (isFinite(a) && isFinite(b)) ? Math.round((b - a) / 86400000) : null;
-        }
-        const WORST = { blocked: 3, confirm: 2, eligible: 1 };
-        function join(list) {
-            const st = list.reduce((m, x) => WORST[x.status] > WORST[m] ? x.status : m, 'eligible');
-            return { status: st, reasons: list.filter(x => x.status === st || x.status !== 'eligible').map(x => x.reason).filter(Boolean) };
-        }
-        // One-time federal RLIF unlocking. s: {jurisdiction:'federal'|'quebec', ageReached, used, pct, hasSpouse:'yes'|'no'|'',
-        // spouseAttest:'yes'|'', depositDate, unlockDate (ISO yyyy-mm-dd)}. Never infers the 60-day window from ages.
-        function rlifUnlockCheck(s) {
-            const c = [];
-            if (s.jurisdiction === 'quebec') c.push({ status: 'blocked', reason: 'Quebec-regulated locked-in money cannot use the federal RLIF unlocking.' });
-            if (!(s.ageReached >= 55)) c.push({ status: 'blocked', reason: 'Available only from the calendar year you turn 55.' });
-            if (s.used) c.push({ status: 'blocked', reason: 'The one-time unlocking was already used for this RLIF.' });
-            if (!(s.pct > 0)) c.push({ status: 'blocked', reason: 'No share chosen.' });
-            else if (s.pct > 50) c.push({ status: 'blocked', reason: 'Over the 50% cap (of the RLIF value on the transfer date).' });
-            if (s.hasSpouse !== 'yes' && s.hasSpouse !== 'no') c.push({ status: 'confirm', reason: 'Confirm whether you have a spouse or common-law partner (their signed attestation is needed).' });
-            else if (s.hasSpouse === 'yes' && s.spouseAttest !== 'yes') c.push({ status: 'confirm', reason: 'Your spouse or partner must sign the consent attestation: tick it once you have it.' });
-            const d = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
-            if (d === null) c.push({ status: 'confirm', reason: 'Enter the date money first goes into the RLIF and the date you will unlock (must be within 60 days).' });
-            else if (d < 0 || d > 60) c.push({ status: 'blocked', reason: 'Outside the 60-day window (' + d + ' days after the first deposit).' });
-            return join(c);
-        }
-        // Bell DC pension. s: {balance, funded (true when contributions will build a balance), confirmed:'on'|'', exitDate, dest:'lif'|'annuity'|'cash'|'rrsp'|'rrif'|''}
-        function bellExitCheck(s) {
-            if (!(s.balance > 0 || s.funded)) return { status: 'blocked', reasons: ['No Bell DC balance.'] };
-            const c = [];
-            if (s.dest === 'rrsp' || s.dest === 'rrif') c.push({ status: 'blocked', reason: 'There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.' });
-            if (s.confirmed !== 'on') c.push({ status: 'confirm', reason: 'Ask the plan administrator whether you can leave the pension, from what date, and into what (LIRA/LIF or an annuity).' });
-            else if (!s.exitDate) c.push({ status: 'confirm', reason: 'Enter the date the administrator confirmed.' });
-            return join(c);
-        }
-        // ---- Federal unlock as an exact route: source account -> its own RLIF -> a NAMED regular RRSP or RRIF of the same owner ----
-        // Destination values: 'rrsp:existing', 'rrsp:new', 'rrif:existing', 'rrif:new'. Anything else is a legacy or blank setting.
-        const ROUTE_DESTS = { 'rrsp:existing': { type: 'rrsp', isNew: false, label: 'your existing RRSP' }, 'rrsp:new': { type: 'rrsp', isNew: true, label: 'a new RRSP' },
-            'rrif:existing': { type: 'rrif', isNew: false, label: 'your existing RRIF' }, 'rrif:new': { type: 'rrif', isNew: true, label: 'a new RRIF' } };
-        const LEGACY_DESTS = { pool: 1, rrsp: 1, rrif: 1 };
