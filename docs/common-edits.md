@@ -271,3 +271,13 @@ Change a rule (60-day window, 50% cap, gates, status text) only in `ACCT_RULES.r
 **Recipe 26b: a locked-in account's minimum.** Each account (new LIF, held LIF, RLIF) has its own `forced*` line in `runSimulation`, its own `lockMin*` row field, timeline event and ledger kind. Never pool minimums; never let the LIRA or Bell pension draw without a supported move. Run `scripts/test_rlif_route.py`, `test_lif_limits.py`, `test_rrif_rrsp.py`.
 
 **Recipe 26c: Bell wording or gates.** Bell facts live in `bellAccess` (reason text), `bellIncome.reason`, the Step 2 notes and `ptAccountMoves` (`bellMove`). Keep them consistent with the engine: Bell never draws or opens a LIF. Run `test_rrif_rrsp.py` and `test_rlif_route.py`.
+
+**Recipe 26d: a Bell assumption number.** Any new Bell number must carry the label 'Assumed, pending Bell confirmation' wherever it shows (Results panel, year cards, timeline, CSV, audit export) and must stay out of ranking. Never write an assumed age, date or election into the Bell fields. Run `scripts/test_bell_illustration.py` and `scripts/test_rlif_route.py`.
+
+Adding a Bell figure to the comparison panel: compute it in `bellRunSummary` from the display-scaled rows (never from raw `scheduleRows`), print it with the `dollarsTxt` basis, and add it to the FIX 1 list in `scripts/test_bell_illustration.py`.
+
+Adding a new Bell run or case: decide whether a confirmed dated route may execute in it (normally not: set `__bellNoRoute`), keep it out of the dated forecast, and add a column to the comparison panel only through `dcell`/`hasDated` in `bellRenderResults`.
+
+Any test that expects a real Bell route to move money must answer the spouse question (`rlifHasSpouse='no'`, or 'yes' with `rlifSpouseAttest='yes'`). In tests, date inputs keep their last value: set every date field explicitly.
+
+Adding another date field to the profile: use `setDateField`/`getDateField` and add its id to the listener regex that clears the invalid marker, otherwise a loaded impossible date is silently dropped by the browser.

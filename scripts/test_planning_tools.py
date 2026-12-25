@@ -125,7 +125,7 @@ with sync_playwright() as pw:
 
     # 6c0. headline has a status icon (tick, X or !)
     ico = pg.evaluate("(() => { const i = document.querySelector('.hero h2.hero-h svg.hero-ico'); return i ? i.getAttribute('aria-label') : null; })()")
-    check(ico in ('Money lasts', 'Money runs out', 'Some risk'), 'headline icon missing: %s' % ico)
+    check(ico in ('Money lasts', 'Spendable income falls short', 'Some risk'), 'headline icon missing: %s' % ico)
 
     # 6d. Load scenario menu row is greyed out when nothing is saved; delete offers device-only or device and cloud
     pg.evaluate("localStorage.removeItem('csl_all_profiles_v2026'); localStorage.removeItem('qcrp_profiles_v1'); localStorage.removeItem('onrp_profiles_v1'); window.awrCloudReady = false; refreshLoadItem()")

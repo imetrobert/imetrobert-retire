@@ -18,7 +18,7 @@ BASE = dict(calcMode='single', alreadyRetired=True, spendFrequency='monthly', sp
  ftqBalance=0, ownPensionAnnual=0, otherIncOn=False, otherIncAmt=0, inflationMode='none', returnPre=0, returnPost=0, returnModel='flat',
  lifeExpectancy=90, livesAlone='yes', events=[], recurringEvents=[], extraRegAmt=0, tfsaMaxMode='off', qppMonthlyAmt=0, cppMonthlyAmt=0,
  oasMonthlyAmt=0, gisOn='off', lifMaxPct=0, tfsaSkipLossYears='off', rrifAlready='off', rrifConvList=[])
-ROUTE = dict(BASE, bellDcBalance=300000, liraBalance=80000, liraJurisdiction='federal', bellExitConfirmed='on', bellExitDate='%d-01-01' % Y,
+ROUTE = dict(BASE, rlifHasSpouse='no', bellDcBalance=300000, liraBalance=80000, liraJurisdiction='federal', bellExitConfirmed='on', bellExitDate='%d-01-01' % Y,
  rlifUnlockEnabled=True, rlifUnlockAge=60, rlifUnlockAgeEntered=60, rlifUnlockPct=50, rlifSrc='bell', rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y)
 JS = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const r=lastFinalRun;
  const csv=acctMovesCsv(), sched=buildScheduleCsv('summary');
