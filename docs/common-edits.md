@@ -281,3 +281,5 @@ Adding a new Bell run or case: decide whether a confirmed dated route may execut
 Any test that expects a real Bell route to move money must answer the spouse question (`rlifHasSpouse='no'`, or 'yes' with `rlifSpouseAttest='yes'`). In tests, date inputs keep their last value: set every date field explicitly.
 
 Adding another date field to the profile: use `setDateField`/`getDateField` and add its id to the listener regex that clears the invalid marker, otherwise a loaded impossible date is silently dropped by the browser.
+
+Recipe: a new RRIF strategy. Add it to `RRIF_STRATS`, give `rrifStratAmount` (and `rrifRecommendCompute`) its rule, keep it to RRSP money, and add its fixture to `scripts/test_rrif_recommend.py`. Do not run it when a Bell/RLIF route ends in an RRSP or RRIF.

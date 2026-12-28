@@ -754,11 +754,21 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                         </div>
                         <span class="note-text">The balance above is your RRSP and RRIF together. Leave the RRIF balance blank if all of it is the RRIF (how earlier plans were saved). Type 0 for an open RRIF with nothing in it yet: money you move later joins it and does not start a new minimum clock. The opening year only matters if it is this year: a RRIF has no minimum in the year it is opened.</span>
                     </div>
+                    <div id="rrifRecLine" style="margin-top:8px;">
+                        <label style="display:flex; align-items:center; gap:8px;">
+                            <input type="checkbox" id="rrifRecommend" style="width:auto; margin:0;" checked onchange="rrifUi()">
+                            <span>Let the planner recommend whether and when to convert my RRSP to a RRIF</span>
+                        </label>
+                        <div id="rrifRecText" class="note-text" style="display:block;">No RRIF is declared, so the planner will recommend whether and when to convert. It tests four strategies on your own plan and shows the comparison in Results. Turn the box off only if you want to type your own conversions.</div>
+                        <input type="hidden" id="rrifStrategyPick" value="">
+                    </div>
                     <div id="rrifConvFields">
+                        <div id="rrifConvOwn">
                         <label>Move money from your RRSP into a RRIF</label>
                         <div id="rrifConvRows"></div>
-                        <button type="button" class="secondary" onclick="rrifAddRow()">+ Add a conversion</button>
+                        <button type="button" class="secondary" id="rrifAddBtn" onclick="rrifAddRow()">+ Add a conversion</button>
                         <span class="note-text">Each row moves money at the age you choose (tax-free, it is not income). Leave the amount empty to move everything that is left. You can add several, for example some at 65 and the rest at 68. Whatever is still an RRSP becomes a RRIF in the year you turn 71 (the legal deadline), so with no rows everything converts at 71.</span>
+                        </div>
                     </div>
                     <label for="workIncomeAmt" style="margin-top:10px;">Employment income each year until you retire (today's dollars)</label>
                     <input type="number" id="workIncomeAmt" value="" step="5000" min="0" placeholder="Needed only if money moves before you retire">
@@ -1288,6 +1298,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
             <div id="bellIllusBanner"></div>
             <div id="heroSummary"></div>
             <div id="bellIllusCard"></div>
+            <div id="rrifRecCard"></div>
             <details class="tipbox resultnote"><summary>ⓘ More about this result</summary><div><div id="deficitReportBanner"></div>
             <div id="mcReportBanner"></div></div></details>
 
@@ -2331,7 +2342,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v38-fix4 (Bell: an invalid loaded route date survives the profile-to-form handoff so the engine validates it; Bell: full calendar-date validation and ordering in the provisional route, honest headings for a blocked dated route, spouse attestation gates the real dated route; Bell: provisional route honours entered dates, confirmed dated route runs only in its own forecast, hero and Deficit Warning follow the dollars switch, Monte Carlo label matches Repeatable; Bell estimate: the display switch sets the dollars shown, Bell proxy cap ignores the LIF override, own markets per Monte Carlo run; Bell income assumptions: planning estimate beside the conservative case, provisional Bell unlock opt-in, Spendable income falls short wording, legacy $0 unlock is Not modelled; builds on v37 account routes';
+    const APP_VERSION = 'v39 (RRIF conversion recommendations: the planner tests four strategies itself and runs the best; Bell: an invalid loaded route date survives the profile-to-form handoff so the engine validates it; Bell: full calendar-date validation and ordering in the provisional route, honest headings for a blocked dated route, spouse attestation gates the real dated route; Bell: provisional route honours entered dates, confirmed dated route runs only in its own forecast, hero and Deficit Warning follow the dollars switch, Monte Carlo label matches Repeatable; Bell estimate: the display switch sets the dollars shown, Bell proxy cap ignores the LIF override, own markets per Monte Carlo run; Bell income assumptions: planning estimate beside the conservative case, provisional Bell unlock opt-in, Spendable income falls short wording, legacy $0 unlock is Not modelled; builds on v37 account routes';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -2952,6 +2963,13 @@ The numbers in that example are placeholders from a prior year — replace every
     function rrifUi() {
         const a = document.getElementById('rrifAlready'), f = document.getElementById('rrifConvFields'), x = document.getElementById('rrifExistFields'), b = document.getElementById('rrifOpenBal');
         if (x && a) x.style.display = a.checked ? 'block' : 'none';
+        // v39: with no RRIF declared and no conversion typed, the planner recommends; the typed-conversion rows show only when they exist, a RRIF is declared, or the recommendation is turned off.
+        const rec = document.getElementById('rrifRecommend'), line = document.getElementById('rrifRecLine'), own = document.getElementById('rrifConvOwn'), txt = document.getElementById('rrifRecText');
+        const nRows = document.querySelectorAll('#rrifConvRows .rrif-row').length, declared = !!(a && a.checked);
+        const showOwn = nRows > 0 || declared || !!(rec && !rec.checked);
+        if (own) own.style.display = showOwn ? 'block' : 'none';
+        if (line) line.style.display = declared ? 'none' : 'block';
+        if (txt) txt.style.display = (rec && rec.checked && !showOwn) ? 'block' : 'none';
         // With a RRIF open and its balance left blank, all of the balance is the RRIF and there is nothing to convert.
         if (a && f) f.style.display = (a.checked && b && b.value === '') ? 'none' : 'block';
     }
@@ -2965,8 +2983,9 @@ The numbers in that example are placeholders from a prior year — replace every
         d.querySelector('.rc-age').value = age > 0 ? age : 65;
         d.querySelector('.rc-amt').value = amt > 0 ? amt : '';
         box.appendChild(d);
+        rrifUi();
     }
-    function rrifDelRow(btn) { const r = btn.closest('.rrif-row'); if (r) r.remove(); }
+    function rrifDelRow(btn) { const r = btn.closest('.rrif-row'); if (r) r.remove(); rrifUi(); }
     function rrifRowsRead() {
         return Array.from(document.querySelectorAll('#rrifConvRows .rrif-row')).map(r => ({
             age: Math.min(71, Math.max(55, parseFloat(r.querySelector('.rc-age').value) || 65)),
@@ -2985,6 +3004,152 @@ The numbers in that example are placeholders from a prior year — replace every
         return (l || []).map(e => ({ age: Math.min(71, Math.max(55, parseFloat(e.age) || 71)), amt: Math.max(0, parseFloat(e.amt) || 0) }))
             .filter(e => e.age < 71 || e.amt > 0).sort((a, b) => a.age - b.age);
     }
+    // ---- v39: RRIF conversion strategies the planner tests itself ----
+    const RRIF_STRATS = [
+        { key: 'a', name: 'No early conversion', how: 'Your RRSP stays an RRSP until the end of the year you turn 71 (the legal deadline), then becomes a RRIF.' },
+        { key: 'b', name: 'Use the pension income amount from 65', how: 'From age 65 (or retirement if later), move just enough into a RRIF each year that its yearly minimum fills the federal pension income amount.' },
+        { key: 'c', name: 'Staged conversions (RRSP melt-down)', how: 'From retirement to 70, each year move RRSP money into a RRIF and take it out as income, sized to fill the tax bracket you are already in without reaching the next one.' },
+        { key: 'd', name: 'Convert everything at retirement', how: 'Move the whole RRSP into a RRIF in your first retirement year.' }
+    ];
+    // How much RRSP money a strategy moves into a RRIF this year (a tax-free switch). A RRIF owes its minimum from the year after it opens, so the amount is sized on next year's minimum factor.
+    function rrifStratAmount(st, age, firstAge, avail, rrifPart, rules) {
+        if (!st || !(avail > 0.5) || age >= 71) return 0;
+        if (st.kind === 'd') return age >= firstAge ? avail : 0;
+        if (st.kind === 'c') { if (age < firstAge) return 0; return Math.max(0, Math.min(avail, (st.plan && st.plan[age]) || 0)); }
+        const f = rrifMinFactor(age + 1, rules); if (!(f > 0)) return 0;
+        let want = 0;
+        if (st.kind === 'b') { if (age < Math.max(65, firstAge)) return 0; want = (rules.fedPensionAmountMax || 0) / f; }
+        else return 0;
+        return Math.max(0, Math.min(avail, want - rrifPart));
+    }
+    var lastRrifRec = null;
+    // One strategy run, summarised on one dollar basis (real = today's dollars, every row scaled like the year-by-year figures).
+    function rrifStratSummary(run, p, real) {
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const annualT = getAnnualNetNeed(p);
+        const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualT) + (r.eventTotalThisYear || 0)) * 0.98) || null;
+        const last = rows[rows.length - 1] || {};
+        const bal = r => (r.simRrsp || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0) + (r.simRlifUnlocked || 0) + (r.rlifAcctBal || 0) + (r.lifHeldBal || 0) + (r.simBellBal || 0);
+        const moves = rows.filter(r => (r.rrifConvThisYear || 0) > 0.5);
+        const firstAge = moves.length ? moves[0].age : null;
+        return {
+            tax: rows.reduce((t, r) => t + (r.taxPaid || 0) + (r.clawback || 0), 0), spend: rows.reduce((t, r) => t + (r.actualNetTakeHome || 0), 0),
+            shortAge: sh ? sh.age : null, endBalance: bal(last), endAge: last.age || null, real: !!real,
+            moveCount: moves.length, moveTotal: moves.reduce((t, r) => t + r.rrifConvThisYear, 0), firstMoveAge: firstAge, firstMoveYear: moves.length ? moves[0].year : null,
+            years: rows.filter(r => firstAge !== null && r.age >= firstAge).map(r => ({ age: r.age, year: r.year, conv: r.rrifConvThisYear || 0, opened: !!r.rrifOpenedThisYear, bal: r.simRrifPart || 0, min: r.rrifMin || 0 }))
+        };
+    }
+    // The melt-down plan: from the no-early-conversion run, the room left in the bracket the person is already in (lower brackets only, and never past the OAS clawback line).
+    function rrifMeltPlan(run, rules) {
+        const plan = {}, ceilOf = {};
+        const tops = (rules.fedBrackets || []).concat(rules.qcBrackets || []).map(b => b.upTo).filter(v => isFinite(v) && v > 0).sort((a, b) => a - b);
+        const lowLimit = (rules.fedBrackets && rules.fedBrackets[1]) ? rules.fedBrackets[1].upTo : 0;
+        run.scheduleRows.forEach(r => {
+            const idx = r.inflationIndex || 1, t = r.splitBase || 0;
+            let ceil = tops.map(v => v * idx).find(v => v > t + 1);
+            if (ceil === undefined || ceil > lowLimit * idx + 1) { plan[r.age] = 0; return; }
+            const claw = (rules.oasClawbackThreshold || 0) * idx;
+            if (claw > t && claw < ceil) ceil = claw;
+            plan[r.age] = Math.max(0, ceil - t) * 0.95; ceilOf[r.age] = ceil;
+        });
+        return { plan: plan, room: Object.assign({}, plan), ceil: ceilOf };
+    }
+    function rrifRecommendCompute(p0, q, o, rules) {
+        if (p0.rrifRecommend === 'off' || p0.currentAge >= 71 || !(p0.currentRrsp > 0 || p0.contribRrsp > 0)) return null;
+        const note = t => ({ eligible: false, note: t });
+        if (rrifConvListOf(p0).length) return note('You entered your own conversions, so they are used exactly as typed and no recommendation is made for that money.');
+        if (p0.rrifAlready === 'on') return note('You already have a RRIF open, so the planner keeps your set-up and makes no conversion recommendation.');
+        const toRrsp = v => /^(rrsp|rrif)/.test(String(v || ''));
+        if ((p0.rlifUnlockEnabled && p0.rlifUnlockPct > 0 && toRrsp(p0.rlifDest)) || (p0.bellProvOptIn === 'on' && toRrsp(p0.bellProvDest)))
+            return note('A Bell or RLIF unlock route that ends in an RRSP or RRIF is switched on, so no conversion recommendation is made. That keeps those routes exactly as you set them.');
+        const matched = p0.returnModel === 'montecarlo';   // every strategy sees the same market path, so the comparison is fair
+        const run = spec => withRepeatableRandom(matched, () => runSimulation(Object.assign({}, p0, spec ? { __rrifStrat: spec } : {}), q, o, rules, false));
+        const specs = { a: null, b: { kind: 'b' }, d: { kind: 'd' } }, runs = {};
+        runs.a = run(null); runs.b = run(specs.b); runs.d = run(specs.d);
+        const skipC = (p0.extraRegAmt || 0) > 0;   // the person already takes out an extra amount each year: staging would double it
+        if (!skipC) {
+            const mp = rrifMeltPlan(runs.a, rules);
+            specs.c = { kind: 'c', plan: mp.plan }; runs.c = run(specs.c);
+            // Refinement. Taking money out also trims the regular withdrawals, so the first pass fills only part of the room. A second pass at 3x gives a second point on each
+            // year's income-added curve, a secant step then aims at the room, and only a plan under which no staged year reaches past its bracket top is kept (else the safer one).
+            const A = {}, byAge = r => { const m = {}; r.scheduleRows.forEach(w => { m[w.age] = w; }); return m; };
+            runs.a.scheduleRows.forEach(w => { A[w.age] = w; });
+            const addedBy = r => { const m = byAge(r), d = {}; Object.keys(mp.plan).forEach(k => { d[k] = (m[k] && A[k]) ? m[k].splitBase - A[k].splitBase : 0; }); return d; };
+            const okPlan = r => !r.scheduleRows.some(w => mp.plan[w.age] > 0 && mp.ceil[w.age] && w.splitBase > mp.ceil[w.age] + 1);
+            const x1 = mp.plan, d1 = addedBy(runs.c);
+            const x2 = {}; Object.keys(x1).forEach(k => { x2[k] = x1[k] * 3; });
+            const r2 = run({ kind: 'c', plan: x2 }), d2 = addedBy(r2);
+            const x3 = {}; Object.keys(x1).forEach(k => {
+                const sl = (d2[k] - d1[k]) / (x2[k] - x1[k] || 1);
+                x3[k] = (x1[k] > 0 && sl > 0.05) ? Math.max(x1[k], Math.min(x2[k], x1[k] + (mp.room[k] - d1[k]) / sl)) : x1[k];
+            });
+            const r3 = run({ kind: 'c', plan: x3 });
+            if (okPlan(r3)) { specs.c = { kind: 'c', plan: x3 }; runs.c = r3; }
+            else if (okPlan(r2)) { specs.c = { kind: 'c', plan: x2 }; runs.c = r2; }
+        }
+        const keys = ['a', 'b', 'c', 'd'].filter(k => runs[k]), real = {};
+        keys.forEach(k => { real[k] = rrifStratSummary(runs[k], p0, true); });
+        const sOf = x => x.shortAge === null ? 1e9 : x.shortAge;
+        const better = (x, y) => sOf(x) !== sOf(y) ? sOf(x) > sOf(y) : x.tax < y.tax;
+        let win = 'a';
+        ['b', 'c', 'd'].filter(k => runs[k]).forEach(k => { if (better(real[k], real[win])) win = k; });
+        if (win !== 'a' && sOf(real[win]) === sOf(real.a) && (real.a.tax - real[win].tax) < Math.max(500, 0.005 * real.a.tax)) win = 'a';   // a saving that small is not worth the extra moves
+        else if (win !== 'a') {   // near-ties with the leader (within $500, same shortfall age): the one with the fewest moves
+            const lead = real[win], tied = keys.filter(k => k !== 'a' && sOf(real[k]) === sOf(lead) && real[k].tax - lead.tax <= 500);
+            tied.sort((x, y) => real[x].moveCount - real[y].moveCount || real[x].tax - real[y].tax); win = tied[0] || win;
+        }
+        const pickOk = keys.indexOf(p0.rrifStrategyPick) >= 0;
+        return { eligible: true, winner: win, active: pickOk ? p0.rrifStrategyPick : win, picked: pickOk, specs: specs, runs: runs, keys: keys, skippedC: skipC, matched: matched, token: ++rrifRecToken };
+    }
+    var rrifRecToken = 0;
+    function rrifPickStrategy(k) {
+        const el = document.getElementById('rrifStrategyPick'); if (el) el.value = k || '';
+        calculateRetirementPlan();
+    }
+    function rrifRenderResults(p) {
+        const card = document.getElementById('rrifRecCard'); if (!card) return;
+        card.innerHTML = '';
+        const R = lastRrifRec; if (!R) return;
+        const esc = bellEsc;
+        if (!R.eligible) { card.innerHTML = '<div class="tax-rules-box" id="rrifRecBox" style="border-left:3px solid #64748b;"><h4>RRSP to RRIF</h4><p class="note-text" style="display:block;">' + esc(R.note) + '</p></div>'; return; }
+        const inflOn = (p.inflationMode || 'none') !== 'none', real = !!p.showRealDollars && inflOn;
+        const dollarsTxt = inflOn ? (real ? "today's dollars" : 'future dollars') : "today's dollars";
+        const money = v => fmtNum(v || 0);
+        const S = {}; RRIF_STRATS.filter(st => R.runs[st.key]).forEach(st => { S[st.key] = rrifStratSummary(R.runs[st.key], p, real); });
+        const nameOf = k => RRIF_STRATS.find(s => s.key === k).name;
+        const sa = x => x.shortAge === null ? 'No shortfall' : 'Age ' + x.shortAge;
+        const mv = x => x.moveCount ? ('Age ' + x.firstMoveAge + ' (' + x.firstMoveYear + '), ' + x.moveCount + (x.moveCount === 1 ? ' move' : ' moves') + ', ' + money(x.moveTotal) + ' in all') : 'None';
+        const w = R.winner, A = S.a, W = S[w];
+        let why;
+        if (w === 'a') why = 'No early conversion wins. None of the other three strategies saves enough lifetime tax to be worth the extra moves in this plan (a saving under about $500 does not count), and none keeps your spendable income going longer.';
+        else {
+            const later = sOf2(W) > sOf2(A);
+            why = nameOf(w) + ' wins. ' + (later ? 'It keeps your spendable income going longer (' + sa(W).toLowerCase() + ' against ' + sa(A).toLowerCase() + ' with no early conversion) and ' : 'Spendable income lasts as long as with no early conversion, and ') + 'it pays ' + money(Math.abs(A.tax - W.tax)) + (A.tax >= W.tax ? ' less' : ' more') + ' lifetime tax (' + money(W.tax) + ' against ' + money(A.tax) + '), and it ends with ' + money(W.endBalance) + ' at age ' + W.endAge + ' against ' + money(A.endBalance) + '.';
+        }
+        function sOf2(x) { return x.shortAge === null ? 1e9 : x.shortAge; }
+        let h = '<div class="tax-rules-box" id="rrifRecBox" style="border-left:3px solid #0f766e;"><h4>RRSP to RRIF: the planner tested ' + (R.skippedC ? 'three' : 'four') + ' strategies</h4>';
+        h += '<p class="note-text" style="display:block;">All four are full year-by-year simulations of your plan' + (R.matched ? ', run on one shared set of market returns (matched markets) so the comparison is fair' : '') + '. Your Bell pension is untouched in all of them. Amounts are in ' + dollarsTxt + ', like the year-by-year figures.</p>';
+        h += '<table class="rrif-rec" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;">Strategy</th><th style="text-align:left;">Lifetime tax</th><th style="text-align:left;">Spendable income falls short</th><th style="text-align:left;">End balance</th><th style="text-align:left;">Conversions</th><th></th></tr></thead><tbody>';
+        RRIF_STRATS.filter(st => R.runs[st.key]).forEach(st => {
+            const x = S[st.key], isW = st.key === w, isA = st.key === R.active;
+            h += '<tr' + (isA ? ' style="background:#ecfdf5;"' : '') + '><td><b>' + esc(st.name) + '</b>' + (isW ? ' <span style="color:#0f766e;">(recommended)</span>' : '') + (isA && R.picked ? ' <span style="color:#1d4ed8;">(your pick)</span>' : '') + '<br><span class="note-text" style="display:block;">' + esc(st.how) + '</span></td><td>' + money(x.tax) + '</td><td>' + sa(x) + '</td><td>' + money(x.endBalance) + ' at age ' + x.endAge + '</td><td>' + esc(mv(x)) + '</td><td>' + (isA ? 'In use' : '<button type="button" class="btn-secondary" onclick="rrifPickStrategy(\'' + st.key + '\')">Use this one</button>') + '</td></tr>';
+        });
+        h += '</tbody></table>';
+        if (R.skippedC) h += '<p class="note-text" style="display:block;">Staged conversions were not tested because you already take out an extra amount each year (Step 2); staging would double it.</p>';
+        h += '<p><b>Why:</b> ' + esc(why) + '</p>';
+        if (R.picked && R.active !== w) h += '<p>You picked ' + esc(nameOf(R.active)) + ', so the forecast uses it. <button type="button" class="btn-secondary" onclick="rrifPickStrategy(\'\')">Go back to the recommended one</button></p>';
+        const A2 = S[R.active];
+        h += '<p><b>' + esc(nameOf(R.active)) + ': the moves, year by year</b> (' + dollarsTxt + ')</p>';
+        if (!A2.years.length) h += '<p class="note-text" style="display:block;">No RRSP money is left to convert.</p>';
+        else {
+            h += '<div style="max-height:260px; overflow:auto;"><table class="rrif-moves" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;">Age (year)</th><th style="text-align:left;">Moved into the RRIF</th><th style="text-align:left;">RRIF balance, year end</th><th style="text-align:left;">RRIF minimum that year</th></tr></thead><tbody>';
+            A2.years.forEach(y => { h += '<tr><td>' + y.age + ' (' + y.year + ')' + (y.opened ? ' RRIF opens' : '') + '</td><td>' + (y.conv > 0.5 ? money(y.conv) : '') + '</td><td>' + money(y.bal) + '</td><td>' + (y.min > 0.5 ? money(y.min) : '') + '</td></tr>'; });
+            h += '</tbody></table></div>';
+        }
+        h += '<p class="note-text" style="display:block;">A RRIF owes no minimum in the year it opens. Moving RRSP money into a RRIF is tax-free (it is not income); tax is owed on what is withdrawn. Before 65 RRIF withdrawals do not earn the pension income credit. Strategy sizing uses your plan\'s other income as it comes out with no early conversion, so the figures are estimates, not advice.</p></div>';
+        card.innerHTML = h;
+    }
+
     function rrifMinFactor(age, rules) {
         if (age < 71) return 1 / (90 - age);
         const r = rules || getDefaultTaxRules();
@@ -3358,6 +3523,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
         document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
         rrifRowsLoad(p);
+        { const rc = document.getElementById('rrifRecommend'); if (rc) rc.checked = p.rrifRecommend !== 'off'; const rp = document.getElementById('rrifStrategyPick'); if (rp) rp.value = p.rrifStrategyPick || ''; }
         document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
         document.getElementById('rrifOpenBal').value = (p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? '' : p.rrifOpenBal;
         document.getElementById('rrifOpenYear').value = p.rrifOpenYear || '';
@@ -4235,6 +4401,8 @@ The numbers in that example are placeholders from a prior year — replace every
             leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
             rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
             rrifConvList: rrifRowsRead(),
+            rrifRecommend: (document.getElementById('rrifRecommend') && !document.getElementById('rrifRecommend').checked) ? 'off' : 'on',
+            rrifStrategyPick: (document.getElementById('rrifStrategyPick') || {}).value || '',
             rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off',
             // Account moves (null/blank = not entered; blanks are never turned into zeros so an unanswered question stays visible)
             rrifOpenBal: (document.getElementById('rrifOpenBal').value === '') ? null : Math.max(0, parseFloat(document.getElementById('rrifOpenBal').value) || 0),
@@ -5367,12 +5535,19 @@ The numbers in that example are placeholders from a prior year — replace every
                 const avail = () => Math.max(0, simRrsp - simRrifPart);
                 if (currentAgeSim > 71) { simRrifPart = simRrsp; rrifFullDone = true; }
                 else if (currentAgeSim >= 71) { rrifConvThisYear = avail(); simRrifPart = simRrsp; rrifFullDone = true; }
-                else rrifConvList.forEach((e, i) => {
-                    if (rrifConvDone[i] || currentAgeSim < e.age) return;
-                    rrifConvDone[i] = true;
-                    const c = e.amt > 0 ? Math.min(avail(), e.amt * idxY) : avail();
-                    rrifConvThisYear += c; simRrifPart += c;
-                });
+                else {
+                    rrifConvList.forEach((e, i) => {
+                        if (rrifConvDone[i] || currentAgeSim < e.age) return;
+                        rrifConvDone[i] = true;
+                        const c = e.amt > 0 ? Math.min(avail(), e.amt * idxY) : avail();
+                        rrifConvThisYear += c; simRrifPart += c;
+                    });
+                    // v39: a recommended strategy converts only when the person has declared nothing of their own. It moves RRSP money only: never the Bell bucket or its routes.
+                    if (p.__rrifStrat && !rrifConvList.length && p.rrifAlready !== 'on') {
+                        const c = rrifStratAmount(p.__rrifStrat, currentAgeSim, Math.round(Math.max(p.targetAge, p.currentAge)), avail(), simRrifPart, taxRules);
+                        if (c > 0) { rrifConvThisYear += c; simRrifPart += c; }
+                    }
+                }
             }
             if (rrifConvThisYear > 0 && !rrifExistsSim) rrifOpenedThisYear = true;
             if (rrifConvThisYear > 0) yearXfers.push({ kind: 'convert', from: 'rrsp', to: (rrifBaseExists || !rrifNewExists) ? 'rrif' : 'rrif-new', amount: rrifConvThisYear, out: rrifConvThisYear, inn: rrifConvThisYear, direct: true, year: currentYear + Math.round(currentAgeSim - p.currentAge), age: currentAgeSim, owner: acctOwner });
@@ -5688,11 +5863,12 @@ The numbers in that example are placeholders from a prior year — replace every
             // first, then non-registered) by the existing surplus logic.
             let extraRegThisYear = 0;
             let meltR = 0, meltU = 0, meltL = 0; // purposes only: the melt-down split by account
-            if ((p.extraRegAmt || 0) > 0) {
+            const stratMelt = (p.__rrifStrat && p.__rrifStrat.kind === 'c' && !rrifConvList.length && p.rrifAlready !== 'on' && !((p.extraRegAmt || 0) > 0) && currentAgeSim >= Math.round(Math.max(p.targetAge, p.currentAge)) && currentAgeSim < 71) ? ((p.__rrifStrat.plan && p.__rrifStrat.plan[currentAgeSim]) || 0) : 0;   // v39 strategy c: this year's bracket room, taken out of the RRSP/RRIF as income
+            if ((p.extraRegAmt || 0) > 0 || stratMelt > 0.5) {
                 const xStart = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
                 const xEnd = p.extraRegEndAge > 0 ? p.extraRegEndAge : 200;
-                if (currentAgeSim >= xStart && currentAgeSim <= xEnd) {
-                    const xAmt = p.extraRegAmt * idxY;
+                if (stratMelt > 0.5 || (currentAgeSim >= xStart && currentAgeSim <= xEnd)) {
+                    const xAmt = stratMelt > 0.5 ? stratMelt : p.extraRegAmt * idxY;
                     let left = xAmt;
                     const xR = Math.min(left, Math.max(0, simRrsp - rrspDraw)); rrspDraw += xR; left -= xR;
                     const xU = Math.min(left, Math.max(0, simRlifUnlocked - rlifUnlockedDraw)); rlifUnlockedDraw += xU; left -= xU;
@@ -6300,12 +6476,16 @@ The numbers in that example are placeholders from a prior year — replace every
         };
     }
     function calculateRetirementPlanCore() {
-        const p = hhActiveProfile || getProfileData();
+        const p0 = hhActiveProfile || getProfileData();
         const taxRules = getTaxRules();
         saveProfileProgress();
 
-        const __ch = hhChooseAges(p, taxRules);
+        const __ch = hhChooseAges(p0, taxRules);
         let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
+        // v39: the planner tests the RRIF conversion strategies itself, then runs the recommended one (or the one the person picked) as the forecast.
+        const rrifRec = rrifRecommendCompute(p0, chosenQppAge, chosenOasAge, taxRules);
+        lastRrifRec = rrifRec;
+        const p = (rrifRec && rrifRec.eligible && rrifRec.specs[rrifRec.active]) ? Object.assign({}, p0, { __rrifStrat: rrifRec.specs[rrifRec.active] }) : p0;
 
         let finalRun = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, chosenQppAge, chosenOasAge, taxRules, true));
         // Bell assumption paths. The conservative run above (No Bell income modelled) is never changed. The estimate and the provisional unlock are separate
@@ -8056,6 +8236,7 @@ The numbers in that example are placeholders from a prior year — replace every
             estateCardHtml(te, estate, dollars) +
             careCardHtml(rows, p);
         try { bellRenderResults(finalRun, p, short ? shortfall : null); } catch (e) { /* the Bell panel never blocks the plan */ }
+        try { rrifRenderResults(p); } catch (e) { /* the RRIF card never blocks the plan */ }
         setTimeout(resultCardsCollapsible, 0);
 
         const cards = document.getElementById('yearCards');
