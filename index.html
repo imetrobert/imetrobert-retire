@@ -5678,7 +5678,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     if (dd.type === 'rrif' && dd.isNew) rrifNewExists = true;
                     if (dd.type === 'rrsp') { simRrsp += out; rlifToRrsp = out; }
                     else { simRrsp += out; simRrifPart += out; rlifToRrif = out; if (!rrifExistsSim) rrifOpenedThisYear = true; rrifExistsSim = true; }
-                    const base = { year: calYearSim, age: currentAgeSim, owner: acctOwner };
+                    const base = { year: calYearSim, age: currentAgeSim, owner: acctOwner, priceLevel: idxY };   // priceLevel: the price level of the year the transfer happens (today's dollars = amount / priceLevel)
                     yearXfers.push(Object.assign({ kind: 'to-rlif', from: srcId, to: 'rlif', amount: srcBal, out: srcBal, inn: srcBal, direct: false }, base));
                     yearXfers.push(Object.assign({ kind: 'direct', from: 'rlif', to: destId, amount: out, out: out, inn: out, direct: true, opensDest: dd.isNew }, base));
                     rlifTransferThisYear = out; rlifTransferAmount = out; rlifTransferAge = currentAgeSim; rlifTransferDone = true; rlifOpenYrSim = calYearSim;
@@ -5705,7 +5705,7 @@ The numbers in that example are placeholders from a prior year — replace every
                 else simRlifUnlocked += transferAmt;
                 {   // the same transfer record, for an older plan (destination not named): each source gives its share straight to the legacy destination
                     const lid = p.rlifDest === 'rrsp' ? 'rrsp' : (p.rlifDest === 'rrif' ? 'rrif' : 'legacy');
-                    const bse = { year: calYearSim, age: currentAgeSim, owner: acctOwner, to: lid, direct: true, legacy: true, kind: 'legacy-unlock' };
+                    const bse = { year: calYearSim, age: currentAgeSim, owner: acctOwner, priceLevel: idxY, to: lid, direct: true, legacy: true, kind: 'legacy-unlock' };
                     if (ul.fB > 0) yearXfers.push(Object.assign({ from: 'bell', amount: ul.fB, out: ul.fB, inn: ul.fB }, bse));
                     if (ul.fO > 0) yearXfers.push(Object.assign({ from: 'lira', amount: ul.fO, out: ul.fO, inn: ul.fO }, bse));
                 }
@@ -6518,13 +6518,12 @@ The numbers in that example are placeholders from a prior year — replace every
     function bellRunSummary(run, p, annualTarget, real) {
         // real = today's dollars: every row amount (and every transfer, at that year's price level) is scaled exactly like the year-by-year take-home figures.
         const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
-        const idxOfYear = y => { if (!real) return 1; const w = run.scheduleRows.find(r => r.year === y); return (w && w.inflationIndex) || 1; };
         const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98) || null;
         const bellRows = rows.filter(r => (r.bellDraw || 0) > 0.5), last = rows[rows.length - 1] || {};
         const sum = k => bellRows.reduce((t, r) => t + (r[k] || 0), 0);
         const xf = (run.acctTransfers || []).filter(t => t.kind === 'to-rlif' && /^bell/.test(String(t.srcId || t.from || '')));
         const dx = (run.acctTransfers || []).filter(t => t.kind === 'direct');
-        const amtOf = t => (t.amount || 0) / idxOfYear(t.year);
+        const amtOf = t => (t.amount || 0) / (real ? (t.priceLevel || 1) : 1);   // the price level stored on the transfer when it was made (schedule rows carry no year)
         return {
             shortAge: sh ? sh.age : null,
             short: sh ? { age: sh.age, takeHome: sh.actualNetTakeHome, target: (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0), gap: Math.max(0, (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0) - sh.actualNetTakeHome),
