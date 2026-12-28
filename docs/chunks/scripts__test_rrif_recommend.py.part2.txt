@@ -1,0 +1,59 @@
+[scripts/test_rrif_recommend.py lines 250-307; generated piece: copy FIND text from here; the change file names scripts/test_rrif_recommend.py]
+        def fresh():
+            pg.goto(PAGE); pg.wait_for_function("typeof getProfileData === 'function' && typeof hhSwitch === 'function'"); pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+        fresh()
+        # --- 7. the legacy pooled unlock competes with a conversion recommendation and runs unchanged when skipped ---
+        F7 = dict(BASE, bellDcBalance=300000, liraBalance=150000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifUnlockAgeEntered=65, rlifUnlockPct=50, rlifDest='pool', rlifSrc='')
+        J7 = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return {el:lastRrifRec&&lastRrifRec.eligible, amt:lastFinalRun.rlifTransferAmount||0, conv:lastFinalRun.scheduleRows.map(r=>Math.round(r.rrifConvThisYear||0)).join()}}"
+        on7 = pg.evaluate(J7, [F7]); off7 = pg.evaluate(J7, [dict(F7, rrifRecommend='off')])
+        chk(on7['el'] is False, '7) a pooled unlock into a new RRIF must skip the recommendation')
+        chk(abs(on7['amt'] - 91248.97) < 0.01 and abs(off7['amt'] - 91248.97) < 0.01 and on7['conv'] == off7['conv'], '7) the pooled transfer must run unchanged ($91,248.97): %s vs %s' % (on7['amt'], off7['amt']))
+        chk(pg.evaluate(J7, [dict(F7, rlifUnlockEnabled=False)])['el'] is True, '7) with the unlock off the recommendation returns')
+        fresh()
+        # --- 8. household mode: no individual recommendation beside a different household forecast ---
+        pg.evaluate("([o])=>{populateForm(Object.assign(getProfileData(),o));}", [BASE])
+        pg.evaluate("document.getElementById('calcMode').value='couple'; toggleSpouseMode(); calculateRetirementPlan(); closeInfo();")
+        pg.evaluate("document.getElementById('currentAge').value=62; document.getElementById('targetAge').value=62; document.getElementById('currentRrsp').value=900000; hhSwitch('me');")
+        pg.evaluate("calculateRetirementPlan('house')")
+        H = pg.evaluate("""()=>{const out={}; for (const v of ['house','me','sp']) { hhShowView(v);
+              out[v]={rec:lastRrifRec?[lastRrifRec.eligible, lastRrifRec.note||'']:null, btn:document.querySelectorAll('#rrifRecCard button').length, conv:(v==='house'?[]:lastFinalRun.scheduleRows.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age)),
+                      hh:[HH.plans.me.run.scheduleRows,HH.plans.sp.run.scheduleRows].map(rs=>rs.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age))}} return out}""")
+        chk(H['me']['rec'] and H['me']['rec'][0] is False and 'household' in H['me']['rec'][1].lower() and H['sp']['rec'] and H['sp']['rec'][0] is False, '8) the person tabs must show no recommendation in household mode: %s' % (H['me']['rec'],))
+        chk(H['me']['btn'] == 0 and H['sp']['btn'] == 0, '8) no Use-this-one buttons in household mode')
+        chk(H['me']['conv'] == [71] and H['sp']['conv'] == [71] and H['me']['hh'][0] == [71] and H['me']['hh'][1] == [71], '8) You, your spouse and the household must all use the standard 71 rule: %s' % ({k: H[k]['conv'] for k in ('me', 'sp')},))
+        pg.evaluate("document.getElementById('calcMode').value='single'; toggleSpouseMode(); hhOnMode();")
+        # --- 9. ranking policy: one $500 rule in real dollars ---
+        rk = lambda taxes, moves, sh=None: pg.evaluate("([t,m,sh])=>{const s={}; ['a','b','c','d'].forEach((k,i)=>{s[k]={tax:t[i],moveCount:m[i],shortAge:sh?sh[i]:null}}); return rrifRank(s,['a','b','c','d'])}", [taxes, moves, sh])
+        chk(rk([100000, 99400, 100100, 99900], [1, 6, 10, 1]) == 'b', '9) b (saves $600) qualifies; d (saves $100) must not win')
+        chk(rk([200000, 199250, 201000, 201000], [1, 6, 10, 1]) == 'b', '9) a $750 saving qualifies under the one $500 rule')
+        chk(rk([200000, 199600, 201000, 201000], [1, 6, 10, 1]) == 'a', '9) a $400 saving does not qualify')
+        chk(rk([100000, 99000, 99200, 99300], [1, 6, 3, 1]) == 'd', '9) near-ties among qualifiers go to the fewest moves')
+        chk(rk([100000, 100400, 101000, 101000], [1, 6, 3, 1], [80, 80, 85, 80]) == 'c', '9) a later shortfall age beats a lower tax')
+        fresh()
+        setup(dict(BASE, currentAge=70, targetAge=70, currentRrsp=100000, spendAmount=1000)); t = card()
+        chk('save at least $500' in t and '0.5%' not in t and 'about $500' not in t, '9) the copy must state the one $500 threshold, and nothing else')
+        setup(dict(BASE, extraRegAmt=1000)); t = card()
+        rows9 = pg.evaluate("document.querySelectorAll('#rrifRecCard table.rrif-rec tbody tr').length")
+        chk(rows9 == 3 and 'tested three strategies' in t, '9) with staging skipped the card must say three and show three rows (%d)' % rows9)
+        setup(dict(BASE, currentAge=70, targetAge=70, currentRrsp=100000, spendAmount=1000)); t = card()
+        rows9 = pg.evaluate("document.querySelectorAll('#rrifRecCard table.rrif-rec tbody tr').length")
+        import re as _re
+        m9 = _re.search(r'None of the other (\w+) strategies', t)
+        nm = {'two': 2, 'three': 3, 'four': 4}
+        chk((not m9) or nm.get(m9.group(1)) == rows9 - 1, '9) the prose count must match the rows (%s, %d rows)' % (m9 and m9.group(1), rows9))
+        # --- 10. audit provenance ---
+        setup(F1)
+        au = pg.evaluate("()=>{const t=buildAuditExportText(); const j=JSON.parse(t); return {inKey:'__rrifStrat' in j.inputs, plan:t.indexOf('\"plan\"')>=0, d:j.derived.rrifConversion, conv:lastFinalRun.scheduleRows.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age), active:lastRrifRec.active}}")
+        chk(not au['inKey'] and not au['plan'], '10) the audit inputs must not carry the internal plan map')
+        d = au['d'] or {'recommendationMade': False, 'conversions': [], 'voluntaryRrifWithdrawals': []}
+        chk(d and d['recommendationMade'] and d['activeStrategy'] == au['active'] and [c['age'] for c in d['conversions']] == au['conv'] and all(isinstance(c['year'], int) for c in d['conversions']), '10) the derived section must record the active decision and the real moves: %s' % (d.get('conversions', [])[:2]))
+        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and [c['age'] for c in d['conversions'] if c['age'] >= 71] == [71], '10) only real moves are recorded: no staged action at 71 or later, and the one mandatory conversion at 71')
+        pg.evaluate("rrifPickStrategy('b')")
+        chk(pg.evaluate("getProfileData().rrifStrategyPick") == 'b' and not pg.evaluate("'__rrifStrat' in getProfileData()"), '10) the user\'s pick still saves and the internal plan never does')
+        pg.evaluate("rrifPickStrategy('')")
+        br.close()
+    for b in bad: print('FAIL', b)
+    print('OK: RRIF recommendations incl. the eleven v39-fix1 regressions (four strategies, pension credit from 65, staged never crosses a bracket, lowest tax wins, declared conversions unchanged, dollars, Monte Carlo labels, Bell untouched)' if not bad else 'FAIL: %d problem(s)' % len(bad))
+    sys.exit(1 if bad else 0)
+
+main()

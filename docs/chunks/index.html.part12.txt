@@ -1,4 +1,147 @@
-[index.html lines 3588-3957; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3488-3863; generated piece: copy FIND text from here; the change file names index.html]
+
+    // Withholding tax: what your financial institution deducts IMMEDIATELY
+    // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
+    // withdrawal (RRSP/RRIF/LIF above its minimum, or FTQ). It's a
+    // prepayment credited against the year's real tax bill (already in
+    // "Est. Tax" below) — it doesn't add to what you owe, but it does mean
+    // less cash lands in your account the moment you withdraw. Combined
+    // Quebec rates (reduced federal + flat 14% Quebec provincial, per
+    // Revenu Québec): 19% up to $5,000, 24% from $5,001–$15,000, 29% above
+    // $15,000, applied to the WHOLE payment (not marginally). Applied per
+    // account/institution, since different accounts (LIRA, personal RRSP,
+    // FTQ) are usually held separately and each institution withholds based
+    // only on what IT is paying out.
+    function calcWithholdingTax(amount, rules) {
+        if (amount <= 0) return 0;
+        const r = rules || getDefaultTaxRules();
+        const fed = amount <= r.withholdingTier1Max ? r.withholdingFedRate1
+                  : amount <= r.withholdingTier2Max ? r.withholdingFedRate2
+                  : r.withholdingFedRate3;
+        return amount * (fed + r.withholdingQcRate);
+    }
+
+    function randomNormal(mean, stdDev) {
+        let u = 0, v = 0;
+        while (u === 0) u = Math.random();
+        while (v === 0) v = Math.random();
+        return mean + Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v) * stdDev;
+    }
+
+    window.onload = function() {
+        toggleRlifBlock();
+        updateSpendFrequencyLabel();
+        updateMainRulesDateLabel();
+        // Always start a genuinely fresh session: clear the pointer to
+        // whatever was last calculated so a new scenario gets its own id
+        // instead of silently overwriting last session's save when it's
+        // eventually calculated. Archived scenarios in "Manage Saved
+        // Profiles" are untouched — this only clears the "what am I
+        // currently editing" pointer.
+        localStorage.removeItem('csl_retire_profile_v2026');
+    };
+
+    // The one-time unlock cannot come before retirement: keep the field at or above the retirement age.
+    function syncUnlockMin(fromChange) {
+        const u = document.getElementById('rlifUnlockAge'); if (!u) return;
+        const ar = document.getElementById('alreadyRetired');
+        const ra = (ar && ar.checked) ? parseFloat(document.getElementById('currentAge').value) : parseFloat(document.getElementById('targetAge').value);
+        const min = Math.max(55, ra || 0);
+        u.min = min;
+        let note = document.getElementById('rlifUnlockMinNote');
+        if (!note) { note = document.createElement('span'); note.id = 'rlifUnlockMinNote'; note.className = 'note-text'; u.insertAdjacentElement('afterend', note); }
+        const v = parseFloat(u.value);
+        if (v < min) { u.value = min; note.textContent = 'Moved up to ' + min + ': unlocking cannot happen before you retire.'; }
+        else if (fromChange !== true) { note.textContent = ''; }
+        else note.textContent = '';
+    }
+    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    function populateFormRaw(p) {
+        setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
+        document.getElementById('profileName').value = p.name || '';
+        document.getElementById('calcMode').value = p.calcMode || 'single';
+        document.getElementById('currentAge').value = p.currentAge ?? 55;
+        document.getElementById('targetAge').value = p.targetAge ?? 65;
+        document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
+        toggleAlreadyRetired();
+        document.getElementById('spouseAge').value = p.spouseAge ?? 55;
+        document.getElementById('spendFrequency').value = p.spendFrequency ?? 'monthly';
+        document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
+        updateSpendFrequencyLabel();
+        expLoad(p);
+        balLoad(p);
+        leanLoad(p);
+        document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
+        oiLoad(p);
+        hsLoad(p);
+
+        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
+        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
+        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
+        rrifRowsLoad(p);
+        { const rc = document.getElementById('rrifRecommend'); if (rc) rc.checked = p.rrifRecommend !== 'off'; const rp = document.getElementById('rrifStrategyPick'); if (rp) rp.value = p.rrifStrategyPick || ''; }
+        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
+        document.getElementById('rrifOpenBal').value = (p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? '' : p.rrifOpenBal;
+        document.getElementById('rrifOpenYear').value = p.rrifOpenYear || '';
+        document.getElementById('workIncomeAmt').value = (p.workIncomeAmt === null || p.workIncomeAmt === undefined) ? '' : p.workIncomeAmt;
+        document.getElementById('lifOpenAge').value = p.lifOpenAge || '';
+        { const dsel = document.getElementById('rlifDest'); dsel.value = (p.rlifDest === undefined || p.rlifDest === null) ? 'pool' : p.rlifDest; if (dsel.value !== ((p.rlifDest === undefined || p.rlifDest === null) ? 'pool' : p.rlifDest)) dsel.value = ''; }
+        document.getElementById('rlifSrc').value = p.rlifSrc || '';
+        document.getElementById('rlifOpenBal').value = (p.rlifOpenBal === null || p.rlifOpenBal === undefined) ? '' : p.rlifOpenBal;
+        document.getElementById('rlifOpenYear').value = (p.rlifOpenYear === null || p.rlifOpenYear === undefined) ? '' : p.rlifOpenYear;
+        document.getElementById('rlifPriorUnlock').checked = p.rlifPriorUnlock === 'on';
+        document.getElementById('rlifHasSpouse').value = p.rlifHasSpouse || '';
+        document.getElementById('rlifSpouseAttest').checked = p.rlifSpouseAttest === 'yes';
+        setDateField('rlifDepositDate', p.rlifDepositDate);
+        setDateField('rlifUnlockDate', p.rlifUnlockDate);
+        document.getElementById('bellExitConfirmed').checked = p.bellExitConfirmed === 'on';
+        setDateField('bellExitDate', p.bellExitDate);
+        ['Rrif', 'Lif', 'Rlif', 'Extra'].forEach(k => { document.getElementById('cmpOpt' + k).checked = p['cmpOpt' + k] === 'on'; });
+        rrifUi();
+        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
+        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
+        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
+        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
+        document.getElementById('lifHeldBal').value = (p.lifHeldBal === null || p.lifHeldBal === undefined || p.lifHeldBal === 0) ? '' : p.lifHeldBal;
+        document.getElementById('lifHeldYear').value = (p.lifHeldYear === null || p.lifHeldYear === undefined) ? '' : p.lifHeldYear;
+        document.getElementById('bellIncomeElection').checked = p.bellIncomeElection === 'on';
+        // The illustration setting is its own saved choice. A plan saved before it existed stays on the conservative case (No Bell income modelled).
+        document.getElementById('bellIllusMode').value = (p.bellIllusMode === 'income') ? 'income' : 'none';
+        document.getElementById('bellIllusAge').value = (p.bellIllusAge > 0) ? p.bellIllusAge : 65;
+        document.getElementById('bellProvOptIn').checked = p.bellProvOptIn === 'on';
+        document.getElementById('bellProvDest').value = p.bellProvDest || '';
+        bellIllusUi();
+        document.getElementById('contribLira').value = p.contribLira ?? 0;
+        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
+        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
+        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
+        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
+        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
+        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
+        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
+        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
+        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
+        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
+        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
+        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
+        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
+        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
+        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
+        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
+        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
+        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
+        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
+        document.getElementById('inflationMode').value = p.inflationMode || 'none';
+        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
+        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
+        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
+        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
+        toggleInflationFields();
+        setTimeout(updateEventFutureHints, 0);
+        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
+        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
+        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';
 
         document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
         document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
@@ -231,141 +374,4 @@
             window.scrollTo({ top: 0, behavior: 'smooth' });
             if (typeof updateStepper === 'function') { updateStepper(step); refreshCollapsibleSummaries(); }
         }
-    }
-
-    function nextStep() { if (currentStep < totalSteps) showStep(currentStep + 1); }
-    function prevStep() { if (currentStep > 1) showStep(currentStep - 1); }
-    // ---- Monte Carlo volatility: lock it to the portfolio's own history ----
-    // The tracker measures how much the funds you hold today actually swung (as one blended portfolio,
-    // current weights, price history). Choosing "My portfolio's own history" fixes the standard deviation to
-    // that measured number — it is saved with the profile, so the same profile always uses the same figure.
-    let portfolioStats = null;
-
-    function validatePortfolioStats(ps) {
-        const num = (v, lo, hi) => typeof v === 'number' && isFinite(v) && v >= lo && v <= hi;
-        const opt = (v, lo, hi) => v === null || v === undefined || num(v, lo, hi);
-        if (!ps || typeof ps !== 'object') return null;
-        if (!num(ps.volPct, 0.1, 60) || !opt(ps.volLongPct, 0.1, 60)) return null;
-        if (!opt(ps.rolling12VolPct, 0, 100) || !opt(ps.calendarYearVolPct, 0, 100) || !opt(ps.meanAnnualPct, -100, 500) || !opt(ps.geoAnnualPct, -100, 500) || !opt(ps.worst12mPct, -100, 500)) return null;
-        const years = Array.isArray(ps.calendarYears) ? ps.calendarYears : [];
-        if (years.length > 20 || !years.every(y => y && Number.isInteger(y.year) && y.year > 1950 && y.year < 2200 && num(y.returnPct, -100, 500))) return null;
-        return {
-            asOf: typeof ps.asOf === 'string' ? ps.asOf : null,
-            months: Number.isInteger(ps.months) ? ps.months : null,
-            window: typeof ps.window === 'string' ? ps.window.slice(0, 40) : '',
-            coveragePct: num(ps.coveragePct, 0, 100) ? ps.coveragePct : null,
-            ownCoveragePct: num(ps.ownCoveragePct, 0, 100) ? ps.ownCoveragePct : null,
-            proxyPct: num(ps.proxyPct, 0, 100) ? ps.proxyPct : null,
-            proxied: (Array.isArray(ps.proxied) ? ps.proxied : []).slice(0, 15)
-                .filter(x => x && typeof x.name === 'string' && typeof x.proxy === 'string')
-                .map(x => ({ name: x.name.slice(0, 80), proxy: x.proxy.slice(0, 20), sharePct: num(x.sharePct, 0, 100) ? x.sharePct : null })),
-            unmeasured: (Array.isArray(ps.unmeasured) ? ps.unmeasured : []).slice(0, 10).filter(x => typeof x === 'string').map(x => x.slice(0, 160)),
-            volPct: ps.volPct,
-            volLongPct: ps.volLongPct == null ? null : ps.volLongPct,
-            monthsLong: Number.isInteger(ps.monthsLong) ? ps.monthsLong : null,
-            rolling12VolPct: ps.rolling12VolPct == null ? null : ps.rolling12VolPct,
-            calendarYearVolPct: ps.calendarYearVolPct == null ? null : ps.calendarYearVolPct,
-            calendarYears: years.map(y => ({ year: y.year, returnPct: y.returnPct })),
-            meanAnnualPct: ps.meanAnnualPct == null ? null : ps.meanAnnualPct,
-            geoAnnualPct: ps.geoAnnualPct == null ? null : ps.geoAnnualPct,
-            worst12mPct: ps.worst12mPct == null ? null : ps.worst12mPct
-        };
-    }
-
-    // The measured figure for the chosen look-back, one decimal (the planner's own precision).
-    function mcVolFromStats(basis) {
-        if (!portfolioStats) return null;
-        const v = (basis === 'long' && portfolioStats.volLongPct != null) ? portfolioStats.volLongPct : portfolioStats.volPct;
-        return v == null ? null : Math.round(v * 10) / 10;
-    }
-
-    function updateMcVolAvailability() {
-        const has = !!portfolioStats && mcVolFromStats('recent') != null;
-        document.getElementById('mcVolPortfolioOpt').disabled = !has;
-        const longOpt = document.querySelector('#mcVolBasis option[value="long"]');
-        longOpt.disabled = !(has && portfolioStats.volLongPct != null);
-        document.getElementById('mcVolHint').style.display = has ? 'none' : 'block';
-    }
-
-    function applyMcVolSource() {
-        updateMcVolAvailability();
-        const srcEl = document.getElementById('mcVolSource'), basisEl = document.getElementById('mcVolBasis');
-        const input = document.getElementById('mcVolatility');
-        const has = !!portfolioStats && mcVolFromStats('recent') != null;
-        if (srcEl.value === 'portfolio' && !has) srcEl.value = 'manual';
-        if (basisEl.value === 'long' && basisEl.querySelector('option[value="long"]').disabled) basisEl.value = 'recent';
-        const portfolio = srcEl.value === 'portfolio';
-        document.getElementById('mcPortfolioBox').style.display = portfolio ? 'block' : 'none';
-        input.readOnly = portfolio;
-        // When the portfolio's own history sets the number, the box is hidden (the figure is shown in the blue panel above)
-        input.style.display = portfolio ? 'none' : '';
-        document.getElementById('mcVolLabel').style.display = portfolio ? 'none' : '';
-        if (portfolio) document.getElementById('mcVolHint').style.display = 'none';
-        input.style.background = portfolio ? '#e2e8f0' : '';
-        if (portfolio) input.value = mcVolFromStats(basisEl.value);
-        renderPortfolioStatus();
-    }
-
-    function renderPortfolioStatus() {
-        const st = document.getElementById('mcPortfolioStatus'), body = document.getElementById('mcPortfolioYearsBody');
-        const ps = portfolioStats;
-        if (!ps || document.getElementById('mcVolSource').value !== 'portfolio') { st.innerHTML = ''; body.innerHTML = ''; return; }
-        const basis = document.getElementById('mcVolBasis').value;
-        const used = mcVolFromStats(basis);
-        const when = ps.asOf ? new Date(ps.asOf) : null;
-        const ageDays = when ? Math.floor((Date.now() - when.getTime()) / 86400000) : null;
-        let h = '<strong>' + used + '% a year</strong> — measured from the actual price history of the funds you hold today, treated as one portfolio at today\'s weights. ';
-        h += basis === 'long' ? ps.monthsLong + ' months of history. ' : ps.months + ' months (' + escHtml(ps.window) + '). ';
-        if (ps.coveragePct !== null) {
-            h += ps.coveragePct + '% of your portfolio\'s value could be measured';
-            if (ps.proxyPct > 0 && ps.ownCoveragePct !== null) h += ' — ' + ps.ownCoveragePct + '% from your funds\' own price history and ' + ps.proxyPct + '% estimated through index ETFs standing in for funds that have none';
-            h += '. ';
-        }
-        if (when) h += 'Measured ' + escHtml(when.toLocaleDateString()) + '. ';
-        const checks = [];
-        if (ps.calendarYearVolPct != null) checks.push('calendar years ' + ps.calendarYearVolPct + '%');
-        if (ps.rolling12VolPct != null) checks.push('rolling 12-month ' + ps.rolling12VolPct + '%');
-        if (ps.volLongPct != null && basis !== 'long') checks.push('longest history ' + ps.volLongPct + '%');
-        if (checks.length) h += '<br>Cross-checks: ' + checks.join(' · ') + '.';
-        const warn = [];
-        if (ps.proxyPct > 0) warn.push('Stand-in ETFs show what a fund\'s type of investment has done (shares, bonds, gold…), not what each manager has done with it. An active fund can hold more or less risk than its index.');
-        if (ps.coveragePct !== null && ps.coveragePct < 70) warn.push('Only ' + ps.coveragePct + '% of your portfolio could be measured; the rest is assumed to swing like the part that was.');
-        if (ps.months !== null && ps.months < 36) warn.push('Under three years of history can miss a bad stretch.');
-        if (ageDays !== null && ageDays > 45) warn.push('This was measured ' + ageDays + ' days ago — import again from your tracker to refresh it.');
-        warn.push('Your Bell DC pension has no price history, so it is not part of this measure.');
-        warn.push('Past swings are not a promise: this is what these funds have done, not a forecast.');
-        h += warn.map(w => '<div style="color:#a16207; margin-top:4px;">⚠ ' + escHtml(w) + '</div>').join('');
-        st.innerHTML = h;
-
-        const yrs = ps.calendarYears || [];
-        let t = '';
-        if (yrs.length) {
-            t += '<table style="border-collapse:collapse; width:100%; max-width:300px;">';
-            yrs.forEach(y => {
-                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + y.year + '</td><td style="padding:2px 6px; text-align:right; font-variant-numeric:tabular-nums; color:' +
-                    (y.returnPct < 0 ? '#b91c1c' : '#047857') + ';">' + (y.returnPct >= 0 ? '+' : '') + y.returnPct + '%</td></tr>';
-            });
-            t += '</table>';
-            const ex = [];
-            if (ps.meanAnnualPct != null) ex.push('average ' + (ps.meanAnnualPct >= 0 ? '+' : '') + ps.meanAnnualPct + '%/yr');
-            if (ps.geoAnnualPct != null) ex.push('compound ' + (ps.geoAnnualPct >= 0 ? '+' : '') + ps.geoAnnualPct + '%/yr');
-            if (ps.worst12mPct != null) ex.push('worst 12 months ' + ps.worst12mPct + '%');
-            if (ex.length) t += '<div style="margin-top:4px; color:#475569;">' + ex.join(' · ') + '</div>';
-            t += '<div style="margin-top:4px; color:#64748b;">Full calendar years only, for the funds you hold today. This is the history behind the number, not the return the planner assumes — that is the Base Average Return above.</div>';
-        } else {
-            t = '<span style="color:#64748b;">Not enough full calendar years of history yet.</span>';
-        }
-        // What stands in for what, and what could not be measured at all — nothing about the number is hidden.
-        if ((ps.proxied || []).length) {
-            t += '<div style="margin-top:8px; font-weight:600;">Funds measured through a stand-in ETF</div><table style="border-collapse:collapse; width:100%;">';
-            ps.proxied.forEach(x => {
-                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + escHtml(x.name) + '</td><td style="padding:2px 6px; white-space:nowrap;">→ ' + escHtml(x.proxy) +
-                    (x.sharePct !== null ? '</td><td style="padding:2px 6px; text-align:right;">' + x.sharePct + '%' : '</td><td></td>') + '</td></tr>';
-            });
-            t += '</table>';
-        }
-        if ((ps.unmeasured || []).length) {
-            t += '<div style="margin-top:8px; font-weight:600;">Not measured</div>' + ps.unmeasured.map(u => '<div style="color:#475569;">• ' + escHtml(u) + '</div>').join('');
-        }
-        body.innerHTML = t;
     }
