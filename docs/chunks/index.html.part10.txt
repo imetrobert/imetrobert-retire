@@ -1,4 +1,161 @@
-[index.html lines 3024-3269; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3032-3264; generated piece: copy FIND text from here; the change file names index.html]
+        const bal = r => (r.simRrsp || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0) + (r.simRlifUnlocked || 0) + (r.rlifAcctBal || 0) + (r.lifHeldBal || 0) + (r.simBellBal || 0);
+        const moves = rows.filter(r => (r.rrifConvThisYear || 0) > 0.5);
+        const firstAge = moves.length ? moves[0].age : null;
+        return {
+            tax: rows.reduce((t, r) => t + (r.taxPaid || 0) + (r.clawback || 0), 0), spend: rows.reduce((t, r) => t + (r.actualNetTakeHome || 0), 0),
+            shortAge: sh ? sh.age : null, endBalance: bal(last), endAge: last.age || null, real: !!real,
+            moveCount: moves.length, moveTotal: moves.reduce((t, r) => t + r.rrifConvThisYear, 0), firstMoveAge: firstAge, firstMoveYear: moves.length ? moves[0].year : null,
+            years: rows.filter(r => firstAge !== null && r.age >= firstAge).map(r => ({ age: r.age, year: r.year, conv: r.rrifConvThisYear || 0, opened: !!r.rrifOpenedThisYear, bal: r.simRrifPart || 0, min: r.rrifMin || 0 }))
+        };
+    }
+    // The melt-down plan: from the no-early-conversion run, the room left in the bracket the person is already in (lower brackets only, and never past the OAS clawback line).
+    function rrifMeltPlan(run, rules) {
+        const plan = {}, ceilOf = {};
+        const tops = (rules.fedBrackets || []).concat(rules.qcBrackets || []).map(b => b.upTo).filter(v => isFinite(v) && v > 0).sort((a, b) => a - b);
+        const lowLimit = (rules.fedBrackets && rules.fedBrackets[1]) ? rules.fedBrackets[1].upTo : 0;
+        run.scheduleRows.forEach(r => {
+            const idx = r.inflationIndex || 1, t = r.splitBase || 0;
+            let ceil = tops.map(v => v * idx).find(v => v > t + 1);
+            if (ceil === undefined || ceil > lowLimit * idx + 1) { plan[r.age] = 0; return; }
+            const claw = (rules.oasClawbackThreshold || 0) * idx;
+            if (claw > t && claw < ceil) ceil = claw;
+            plan[r.age] = Math.max(0, ceil - t) * 0.95; ceilOf[r.age] = ceil;
+        });
+        return { plan: plan, room: Object.assign({}, plan), ceil: ceilOf };
+    }
+    function rrifRecommendCompute(p0, q, o, rules) {
+        if (p0.rrifRecommend === 'off' || p0.currentAge >= 71 || !(p0.currentRrsp > 0 || p0.contribRrsp > 0)) return null;
+        const note = t => ({ eligible: false, note: t });
+        if (rrifConvListOf(p0).length) return note('You entered your own conversions, so they are used exactly as typed and no recommendation is made for that money.');
+        if (p0.rrifAlready === 'on') return note('You already have a RRIF open, so the planner keeps your set-up and makes no conversion recommendation.');
+        const toRrsp = v => /^(rrsp|rrif)/.test(String(v || ''));
+        if ((p0.rlifUnlockEnabled && p0.rlifUnlockPct > 0 && toRrsp(p0.rlifDest)) || (p0.bellProvOptIn === 'on' && toRrsp(p0.bellProvDest)))
+            return note('A Bell or RLIF unlock route that ends in an RRSP or RRIF is switched on, so no conversion recommendation is made. That keeps those routes exactly as you set them.');
+        const matched = p0.returnModel === 'montecarlo';   // every strategy sees the same market path, so the comparison is fair
+        const run = spec => withRepeatableRandom(matched, () => runSimulation(Object.assign({}, p0, spec ? { __rrifStrat: spec } : {}), q, o, rules, false));
+        const specs = { a: null, b: { kind: 'b' }, d: { kind: 'd' } }, runs = {};
+        runs.a = run(null); runs.b = run(specs.b); runs.d = run(specs.d);
+        const skipC = (p0.extraRegAmt || 0) > 0;   // the person already takes out an extra amount each year: staging would double it
+        if (!skipC) {
+            const mp = rrifMeltPlan(runs.a, rules);
+            specs.c = { kind: 'c', plan: mp.plan }; runs.c = run(specs.c);
+            // Refinement. Taking money out also trims the regular withdrawals, so the first pass fills only part of the room. A second pass at 3x gives a second point on each
+            // year's income-added curve, a secant step then aims at the room, and only a plan under which no staged year reaches past its bracket top is kept (else the safer one).
+            const A = {}, byAge = r => { const m = {}; r.scheduleRows.forEach(w => { m[w.age] = w; }); return m; };
+            runs.a.scheduleRows.forEach(w => { A[w.age] = w; });
+            const addedBy = r => { const m = byAge(r), d = {}; Object.keys(mp.plan).forEach(k => { d[k] = (m[k] && A[k]) ? m[k].splitBase - A[k].splitBase : 0; }); return d; };
+            const okPlan = r => !r.scheduleRows.some(w => mp.plan[w.age] > 0 && mp.ceil[w.age] && w.splitBase > mp.ceil[w.age] + 1);
+            const x1 = mp.plan, d1 = addedBy(runs.c);
+            const x2 = {}; Object.keys(x1).forEach(k => { x2[k] = x1[k] * 3; });
+            const r2 = run({ kind: 'c', plan: x2 }), d2 = addedBy(r2);
+            const x3 = {}; Object.keys(x1).forEach(k => {
+                const sl = (d2[k] - d1[k]) / (x2[k] - x1[k] || 1);
+                x3[k] = (x1[k] > 0 && sl > 0.05) ? Math.max(x1[k], Math.min(x2[k], x1[k] + (mp.room[k] - d1[k]) / sl)) : x1[k];
+            });
+            const r3 = run({ kind: 'c', plan: x3 });
+            if (okPlan(r3)) { specs.c = { kind: 'c', plan: x3 }; runs.c = r3; }
+            else if (okPlan(r2)) { specs.c = { kind: 'c', plan: x2 }; runs.c = r2; }
+        }
+        const keys = ['a', 'b', 'c', 'd'].filter(k => runs[k]), real = {};
+        keys.forEach(k => { real[k] = rrifStratSummary(runs[k], p0, true); });
+        const sOf = x => x.shortAge === null ? 1e9 : x.shortAge;
+        const better = (x, y) => sOf(x) !== sOf(y) ? sOf(x) > sOf(y) : x.tax < y.tax;
+        let win = 'a';
+        ['b', 'c', 'd'].filter(k => runs[k]).forEach(k => { if (better(real[k], real[win])) win = k; });
+        if (win !== 'a' && sOf(real[win]) === sOf(real.a) && (real.a.tax - real[win].tax) < Math.max(500, 0.005 * real.a.tax)) win = 'a';   // a saving that small is not worth the extra moves
+        else if (win !== 'a') {   // near-ties with the leader (within $500, same shortfall age): the one with the fewest moves
+            const lead = real[win], tied = keys.filter(k => k !== 'a' && sOf(real[k]) === sOf(lead) && real[k].tax - lead.tax <= 500);
+            tied.sort((x, y) => real[x].moveCount - real[y].moveCount || real[x].tax - real[y].tax); win = tied[0] || win;
+        }
+        const pickOk = keys.indexOf(p0.rrifStrategyPick) >= 0;
+        return { eligible: true, winner: win, active: pickOk ? p0.rrifStrategyPick : win, picked: pickOk, specs: specs, runs: runs, keys: keys, skippedC: skipC, matched: matched, token: ++rrifRecToken };
+    }
+    var rrifRecToken = 0;
+    function rrifPickStrategy(k) {
+        const el = document.getElementById('rrifStrategyPick'); if (el) el.value = k || '';
+        calculateRetirementPlan();
+    }
+    function rrifRenderResults(p) {
+        const card = document.getElementById('rrifRecCard'); if (!card) return;
+        card.innerHTML = '';
+        const R = lastRrifRec; if (!R) return;
+        const esc = bellEsc;
+        if (!R.eligible) { card.innerHTML = '<div class="tax-rules-box" id="rrifRecBox" style="border-left:3px solid #64748b;"><h4>RRSP to RRIF</h4><p class="note-text" style="display:block;">' + esc(R.note) + '</p></div>'; return; }
+        const inflOn = (p.inflationMode || 'none') !== 'none', real = !!p.showRealDollars && inflOn;
+        const dollarsTxt = inflOn ? (real ? "today's dollars" : 'future dollars') : "today's dollars";
+        const money = v => fmtNum(v || 0);
+        const S = {}; RRIF_STRATS.filter(st => R.runs[st.key]).forEach(st => { S[st.key] = rrifStratSummary(R.runs[st.key], p, real); });
+        const nameOf = k => RRIF_STRATS.find(s => s.key === k).name;
+        const sa = x => x.shortAge === null ? 'No shortfall' : 'Age ' + x.shortAge;
+        const mv = x => x.moveCount ? ('Age ' + x.firstMoveAge + ' (' + x.firstMoveYear + '), ' + x.moveCount + (x.moveCount === 1 ? ' move' : ' moves') + ', ' + money(x.moveTotal) + ' in all') : 'None';
+        const w = R.winner, A = S.a, W = S[w];
+        let why;
+        if (w === 'a') why = 'No early conversion wins. None of the other three strategies saves enough lifetime tax to be worth the extra moves in this plan (a saving under about $500 does not count), and none keeps your spendable income going longer.';
+        else {
+            const later = sOf2(W) > sOf2(A);
+            why = nameOf(w) + ' wins. ' + (later ? 'It keeps your spendable income going longer (' + sa(W).toLowerCase() + ' against ' + sa(A).toLowerCase() + ' with no early conversion) and ' : 'Spendable income lasts as long as with no early conversion, and ') + 'it pays ' + money(Math.abs(A.tax - W.tax)) + (A.tax >= W.tax ? ' less' : ' more') + ' lifetime tax (' + money(W.tax) + ' against ' + money(A.tax) + '), and it ends with ' + money(W.endBalance) + ' at age ' + W.endAge + ' against ' + money(A.endBalance) + '.';
+        }
+        function sOf2(x) { return x.shortAge === null ? 1e9 : x.shortAge; }
+        let h = '<div class="tax-rules-box" id="rrifRecBox" style="border-left:3px solid #0f766e;"><h4>RRSP to RRIF: the planner tested ' + (R.skippedC ? 'three' : 'four') + ' strategies</h4>';
+        h += '<p class="note-text" style="display:block;">All four are full year-by-year simulations of your plan' + (R.matched ? ', run on one shared set of market returns (matched markets) so the comparison is fair' : '') + '. Your Bell pension is untouched in all of them. Amounts are in ' + dollarsTxt + ', like the year-by-year figures.</p>';
+        h += '<table class="rrif-rec" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;">Strategy</th><th style="text-align:left;">Lifetime tax</th><th style="text-align:left;">Spendable income falls short</th><th style="text-align:left;">End balance</th><th style="text-align:left;">Conversions</th><th></th></tr></thead><tbody>';
+        RRIF_STRATS.filter(st => R.runs[st.key]).forEach(st => {
+            const x = S[st.key], isW = st.key === w, isA = st.key === R.active;
+            h += '<tr' + (isA ? ' style="background:#ecfdf5;"' : '') + '><td><b>' + esc(st.name) + '</b>' + (isW ? ' <span style="color:#0f766e;">(recommended)</span>' : '') + (isA && R.picked ? ' <span style="color:#1d4ed8;">(your pick)</span>' : '') + '<br><span class="note-text" style="display:block;">' + esc(st.how) + '</span></td><td>' + money(x.tax) + '</td><td>' + sa(x) + '</td><td>' + money(x.endBalance) + ' at age ' + x.endAge + '</td><td>' + esc(mv(x)) + '</td><td>' + (isA ? 'In use' : '<button type="button" class="btn-secondary" onclick="rrifPickStrategy(\'' + st.key + '\')">Use this one</button>') + '</td></tr>';
+        });
+        h += '</tbody></table>';
+        if (R.skippedC) h += '<p class="note-text" style="display:block;">Staged conversions were not tested because you already take out an extra amount each year (Step 2); staging would double it.</p>';
+        h += '<p><b>Why:</b> ' + esc(why) + '</p>';
+        if (R.picked && R.active !== w) h += '<p>You picked ' + esc(nameOf(R.active)) + ', so the forecast uses it. <button type="button" class="btn-secondary" onclick="rrifPickStrategy(\'\')">Go back to the recommended one</button></p>';
+        const A2 = S[R.active];
+        h += '<p><b>' + esc(nameOf(R.active)) + ': the moves, year by year</b> (' + dollarsTxt + ')</p>';
+        if (!A2.years.length) h += '<p class="note-text" style="display:block;">No RRSP money is left to convert.</p>';
+        else {
+            h += '<div style="max-height:260px; overflow:auto;"><table class="rrif-moves" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;">Age (year)</th><th style="text-align:left;">Moved into the RRIF</th><th style="text-align:left;">RRIF balance, year end</th><th style="text-align:left;">RRIF minimum that year</th></tr></thead><tbody>';
+            A2.years.forEach(y => { h += '<tr><td>' + y.age + ' (' + y.year + ')' + (y.opened ? ' RRIF opens' : '') + '</td><td>' + (y.conv > 0.5 ? money(y.conv) : '') + '</td><td>' + money(y.bal) + '</td><td>' + (y.min > 0.5 ? money(y.min) : '') + '</td></tr>'; });
+            h += '</tbody></table></div>';
+        }
+        h += '<p class="note-text" style="display:block;">A RRIF owes no minimum in the year it opens. Moving RRSP money into a RRIF is tax-free (it is not income); tax is owed on what is withdrawn. Before 65 RRIF withdrawals do not earn the pension income credit. Strategy sizing uses your plan\'s other income as it comes out with no early conversion, so the figures are estimates, not advice.</p></div>';
+        card.innerHTML = h;
+    }
+
+    function rrifMinFactor(age, rules) {
+        if (age < 71) return 1 / (90 - age);
+        const r = rules || getDefaultTaxRules();
+        const a = Math.floor(age);
+        if (a >= 95) return (typeof r.rrifMinRate95Plus === 'number') ? r.rrifMinRate95Plus : 0.20;
+        const t = r.rrifMinRates || {};
+        const v = (t[a] !== undefined) ? t[a] : t[String(a)];
+        if (typeof v === 'number') return v;
+        return getDefaultTaxRules().rrifMinRates[String(a)] ?? 0.20;
+    }
+
+    // ---- Account rules (pure functions: no page access, no globals, so another planner can reuse this block unchanged) ----
+    // What the planner assumes (verify with the regulator before acting; unsupported exceptions are left out on purpose):
+    //  CRA: an RRSP must be closed or matured by the end of the year you turn 71. Turning it into a RRIF is the planner's modelled
+    //   choice, not the only legal one (cash or an annuity are others). A RRIF has NO minimum in the year it is opened; after that the
+    //   minimum is the January 1 balance x the prescribed factor for the age on January 1 (or the younger spouse's age if that was
+    //   elected when the RRIF was opened). A later transfer into a RRIF does not change that year's minimum or restart anything.
+    //   A direct transfer between registered accounts is not income, not spendable cash, not withheld and not an RRSP contribution.
+    //   Only actual withdrawals are taxed (once); tax withheld at source is a prepayment of that tax.
+    //  OSFI (federally regulated plans; https://www.osfi-bsif.gc.ca, "Unlocking funds from a pension plan or from a locked-in
+    //   retirement savings plan"): one-time unlocking of up to 50% of the funds in a restricted LIF (RLIF); you must be 55 or older
+    //   within the calendar year; you must use it within 60 days of when the funds were first deposited in the RLIF; a spouse or
+    //   common-law partner must sign the attestation/consent form (or you attest you have none); the 50% goes to an RRSP or a RRIF
+    //   (not straight to cash); the rest stays restricted.
+    //  Retraite Quebec: a Quebec LIRA stays locked in; it can become a Quebec LIF (minimum applies, a maximum may apply) but there is no
+    //   standard direct transfer of LIRA or LIF money to an ordinary RRSP or RRIF. Cash withdrawals are a separate matter.
+    //  Bell DC pension: stays inside the pension by default. A transfer or payout is only a candidate once the plan administrator's
+    //   exit eligibility, the date and the permitted destination are confirmed. There is no standard direct transfer from the pension to an ordinary RRSP or RRIF.
+    const ACCT_RULES = (function () {
+        const RRSP_MATURITY_AGE = 71;
+        // Age used for the factor: the age on January 1 of the year (age reached this year minus 1); the younger spouse's if elected.
+        function minAgeJan1(ownAgeReached, spouseAgeReached, useSpouse) {
+            const own = ownAgeReached - 1;
+            return (useSpouse && spouseAgeReached !== null && spouseAgeReached !== undefined && isFinite(spouseAgeReached)) ? Math.min(own, spouseAgeReached - 1) : own;
+        }
+        // Minimum owed for one calendar year. startBal = the RRIF balance on January 1 (never includes this year's transfers).
         function rrifMinimumDue(startBal, factor, openedThisYear) {
             return openedThisYear ? 0 : Math.max(0, startBal || 0) * factor;
         }
@@ -75,173 +232,3 @@
             if (!(s.pct > 0)) blk('No share chosen.'); else if (s.pct > 50) blk('Over the 50% cap (of the RLIF value on the transfer date).');
             if (s.hasSpouse !== 'yes' && s.hasSpouse !== 'no') cf('Confirm whether you have a spouse or common-law partner (their signed attestation is needed).');
             else if (s.hasSpouse === 'yes' && s.spouseAttest !== 'yes') cf('Your spouse or partner must sign the consent attestation: tick it once you have it.');
-            const dd = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
-            if (dd === null) cf('Enter the date money first goes into the RLIF and the date you unlock (must be within 60 days).');
-            else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
-            if (d) {
-                if (d.type === 'rrsp' && s.ownerAgeAtYearEnd >= RRSP_MATURITY_AGE) nm('An RRSP cannot receive money once it must mature (the year you turn 71): not modelled.');
-                if (!d.isNew && d.type === 'rrsp' && !s.rrspExists) blk('You have no existing RRSP of your own to receive it: choose a new RRSP, or add one in Step 2.');
-                if (!d.isNew && d.type === 'rrif' && !s.rrifExists) blk('You have no existing RRIF at that date to receive it: choose a new RRIF, or open one first.');
-            }
-            cf('The RLIF keeps its own withdrawal limits. This planner treats them like a LIF\'s minimum and maximum (an assumption it cannot verify), so the retained money is a scenario, not advice.');
-            const W = { blocked: 3, notmodelled: 2, confirm: 1 };
-            const st = c.reduce((m, x) => W[x.status] > W[m] ? x.status : m, 'confirm');
-            return { status: st, label: STATUS_LABEL[st], reasons: c.filter(x => x.status === st || W[x.status] >= W[st]).map(x => x.reason) };
-        }
-        // Accounts the planner tracks. Each has a stable id (kind:owner), label, owner, balance and the rules that apply to it.
-        function accountList(s) {
-            const o = s.owner || 'You', id = k => k + ':' + String(o).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-            const A = [];
-            const add = (k, label, bal, rules) => A.push({ id: id(k), kind: k, label: label, owner: o, balance: Math.max(0, bal || 0), rules: rules });
-            add('rrsp', 'RRSP', s.rrsp, 'No yearly minimum. Matures by the end of the year you turn 71. Withdrawals are taxable and withheld at source.');
-            add('rrif', 'RRIF', s.rrif, 'Yearly minimum on the January 1 balance (none in the year it opens). Pension income from 65. A top-up does not restart its minimum.');
-            add('lira', s.quebecLira ? 'Quebec LIRA (deferred, not paying out)' : 'LIRA / federal locked-in RRSP (deferred, not paying out)', s.lira, (s.quebecLira ? 'Locked in. Stays a Quebec account: no federal RLIF route. ' : 'Locked in. Only a federal account can use the one-time RLIF unlock. ') + 'It pays nothing and owes no minimum until you choose to open a LIF with it (a supported move). It does not fund spending on its own.');
-            add('lif', 'LIF you hold', s.lif, 'Already paying: its own yearly minimum on its own January 1 balance and age factor (none in the year it opened), and a maximum. Calculated apart from any RLIF. If its opening year is unknown it is flagged Not modelled, not assumed.');
-            add('bell', 'Bell DC pension (deferred, not paying out)', s.bell, 'Stays in the pension: no payout minimum, and it does not fund spending. A confirmed eligible date is not an election to start Bell Retirement Income. It moves only through the named transfer route.');
-            add('rlif', 'Federal RLIF', s.rlif, 'Restricted LIF with its own minimum on its own January 1 balance and age factor (none in its opening year). Stays locked in. Up to 50% of its value can go once to an RRSP or RRIF. Its own limits are treated like a LIF\'s (not verified).');
-            return A;
-        }
-        // Moves out of one account into another. Returns [{from, to, status, reasons}] for the Setup list.
-        function moveList(s) {
-            const out = [];
-            const add = (from, to, r) => out.push({ from: from, to: to, status: r.status, reasons: r.reasons || [] });
-            add('RRSP', 'RRIF', s.hasRrsp ? { status: 'eligible', reasons: ['Any age: a direct transfer, not income. The RRSP must mature by December 31 of the year you turn 71; turning it into a RRIF is this planner\'s default, not the only option (an annuity or taking it as cash are others).'] } : { status: 'blocked', reasons: ['No RRSP balance.'] });
-            add('RRIF', 'RRSP', { status: 'notmodelled', reasons: ['Not modelled. A qualifying direct transfer of RRIF money above the yearly minimum back into an RRSP can be allowed in some cases, when the owner is not over 71 at the end of the year. This planner does not do it, and it is not shown as prohibited. The minimum itself cannot be transferred.'] });
-            if (s.quebecLira) {
-                add('Quebec LIRA', 'Quebec LIF', { status: 'eligible', reasons: ['Stays locked in; the LIF minimum (and any maximum) applies.'] });
-                add('Quebec LIRA or LIF', 'RRSP or RRIF', { status: 'blocked', reasons: ['No standard direct transfer: Quebec locked-in money stays locked in (a LIRA becomes a LIF). A taxable cash withdrawal, where one is allowed, is a different thing from a direct transfer.'] });
-            }
-            if (s.federalLocked) {
-                const r = rlifRouteCheck(s.route || {});
-                const sl = (s.route && s.route.src && SRC_LABEL[s.route.src]) || 'Federal LIRA / Bell DC pension';
-                const dl = (s.route && routeDest(s.route.dest)) ? routeDest(s.route.dest).label : 'a named RRSP or RRIF';
-                add(sl, 'its own RLIF, then ' + dl + ' (up to 50%)', r);
-            }
-            if (s.bell) {
-                const r = bellExitCheck(s.bell);
-                add('Bell DC pension', 'LIRA/LIF (leaving the pension)', { status: 'notmodelled', reasons: ['Not modelled: this planner does not move Bell pension money into a LIRA or LIF, and a confirmed eligible date does not make it spendable. Bell money moves only through the named Bell-to-RLIF route.'] });
-                add('Bell DC pension', 'RRSP or RRIF', { status: 'blocked', reasons: ['Not a direct move: it goes to a locked-in account first.'] });
-            }
-            return out;
-        }
-        // Ranking: only feasible, complete scenarios compete; best = the most left to family after tax.
-        // c: {id, funded:boolean, incomplete:[...], estate:number}. Returns ids ranked, rejected [{id, why}].
-        function rank(cands) {
-            const ranked = [], rejected = [];
-            cands.forEach(c => {
-                if (c.incomplete && c.incomplete.length) rejected.push({ id: c.id, why: 'incomplete: ' + c.incomplete.join(', ') });
-                else if (c.blocked) rejected.push({ id: c.id, why: c.blocked });
-                else if (!c.funded) rejected.push({ id: c.id, why: 'does not fund your spending' });
-                else ranked.push(c);
-            });
-            ranked.sort((a, b) => b.estate - a.estate);
-            return { ranked: ranked.map(c => c.id), rejected: rejected };
-        }
-        return { RRSP_MATURITY_AGE, ROUTE_DESTS, routeDest, isLegacyDest, rlifRouteCheck, accountList, STATUS_LABEL, minAgeJan1, rrifMinimumDue, rrspMustMature, daysBetween, rlifUnlockCheck, bellExitCheck, moveList, rank };
-    })();
-
-    // ---- Account ledger: one list of accounts, each reconciled every year: start + contributions + transfers in + growth - transfers out - withdrawals = end ----
-    // Built after a run from the same rows and the same transfer record the timeline, year cards and CSVs read. Growth is computed here with the engine's own
-    // growth formula, independently of the engine's end balances, and the sum of the accounts is then compared with the engine's pools: any gap is reported.
-    // Where two accounts of one kind exist (RRSP + new RRSP, RRIF + new RRIF) a withdrawal is split by a fixed policy: minimums by January 1 balance, anything extra from the older account first.
-    function buildAccountLedger(p, c) {
-        const rows = c.rows, owner = c.owner, oid = String(owner).toLowerCase().replace(/[^a-z0-9]+/g, '-');
-        const LABEL = { rrsp: 'RRSP', 'rrsp-new': 'New RRSP', rrif: 'RRIF', 'rrif-new': 'New RRIF', lira: c.quebec ? 'Quebec LIRA (locked in)' : 'LIRA / federal locked-in RRSP', lif: c.quebec ? 'Quebec LIF' : 'LIF',
-            bell: c.bellIllus ? 'Bell in-plan income bucket (assumed, pending Bell confirmation)' : 'Bell DC pension (deferred)', lifheld: 'LIF you hold', rlif: 'Federal RLIF (locked in)', legacy: 'Unlocked pool (old plan setting)' };
-        const KINDS = Object.keys(LABEL), problems = [];
-        const bal = {}; KINDS.forEach(k => { bal[k] = 0; });
-        const S = c.start;
-        bal.rrsp = S.rrsp; bal.rrif = S.rrif; bal.lira = S.lira; bal.bell = S.bell; bal.rlif = S.rlif; bal.lifheld = S.lifheld || 0;
-        const acc = {}; KINDS.forEach(k => { acc[k] = { id: k + ':' + oid, kind: k, label: LABEL[k], owner: owner, start: bal[k], contrib: 0, inn: 0, out: 0, draw: 0, growth: 0, end: 0, seen: bal[k] > 0 } });
-        const yrRows = [];
-        const flow = (k, f) => { Object.keys(f).forEach(x => { acc[k][x] += f[x]; }); if (Math.abs(f.inn || 0) + Math.abs(f.contrib || 0) > 0) acc[k].seen = true; };
-        const tid = k => k + ':' + oid;
-        // --- before retirement: one line per account (balances at the retirement date come from the engine; growth is recomputed year by year) ---
-        const pre = c.pre, yrs = c.yearsToRet, preRows = [];
-        if (yrs > 0) {
-            const iter = (b0, contrib) => { let b = b0, g = 0; for (let i = 0; i < yrs; i++) { b += contrib; const gg = b * pre.rate; g += gg; b += gg; } return { end: b, growth: g }; };
-            const lines = {};
-            lines.lira = Object.assign({ contrib: pre.contribLira, inn: 0, out: 0, draw: 0 }, iter(S.lira, pre.contribLira));
-            lines.bell = Object.assign({ contrib: pre.contribBell, inn: 0, out: 0, draw: 0 }, iter(S.bell, pre.contribBell));
-            lines.rlif = Object.assign({ contrib: 0, inn: 0, out: 0, draw: 0 }, iter(S.rlif, 0));
-            lines.lifheld = Object.assign({ contrib: 0, inn: 0, out: 0, draw: 0 }, iter(S.lifheld || 0, 0));
-            if (pre.block) {
-                lines.rrsp = { contrib: S.legacyAllRrif ? 0 : pre.contribRrsp, inn: 0, out: pre.conv, draw: 0, growth: pre.gRrsp, end: 0 };
-                lines.rrif = { contrib: S.legacyAllRrif ? pre.contribRrsp : 0, inn: pre.conv, out: 0, draw: pre.wd, growth: pre.gRrif, end: 0 };
-                lines.rrsp.end = S.rrsp + lines.rrsp.contrib - lines.rrsp.out + lines.rrsp.growth;
-                lines.rrif.end = S.rrif + lines.rrif.contrib + lines.rrif.inn - lines.rrif.draw + lines.rrif.growth;
-            } else if (S.legacyAllRrif) {
-                lines.rrsp = Object.assign({ contrib: 0, inn: 0, out: 0, draw: 0 }, iter(S.rrsp, 0));
-                lines.rrif = Object.assign({ contrib: pre.contribRrsp, inn: 0, out: 0, draw: 0 }, iter(S.rrif, pre.contribRrsp));
-            } else {
-                lines.rrsp = Object.assign({ contrib: pre.contribRrsp, inn: 0, out: 0, draw: 0 }, iter(S.rrsp, pre.contribRrsp));
-                lines.rrif = Object.assign({ contrib: 0, inn: 0, out: 0, draw: 0 }, iter(S.rrif, 0));
-            }
-            ['rrsp', 'rrif', 'lira', 'bell', 'rlif', 'lifheld'].forEach(k => { const L = lines[k]; flow(k, { contrib: L.contrib, inn: L.inn, out: L.out, draw: L.draw, growth: L.growth }); bal[k] = L.end; });
-            // compare with the engine's balances on the first retired day
-            const r0 = rows[0];
-            if (r0) {
-                const eng = { rrsp: r0.oRrspOnly, rrif: r0.oRrif, bell: r0.oBell, rlif: r0.oRlifAcct, lifheld: r0.oHeld || 0, lira: Math.max(0, r0.oLira - r0.oBell - (r0.oRlifAcct || 0) - (r0.oHeld || 0)) };
-                Object.keys(eng).forEach(k => { if (Math.abs((eng[k] || 0) - bal[k]) > 1 && !(k === 'rrsp' || k === 'rrif') ) problems.push('before retirement: ' + LABEL[k] + ' ledger ' + Math.round(bal[k]) + ' vs engine ' + Math.round(eng[k] || 0)); });
-                if (Math.abs((r0.oRrspOnly || 0) + (r0.oRrif || 0) - bal.rrsp - bal.rrif) > 1) problems.push('before retirement: RRSP + RRIF ledger ' + Math.round(bal.rrsp + bal.rrif) + ' vs engine ' + Math.round((r0.oRrspOnly || 0) + (r0.oRrif || 0)));
-                // trust the engine's split between RRSP and RRIF at retirement (the sum is checked above)
-                bal.rrsp = r0.oRrspOnly || 0; bal.rrif = r0.oRrif || 0; acc.rrsp.growth += (bal.rrsp - lines.rrsp.end); acc.rrif.growth += (bal.rrif - lines.rrif.end);
-            }
-            // A LIRA is already a LIF at the retirement date when your LIF opening age is reached.
-            if (c.lifElected && c.lifOpenAge <= c.retAge && bal.lira > 0.005) { flow('lira', { out: bal.lira }); flow('lif', { inn: bal.lira }); bal.lif += bal.lira; bal.lira = 0; }
-        } else if (c.lifElected && c.lifOpenAge <= c.retAge && bal.lira > 0.005) { flow('lira', { out: bal.lira }); flow('lif', { inn: bal.lira }); bal.lif += bal.lira; bal.lira = 0; }
-        KINDS.forEach(k => { if (bal[k] > 0.005 || acc[k].seen) acc[k].seen = true; });
-        // --- retired years ---
-        rows.forEach(r => {
-            const G = (b, d) => growWithPeriodicWithdrawals(b, d, r.rate, c.periods);
-            const year = c.currentYear + Math.round(r.age - p.currentAge), jan1 = {}; KINDS.forEach(k => { jan1[k] = bal[k]; });
-            const st = {}; KINDS.forEach(k => { st[k] = bal[k]; });
-            const fl = {}; KINDS.forEach(k => { fl[k] = { contrib: 0, inn: 0, out: 0, draw: 0 }; });
-            const move = (from, to, amt) => { if (!(amt > 0)) return; bal[from] -= amt; bal[to] += amt; fl[from].out += amt; fl[to].inn += amt; };
-            const rin = r.rollIn || {};
-            if (rin.rrsp > 0) { const a = rin.rrsp - (rin.rrif || 0); bal.rrsp += a; fl.rrsp.inn += a; bal.rrif += (rin.rrif || 0); fl.rrif.inn += (rin.rrif || 0); }
-            if (rin.lira > 0) { const k = (c.lifElected && c.lifOpenAge <= r.age) ? 'lif' : 'lira'; bal[k] += rin.lira; fl[k].inn += rin.lira; }
-            if (rin.bell > 0) { bal.bell += rin.bell; fl.bell.inn += rin.bell; }
-            if (rin.rlif > 0) { bal.legacy += rin.rlif; fl.legacy.inn += rin.rlif; }
-            // LIF opens
-            if (c.lifElected && c.lifOpenAge <= r.age && bal.lira > 0.005) move('lira', 'lif', bal.lira);
-            (r.xfers || []).forEach(x => {
-                const before = { src: bal[x.from], dst: bal[x.to] };
-                if (x.kind === 'convert') {
-                    let left = x.amount; ['rrsp', 'rrsp-new'].forEach(k => { const t = Math.min(left, Math.max(0, bal[k])); if (t > 0) { move(k, x.to, t); left -= t; } });
-                    if (left > 1) problems.push(year + ': conversion of ' + Math.round(x.amount) + ' found only ' + Math.round(x.amount - left) + ' in the RRSP accounts');
-                } else {
-                    // the source account holds the money at this point (LIRA money may already sit in the LIF account)
-                    let from = x.from; if (from === 'lira' && bal.lira < x.amount - 0.5 && bal.lif >= x.amount - 0.5) from = 'lif';
-                    x.fromAcct = from; before.src = bal[from];
-                    move(from, x.to, x.amount);
-                }
-                x.srcId = tid(x.fromAcct || x.from); x.dstId = tid(x.to);
-                x.srcBefore = before.src; x.srcAfter = bal[x.fromAcct || x.from]; x.dstBefore = before.dst; x.dstAfter = bal[x.to];
-            });
-            // withdrawals
-            const rrifTot = jan1.rrif + jan1['rrif-new'], rrifReq = Math.max(0, r.rrifMin || 0), rrifDraw = Math.max(0, r.rrifDraw || 0);
-            const takeIn = (kinds, total, mins) => { let left = total; const out = {}; kinds.forEach(k => { out[k] = 0; });
-                if (mins) kinds.forEach(k => { const t = Math.min(bal[k], mins[k] || 0, left); out[k] += t; left -= t; });
-                kinds.forEach(k => { const t = Math.min(left, Math.max(0, bal[k] - out[k])); out[k] += t; left -= t; });
-                if (left > 1) problems.push(year + ': ' + kinds.join('/') + ' withdrawal exceeds the balances by ' + Math.round(left));
-                kinds.forEach(k => { fl[k].draw += out[k]; }); };
-            const minShare = {}; ['rrif', 'rrif-new'].forEach(k => { minShare[k] = rrifTot > 0 ? Math.min(rrifReq, rrifDraw) * jan1[k] / rrifTot : 0; });
-            takeIn(['rrif', 'rrif-new'], rrifDraw, minShare);
-            takeIn(['rrsp', 'rrsp-new'], Math.max(0, r.rrspOnlyDraw || 0));
-            const lifK = bal.lif > 0.005 || (c.lifElected && c.lifOpenAge <= r.age) ? 'lif' : 'lira';
-            takeIn([lifK], Math.max(0, r.liraOnlyDraw || 0));
-            takeIn(['lifheld'], Math.max(0, r.lifHeldDraw || 0));
-            takeIn(['bell'], Math.max(0, r.bellDraw || 0));
-            takeIn(['rlif'], Math.max(0, r.rlifAcctDraw || 0));
-            takeIn(['legacy'], Math.max(0, r.rlifUnlockedDraw || 0));
-            KINDS.forEach(k => { bal[k] -= fl[k].draw; });
-            // growth (each account grows on what it held after the moves, less what it paid out, with the engine's own formula)
-            const rowL = [];
-            KINDS.forEach(k => {
-                const held = bal[k] + fl[k].draw, end = G(held, fl[k].draw), growth = end - (held - fl[k].draw);
-                bal[k] = end; flow(k, { inn: fl[k].inn, out: fl[k].out, draw: fl[k].draw, growth: growth });
-                if (st[k] > 0.005 || fl[k].inn > 0 || end > 0.005) acc[k].seen = true;
-                rowL.push({ id: tid(k), kind: k, label: LABEL[k], year: year, age: r.age, owner: owner, start: st[k], contrib: 0, inn: fl[k].inn, out: fl[k].out, draw: fl[k].draw, growth: growth, end: end });
-            });
-            // compare with the engine's pools

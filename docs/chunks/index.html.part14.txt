@@ -1,4 +1,145 @@
-[index.html lines 4259-4618; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4286-4604; generated piece: copy FIND text from here; the change file names index.html]
+
+    function editProfile() { showStep(1); }
+
+    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
+    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
+
+    function getFormProfile() {
+        // Reuse the id of whatever profile is currently loaded so repeated
+        // "Save" clicks while working through the wizard update the SAME
+        // archived entry instead of creating a pile of partial in-progress
+        // saves. A new id is only minted the first time this browser saves,
+        // or after "New Scenario" is used to intentionally start a fresh one.
+        let existingId = null;
+        try {
+            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (existing && existing.id) existingId = existing.id;
+        } catch (e) { /* fall through to minting a new id */ }
+
+        return {
+            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+            timestamp: new Date().toLocaleString(),
+            timestampMs: Date.now(),
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            alreadyRetired: document.getElementById('alreadyRetired').checked,
+            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
+            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
+            spendFrequency: document.getElementById('spendFrequency').value,
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
+
+            currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
+            contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
+            currentTfsa: parseFloat(document.getElementById('currentTfsa').value) || 0,
+            contribTfsa: parseFloat(document.getElementById('contribTfsa').value) || 0,
+            liraJurisdiction: document.getElementById('liraJurisdiction').value,
+            liraBalance: parseFloat(document.getElementById('liraBalance').value) || 0,
+            lifHeldBal: Math.max(0, parseFloat(document.getElementById('lifHeldBal').value) || 0),
+            lifHeldYear: (document.getElementById('lifHeldYear').value === '') ? '' : (parseInt(document.getElementById('lifHeldYear').value, 10) || ''),
+            bellIncomeElection: document.getElementById('bellIncomeElection').checked ? 'on' : '',
+            bellIllusMode: document.getElementById('bellIllusMode').value === 'income' ? 'income' : 'none',
+            bellIllusAge: Math.max(50, Math.min(90, Math.round(parseFloat(document.getElementById('bellIllusAge').value) || 65))),
+            bellProvOptIn: document.getElementById('bellProvOptIn').checked ? 'on' : '',
+            bellProvDest: document.getElementById('bellProvDest').value || '',
+            contribLira: parseFloat(document.getElementById('contribLira').value) || 0,
+            bellDcBalance: parseFloat(document.getElementById('bellDcBalance').value) || 0,
+            contribBellDc: parseFloat(document.getElementById('contribBellDc').value) || 0,
+            lifMaxPct: parseFloat(document.getElementById('lifMaxPct').value) || 0,
+            rlifUnlockEnabled: document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0),
+            rlifUnlockAgeEntered: parseFloat(document.getElementById('rlifUnlockAge').value) || 65,
+            rlifUnlockAge: Math.max(55, parseFloat(document.getElementById('rlifUnlockAge').value) || 65, document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0)),
+            rlifUnlockPct: Math.min(50, Math.max(0, parseFloat(document.getElementById('rlifUnlockPct').value) || 0)),
+            ftqBalance: parseFloat(document.getElementById('ftqBalance').value) || 0,
+            contribFtq: parseFloat(document.getElementById('contribFtq').value) || 0,
+            currentNonReg: parseFloat(document.getElementById('currentNonReg').value) || 0,
+            contribNonReg: parseFloat(document.getElementById('contribNonReg').value) || 0,
+            nonRegCapitalGainsPct: (function () { const v = parseFloat(document.getElementById('nonRegCapitalGainsPct').value); return isNaN(v) ? 70 : v; })(),
+            nonRegYieldPct: (function () { const v = parseFloat(document.getElementById('nonRegYieldPct').value); return isNaN(v) ? 2 : v; })(),
+            taxFundingOrder: document.getElementById('taxFundingOrder').value || 'nonreg',
+            livesAlone: document.getElementById('livesAlone').value || 'yes',
+            tfsaMaxMode: document.getElementById('tfsaMaxMode').value || 'off',
+            tfsaClawbackGuard: document.getElementById('tfsaClawbackGuard').value || 'on',
+            tfsaSkipLossYears: document.getElementById('tfsaSkipLossYears').value || 'off',
+            tfsaRoomNow: parseFloat(document.getElementById('tfsaRoomNow').value) || 0,
+            cgMethod: document.getElementById('cgMethod').value || 'tracked',
+            inflationMode: document.getElementById('inflationMode').value || 'none',
+            inflationPct: parseFloat(document.getElementById('inflationPct').value) || 0,
+            returnBasis: document.getElementById('returnBasis').value || 'nominal',
+            showRealDollars: document.getElementById('showRealDollars').value === 'today',
+            rregopIndexPct: (function () { const v = parseFloat(document.getElementById('rregopIndexPct').value); return isNaN(v) ? 50 : v; })(),
+            extraRegAmt: parseFloat(document.getElementById('extraRegAmt').value) || 0,
+            extraRegStartAge: parseInt(document.getElementById('extraRegStartAge').value) || 0,
+            extraRegEndAge: parseInt(document.getElementById('extraRegEndAge').value) || 0,
+
+            qppMonthlyAmt: numOr('qppMonthlyAmt', 1150),
+            oasMonthlyAmt: numOr('oasMonthlyAmt', 762.50),
+            optimizerMode: document.getElementById('optimizerMode').value,
+            qppStartAge: parseFloat(document.getElementById('qppStartAge').value) || 65,
+            oasStartAge: parseFloat(document.getElementById('oasStartAge').value) || 65,
+
+            spouseQppMonthlyAmt: parseFloat(document.getElementById('spouseQppMonthlyAmt').value) || 0,
+            spouseOasMonthlyAmt: parseFloat(document.getElementById('spouseOasMonthlyAmt').value) || 0,
+            spouseQppStartAge: parseFloat(document.getElementById('spouseQppStartAge').value) || 65,
+            spouseOasStartAge: parseFloat(document.getElementById('spouseOasStartAge').value) || 65,
+            spouseRregopSalary: parseFloat(document.getElementById('spouseRregopSalary').value) || 0,
+            spouseRetirementAge: parseFloat(document.getElementById('spouseRetirementAge').value) || 0,
+            spouseRregopStartYear: parseFloat(document.getElementById('spouseRregopStartYear').value) || 0,
+            spouseTfsa: parseFloat(document.getElementById('spouseTfsa').value) || 0,
+            spouseContribTfsa: parseFloat(document.getElementById('spouseContribTfsa').value) || 0,
+
+            returnPre: parseFloat(document.getElementById('returnPre').value) || 0,
+            returnModel: document.getElementById('returnModel').value,
+            returnPost: numOr('returnPost', 4.5),
+            mcAvgReturn: numOr('mcAvgReturn', 4.5),
+            // When locked to the portfolio's history the number comes from the stored stats, never from a typed value.
+            mcVolatility: (document.getElementById('mcVolSource').value === 'portfolio' && portfolioStats)
+                ? mcVolFromStats(document.getElementById('mcVolBasis').value)
+                : numOr('mcVolatility', 10.0),
+            mcVolSource: document.getElementById('mcVolSource').value,
+            mcVolBasis: document.getElementById('mcVolBasis').value,
+            mcRepeatable: document.getElementById('mcRepeatable').checked,
+            portfolioStats: portfolioStats,
+            customSeqType: document.getElementById('customSeqType').value,
+            customFallbackReturn: numOr('customFallbackReturn', 4.5),
+
+            lifeExpectancy: parseFloat(document.getElementById('lifeExpectancy').value) || 0,
+            events: collectEvents(),
+            recurringEvents: collectRecurringEvents(),
+            savedStep: currentStep,
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
+            rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
+            rrifConvList: rrifRowsRead(),
+            rrifRecommend: (document.getElementById('rrifRecommend') && !document.getElementById('rrifRecommend').checked) ? 'off' : 'on',
+            rrifStrategyPick: (document.getElementById('rrifStrategyPick') || {}).value || '',
+            rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off',
+            // Account moves (null/blank = not entered; blanks are never turned into zeros so an unanswered question stays visible)
+            rrifOpenBal: (document.getElementById('rrifOpenBal').value === '') ? null : Math.max(0, parseFloat(document.getElementById('rrifOpenBal').value) || 0),
+            rrifOpenYear: parseInt(document.getElementById('rrifOpenYear').value, 10) || 0,
+            workIncomeAmt: (document.getElementById('workIncomeAmt').value === '') ? null : Math.max(0, parseFloat(document.getElementById('workIncomeAmt').value) || 0),
+            lifOpenAge: parseFloat(document.getElementById('lifOpenAge').value) || 0,
+            rlifDest: document.getElementById('rlifDest').value,
+            rlifSrc: document.getElementById('rlifSrc').value || '',
+            rlifOpenYear: (document.getElementById('rlifOpenYear').value === '') ? '' : (parseInt(document.getElementById('rlifOpenYear').value, 10) || ''),
+            rlifOpenBal: (document.getElementById('rlifOpenBal').value === '') ? 0 : Math.max(0, parseFloat(document.getElementById('rlifOpenBal').value) || 0),
+            rlifPriorUnlock: document.getElementById('rlifPriorUnlock').checked ? 'on' : '',
+            rlifHasSpouse: document.getElementById('rlifHasSpouse').value || '',
+            rlifSpouseAttest: document.getElementById('rlifSpouseAttest').checked ? 'yes' : '',
+            rlifDepositDate: getDateField('rlifDepositDate'),
+            rlifUnlockDate: getDateField('rlifUnlockDate'),
+            bellExitConfirmed: document.getElementById('bellExitConfirmed').checked ? 'on' : '',
+            bellExitDate: getDateField('bellExitDate'),
+            cmpOptRrif: document.getElementById('cmpOptRrif').checked ? 'on' : '', cmpOptLif: document.getElementById('cmpOptLif').checked ? 'on' : '',
+            cmpOptRlif: document.getElementById('cmpOptRlif').checked ? 'on' : '', cmpOptExtra: document.getElementById('cmpOptExtra').checked ? 'on' : ''
+        };
+    }
 
     function saveProfileProgress() {
         const profile = getProfileData();
@@ -177,185 +318,3 @@
             });
         });
     }
-
-    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
-    function syncSavedResults() {
-        try {
-            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            const r = resultsSummary();
-            if (cur && cur.id && r) {
-                cur.results = r;
-                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
-                const all = getAllProfiles();
-                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
-            }
-        } catch (e) { /* the status line below still tells the truth about what is stored */ }
-        updateSaveStatus();
-    }
-
-    function updateSaveStatus() {
-        const el = document.getElementById('saveResultsStatus');
-        if (!el) return;
-        updateCloudNote();
-        const nameBox = document.getElementById('resultsProfileName');
-        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
-        let cur = null;
-        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
-        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
-        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
-        if (cur.savedExplicitly && cur.dirty) {
-            el.style.color = '#a16207';
-            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
-            return;
-        }
-        if (cur.savedExplicitly) {
-            el.style.color = '#166534';
-            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
-                '. Your profile setup and these results are under "Manage Saved Profiles".';
-        } else {
-            el.style.color = '#a16207';
-            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
-        }
-    }
-
-    function showSaveBadge(msg) {
-        const badge = document.getElementById('saveBadge');
-        badge.innerText = "✓ " + msg;
-        badge.style.display = 'block';
-        setTimeout(() => { badge.style.display = 'none'; }, 3000);
-    }
-
-    // ---- Saved Profiles Manager: names, rename, delete -------------------
-    // Delete uses an inline two-tap confirmation (not window.confirm, which
-    // some iPhone browsers/web views silently block). Deleting also clears
-    // the "currently loaded" pointer if it was that profile, so the next
-    // Calculate can't quietly re-create it.
-    let pendingDeleteId = null;
-    let renamingId = null;
-
-    function escHtml(t) {
-        return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-    }
-    function getAllProfiles() {
-        try { return JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}'); } catch (e) { return {}; }
-    }
-    function putAllProfiles(all) {
-        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(all));
-    }
-
-    // ---- Device vs cloud status per scenario --------------------------------
-    // The cloud copy is encrypted, so this page cannot read it. Instead it remembers a fingerprint of
-    // each scenario at the moment it was last saved to the cloud FROM THIS DEVICE and compares it.
-    let justSavedId = null;
-    const SYNC_KEY = 'csl_all_profiles_v2026_cloudsync';
-    function planSig(p) {
-        const c = Object.assign({}, p);
-        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty', 'balFc'].forEach(k => delete c[k]);
-        const norm = v => Array.isArray(v) ? v.map(norm) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => (o[k] = norm(v[k]), o), {}) : v;
-        const str = JSON.stringify(norm(c));
-        let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
-        return String(h) + ':' + str.length;
-    }
-    function getSyncMap() { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } }
-    window.planCloudMark = function (p) {
-        try { const m = getSyncMap(); m[p.id] = planSig(p); localStorage.setItem(SYNC_KEY, JSON.stringify(m)); } catch (e) { /* status just stays unknown */ }
-    };
-    // For the cloud list: how does this device's copy of the same scenario compare with the cloud one?
-    window.planDeviceState = function (cloudP) {
-        const dv = cloudP && getAllProfiles()[cloudP.id];
-        if (!dv) return 'none';
-        return planSig(dv) === planSig(cloudP) ? 'same' : 'diff';
-    };
-
-    function renderProfileManager() {
-        renderCloudBox();
-        const container = document.getElementById('profileListContainer');
-        const allProfiles = getAllProfiles();
-        const keys = Object.keys(allProfiles).sort((a, b) => (allProfiles[b].timestampMs || 0) - (allProfiles[a].timestampMs || 0));
-
-        if (keys.length === 0) {
-            container.innerHTML = '<p>No saved profiles archived yet.</p>';
-            return;
-        }
-        let html = '';
-        const syncMap = getSyncMap();
-        let latestId = null, latestMs = 0;
-        keys.forEach(k => { const p = allProfiles[k]; if (p.savedExplicitly && (p.explicitSavedMs || 0) > latestMs) { latestMs = p.explicitSavedMs; latestId = k; } });
-        keys.forEach((k, i) => {
-            const p = allProfiles[k];
-            const isJust = justSavedId === k, isLatest = isJust || (k === latestId && Date.now() - latestMs < 24 * 3600 * 1000);
-            const sync = !syncMap[k] ? 'none' : (syncMap[k] === planSig(p) ? 'same' : 'diff');
-            const btn = 'padding:6px 12px; font-size:12px;';
-            const syncBtn = (sync === 'same' || !cloudOn()) ? '' : `<button type="button" style="${btn}" data-act="sync" data-id="${escHtml(k)}">Sync to cloud</button>`;
-            const syncHtml = !cloudOn() ? '' : sync === 'same' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#dcfce7; color:#166534; font-size:12px; font-weight:600;">☁ Same on this device and in the cloud</span>'
-                : sync === 'diff' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#ffedd5; color:#9a3412; font-size:12px; font-weight:600;">⚠ Newer on this device than in the cloud</span>'
-                : '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#f1f5f9; color:#475569; font-size:12px; font-weight:600;">Device only, not in the cloud yet</span>';
-            const pill = isLatest ? '<span style="display:inline-block; margin:0 0 6px; padding:2px 9px; border-radius:999px; background:#166534; color:#fff; font-size:11px; font-weight:700; letter-spacing:.05em;">' + (isJust ? 'JUST SAVED' : 'LATEST SAVE') + '</span><br>' : '';
-            const kind = p.calcMode === 'couple' ? 'Joint Profile (You + Spouse)' : 'Individual Profile';
-            const title = p.name ? escHtml(p.name) : ('Unnamed scenario ' + (keys.length - i));
-            const isRenaming = renamingId === k;
-            const isDeleting = pendingDeleteId === k;
-            const cloudCopy = cloudAvailable() && (cloudOn() || !!syncMap[k]);
-            html += `
-                <div id="pm-${escHtml(k)}" style="background:${isLatest ? '#f0fdf4' : '#fff'}; padding:10px; border-radius:6px; margin-bottom:8px; border:${isLatest ? '2px solid #16a34a' : '1px solid #cbd5e1'};">
-                    <div style="margin-bottom:6px;">
-                        ${pill}${isRenaming
-                            ? `<input type="text" id="renameInput" maxlength="60" value="${escHtml(p.name || '')}" placeholder="Scenario name" style="width:100%; box-sizing:border-box; padding:8px; margin-bottom:6px;">`
-                            : `<strong>${title}</strong><br>`}
-                        <small style="color:#64748b;">${kind} | Saved: ${escHtml(p.timestamp || '')} | Net spend: $${escHtml(p.spendAmount)}/${freqShort(p.spendFrequency)} | Retire age: ${escHtml(p.targetAge)}</small>
-                        <br><small style="color:${p.savedExplicitly ? '#166534' : '#a16207'};">${p.savedExplicitly ? '✓ Saved by you' : 'Auto-saved draft'}${p.results ? ' | ' + escHtml(resultsLine(p.results)) : ''}</small>${syncHtml}
-                    </div>
-                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                        ${isRenaming ? `
-                            <button type="button" style="${btn}" data-act="saveName" data-id="${escHtml(k)}">Save name</button>
-                            <button type="button" class="secondary" style="${btn}" data-act="cancelRename" data-id="${escHtml(k)}">Cancel</button>
-                        ` : isDeleting ? `
-                            ${cloudCopy ? `<button type="button" class="warn-btn" style="${btn}" data-act="confirmDelete" data-id="${escHtml(k)}">Delete on this device only</button>
-                            <button type="button" class="warn-btn" style="${btn}" data-act="confirmDeleteBoth" data-id="${escHtml(k)}">Delete on device and cloud</button>` : `<button type="button" class="warn-btn" style="${btn}" data-act="confirmDelete" data-id="${escHtml(k)}">Yes, delete permanently</button>`}
-                            <button type="button" class="secondary" style="${btn}" data-act="cancelDelete" data-id="${escHtml(k)}">Keep it</button>
-                        ` : `
-                            <button type="button" style="${btn}" data-act="load" data-id="${escHtml(k)}">Load</button>
-                            ${syncBtn}
-                            <button type="button" class="secondary" style="${btn}" data-act="rename" data-id="${escHtml(k)}">Rename</button>
-                            <button type="button" class="warn-btn" style="${btn}" data-act="delete" data-id="${escHtml(k)}">Delete</button>
-                        `}
-                    </div>
-                </div>`;
-        });
-        container.innerHTML = html;
-        if (justSavedId) { const jb = document.getElementById('pm-' + justSavedId); if (jb && jb.scrollIntoView) jb.scrollIntoView({ block: 'center' }); }
-        if (renamingId) { const el = document.getElementById('renameInput'); if (el) el.focus(); }
-    }
-
-    function showProfileManager() {
-        pendingDeleteId = null;
-        renamingId = null;
-        renderProfileManager();
-        showStep(5);
-    }
-
-    // One delegated handler keeps ids out of inline JS strings.
-    document.addEventListener('click', function (e) {
-        const b = e.target.closest && e.target.closest('#profileListContainer button[data-act]');
-        if (!b) return;
-        const id = b.getAttribute('data-id');
-        const act = b.getAttribute('data-act');
-        if (act === 'load') loadSpecificProfile(id);
-        else if (act === 'rename') { renamingId = id; pendingDeleteId = null; renderProfileManager(); }
-        else if (act === 'cancelRename') { renamingId = null; renderProfileManager(); }
-        else if (act === 'saveName') renameSpecificProfile(id);
-        else if (act === 'sync') {
-            const prof = getAllProfiles()[id];
-            if (!prof || !window.awrSyncPlan) return;
-            b.disabled = true;
-            window.awrSyncPlan(prof).then(function (r) {
-                if (r === 'ok') { showSaveBadge('Synced to the cloud'); }
-                else if (r === 'fail') { showSaveBadge('Could not sync. Check your connection and try again'); }
-                renderProfileManager();
-            });
-        }
-        else if (act === 'delete') { pendingDeleteId = id; renamingId = null; renderProfileManager(); }
-        else if (act === 'cancelDelete') { pendingDeleteId = null; renderProfileManager(); }
-        else if (act === 'confirmDelete') deleteSpecificProfile(id);
-        else if (act === 'confirmDeleteBoth') deleteScenarioEverywhere(id);
-    });
