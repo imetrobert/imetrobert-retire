@@ -4,7 +4,7 @@ Serves the repo locally, blanks account.js (the sign-in gate has its own test), 
 tests/fixtures and checks: amounts found, Preview before Apply, fields filled, French, spouse,
 fallback list, no-text and wrong-file messages, and that NOTHING leaves the page (only local files load).
 Run: python3 scripts/test_statements.py"""
-import os, sys, http.server, threading, functools
+import os, sys, http.server, threading, functools, subprocess
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -107,3 +107,5 @@ with sync_playwright() as pw:
 if fails:
     print('\nFAILED:', len(fails)); sys.exit(1)
 print('\nAll statement-reader checks passed.')
+# Run every scripts/test_*.py that the two workflows do not list (a change file cannot edit workflow files); see scripts/run_unlisted_tests.py
+subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'run_unlisted_tests.py')], check=True)
