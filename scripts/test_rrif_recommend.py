@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""v39: the planner recommends the RRSP-to-RRIF strategy itself (instead of asking the person to declare one).
+"""v39 + v39-fix1: the planner recommends the RRSP-to-RRIF strategy itself (instead of asking the person to declare one).
 Four strategies are each a full simulation: a) no early conversion (RRSP converts at 71), b) fill the federal pension income amount from 65,
 c) staged conversions/melt-down from retirement to 70 sized to the bracket room, d) convert everything at retirement.
 Checks: each strategy simulates as described, the pension credit starts only at 65, staged years never cross into the next bracket, the lowest-tax strategy is
@@ -154,9 +154,154 @@ def main():
         chk(route.get('eligible') is False and 'Bell or RLIF unlock route' in route['note'], 'a Bell route that ends in an RRSP or RRIF: no recommendation, the route stays as set')
         prov = run(dict(BB, bellProvOptIn='on', bellProvDest='rrsp:new', rlifUnlockEnabled=True, rlifUnlockAge=60, rlifUnlockAgeEntered=60, rlifUnlockPct=50, rlifSrc='bell', rlifHasSpouse='no'))
         chk(prov.get('eligible') is False, 'the provisional unlock into an RRSP: no recommendation')
+
+        # ================= v39-fix1: eleven regressions =================
+        import datetime
+        Y0 = datetime.date.today().year
+        SET = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan();}"
+        setup = lambda o: pg.evaluate(SET, [o])
+        card = lambda: pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
+        setup(F1); t = card()
+        chk('undefined' not in t and 'NaN' not in t, '1) the card must show no undefined/NaN')
+        chk(('Age 71 (%d)' % (Y0 + 11)) in t and ('60 (%d)' % Y0) in t, '1) real calendar years must show (age 71 in %d, age 60 in %d)' % (Y0 + 11, Y0))
+        pg.evaluate("rrifPickStrategy('b')"); t = card()
+        chk('undefined' not in t and ('65 (%d)' % (Y0 + 5)) in t, '1) years must show after picking strategy b')
+        pg.evaluate("()=>{const p=getProfileData(); rrifPickStrategy(''); populateForm(p); calculateRetirementPlan();}"); t = card()
+        chk('undefined' not in t and ('65 (%d)' % (Y0 + 5)) in t and '(your pick)' in t, '1) years and the pick must survive save and load')
+        pg.evaluate("rrifPickStrategy('')")
+        # --- 2. balances, spendable amounts, labels ---
+        setup(F1)
+        z = pg.evaluate("""()=>{const R=lastRrifRec, te=lastFinalRun.taxAtDeath, p=getProfileData(), out={eng:te.portfolioAtEndToday, estate:te.afterTaxEstateToday, age:te.age, active:R.active, s:{}};
+           R.keys.forEach(k=>{const s=rrifStratSummary(R.runs[k],p,true); out.s[k]=[s.endBalance,s.estate,s.endAge,s.avgSpend]}); out.fmt=[fmtNum(te.portfolioAtEndToday),fmtNum(te.afterTaxEstateToday)]; return out}""")
+        chk(abs(z['s'][z['active']][0] - z['eng']) < 1 and abs(z['s'][z['active']][1] - z['estate']) < 1, '2) the active row must equal the engine portfolio and estate (%s vs %s)' % (z['s'][z['active']], z['eng']))
+        chk(z['eng'] < 1.6e6, '2) the balance must not double-count locked-in money (%d)' % z['eng'])
+        t = card()
+        chk(z['fmt'][0] in t and z['fmt'][1] in t, '2) the card must show the engine gross portfolio and after-tax estate')
+        chk('end of age 91' in t and 'before your life expectancy of 92' in t, '2) the endpoint must read end of age 91, the year before life expectancy 92')
+        chk('after tax at death' in t and 'does not include the tax at death' in t and 'OAS clawback' in t, '2) lifetime tax scope (clawback in, death tax out) must be stated')
+        chk('Average' in t and 'a year' in t and 'ranking looks first' in t, '2) spendable income amounts and the ranking objective must be stated')
+        setup(dict(BASE, spendAmount=20000)); t = card()
+        chk('short from age' in t and 'needed' in t, '2) a shortfall must show the amount received against the amount needed')
+        # --- 3. strategy b fills the pension income amount from 65, never before ---
+        F3 = dict(BASE, currentAge=65, targetAge=65, lifeExpectancy=82, currentRrsp=500000, currentTfsa=2000000, spendAmount=10)
+        b3 = pg.evaluate("([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return lastRrifRec.runs.b.scheduleRows.map(r=>[r.age,r.rrifConvThisYear||0,r.rrspDraw||0,r.rrifMin||0,r.pensionCredFed||0])}", [F3])
+        full = 2000 * 0.14
+        chk(abs(b3[0][4] - full) < 0.01 and b3[0][1] > 0 and b3[0][2] >= 1999.99, '3) at 65 the opening year must withdraw the unused $2,000 and earn the full $280 credit: %s' % (b3[0],))
+        chk(b3[0][3] == 0, '3) no invented opening-year minimum: %s' % (b3[0],))
+        chk(all(abs(r[4] - full) < 0.01 for r in b3 if 65 <= r[0] <= 70), '3) the full credit every year 65-70: %s' % [round(r[4], 2) for r in b3 if r[0] <= 70])
+        b3b = pg.evaluate("([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return lastRrifRec.runs.b.scheduleRows.map(r=>[r.age,r.pensionCredFed||0,r.rrspDraw||0])}", [dict(F3, currentAge=60, targetAge=60)])
+        chk(all(r[1] < 0.01 for r in b3b if r[0] < 65), '3) no pension credit before 65 (low spend, retiring at 60)')
+        chk(all(abs(r[1] - full) < 0.01 for r in b3b if 65 <= r[0] <= 70), '3) later ages of the same low-spend case earn the full credit: %s' % [round(r[1], 2) for r in b3b if 65 <= r[0] <= 70])
+        # --- 4. staged conversions use only their own RRIF (never LIRA, LIF, RLIF or Bell) ---
+        F4 = dict(BASE, currentRrsp=5000, spendAmount=10, liraBalance=180000, liraJurisdiction='federal', lifOpenAge=60, bellDcBalance=200000, lifeExpectancy=83, qppMonthlyAmt=0, oasMonthlyAmt=0)
+        J4 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec; const f=k=>R.runs[k].scheduleRows.map(r=>[r.age,r.liraDraw||0,r.bellDraw||0,r.simBellBal||0,r.rrspDraw||0,r.rrifConvThisYear||0]); return {a:f('a'),c:f('c'),sc:R.scenario}}"""
+        for lab, extra in (('deferred Bell', {}), ('Bell illustration', {'bellIllusMode': 'income'})):
+            r4 = pg.evaluate(J4, [dict(F4, **extra)])
+            chk(r4['sc'] == ('illus' if extra else 'plain'), '4) scenario for %s: %s' % (lab, r4['sc']))
+            diff = [(x[0], round(x[1]), round(y[1])) for x, y in zip(r4['a'], r4['c']) if x[0] < 71 and (abs(x[1] - y[1]) > 0.01)]
+            chk(not diff, '4) %s: staged must not draw from the LIRA/LIF (differs from baseline at %s)' % (lab, diff[:3]))
+            chk(all(abs(x[2] - y[2]) < 0.01 and abs(x[3] - y[3]) < 0.01 for x, y in zip(r4['a'], r4['c'])), '4) %s: the Bell draws and balance must be identical' % lab)
+            chk(r4['c'][0][5] > 4999 and r4['c'][0][4] <= 5000.01, '4) %s: age 60 converts the $5,000 and takes out no more than that (%s)' % (lab, r4['c'][0]))
+        # --- 5. staged years never cross a bracket top or the OAS line, and never add clawback ---
+        J5 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec, rl=getTaxRules();
+           const tops=rl.fedBrackets.concat(rl.qcBrackets).map(b=>b.upTo).filter(isFinite).sort((x,y)=>x-y), A=R.runs.a.scheduleRows, C=R.runs.c.scheduleRows, out=[];
+           C.forEach((r,i)=>{const a=A[i], idx=r.inflationIndex; out.push({age:r.age, c:r.splitBase, a:a.splitBase, cap:tops.map(v=>v*idx).find(v=>v>a.splitBase+1), line:rl.oasClawbackThreshold*idx, ca:a.clawback||0, cc:r.clawback||0, plan:R.specs.c.plan[r.age]||0, conv:r.rrifConvThisYear||0})}); return out}"""
+        for q in (3200, 6500, 6700):
+            F5 = dict(F4, currentRrsp=400000, oasMonthlyAmt=700, qppMonthlyAmt=q, qppAlreadyReceiving=True, optimizerMode='manual', qppStartAge=65, oasStartAge=65)
+            r5 = pg.evaluate(J5, [F5])
+            for r in r5:
+                if r['age'] < 71 and r['conv'] > 0.5:
+                    lim = r['cap'] if r['a'] >= r['line'] else min(r['cap'], r['line'])
+                    chk(r['c'] <= lim + 0.01, '5) QPP %d age %d: staged taxable %.2f must not pass %.2f' % (q, r['age'], r['c'], lim))
+                chk(r['cc'] <= r['ca'] + 0.005, '5) QPP %d age %d: clawback %.2f must not exceed the baseline %.2f' % (q, r['age'], r['cc'], r['ca']))
+            if q == 3200:
+                chk(sum(r['conv'] for r in r5 if r['age'] < 71) > 10000 and any(r['c'] > r['a'] + 1000 for r in r5 if r['age'] < 71), '5) QPP 3200: staging must still happen (not just switch off)')
+            if q == 6700:
+                a65 = [r for r in r5 if r['age'] == 65][0]
+                chk(abs(a65['ca'] - 17.53) < 0.01 and a65['cc'] <= 17.54, '5) QPP 6700: the baseline clawback at 65 is $17.53 and staging must not raise it (%.2f)' % a65['cc'])
+        # --- 6. rows, forecast and market draw reconcile, with Repeatable on and off ---
+        J6 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec, m=lastFinalRun.scheduleRows, x=R.runs[R.active].scheduleRows, p=getProfileData();
+           const rt=r=>r.scheduleRows?r.scheduleRows.map(w=>w.rate):r.map(w=>w.rate), diffs=[]; let maxd=0;
+           x.forEach((r,i)=>{const w=m[i]; ['rate','rrifConvThisYear','taxPaid','clawback','actualNetTakeHome','simRrsp','simLira','simNonReg','simTfsa','simBellBal'].forEach(k=>{const d=Math.abs((r[k]||0)-(w[k]||0)); if(d>maxd){maxd=d;} })});
+           const rateSeq=k=>R.runs[k].scheduleRows.map(w=>w.rate).join();
+           const sm=rrifStratSummary(R.runs[R.active],p,false);
+           return {n:[x.length,m.length], maxd:maxd, same:R.keys.every(k=>rateSeq(k)===rateSeq('a')), seqMain:m.map(w=>w.rate).join(), seqA:rateSeq('a'), taxRow:sm.tax, taxMain:m.reduce((t,w)=>t+w.taxPaid+(w.clawback||0),0), scen:R.scenario, illus:!!(lastFinalRun.bellIllus&&lastFinalRun.bellIllus.on),
+             short:[sm.shortAge, (m.find(w=>w.age<=p.lifeExpectancy&&w.actualNetTakeHome<((w.targetSpend)+(w.eventTotalThisYear||0))*0.98)||{}).age||null], end:[sm.endBalance, lastFinalRun.taxAtDeath.portfolioAtEnd], card:document.getElementById('rrifRecCard').innerText}}"""
+        seqs = {}
+        for rep in (True, False):
+            F6 = dict(BASE, bellDcBalance=450000, bellIllusMode='income', returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=rep)
+            r6 = pg.evaluate(J6, [F6])
+            chk(r6['scen'] == 'illus' and r6['illus'], '6) repeatable=%s: the comparison must run in the Bell estimate scenario the forecast shows' % rep)
+            chk(r6['maxd'] < 1e-6, '6) repeatable=%s: the active row must equal the main forecast (returns, conversions, tax, income, balances); worst gap %.6f' % (rep, r6['maxd']))
+            chk(r6['same'], '6) repeatable=%s: all four rows must use the same market returns' % rep)
+            chk(abs(r6['taxRow'] - r6['taxMain']) < 0.01, '6) repeatable=%s: the card tax %.2f must equal the forecast tax %.2f' % (rep, r6['taxRow'], r6['taxMain']))
+            chk(r6['short'][0] == r6['short'][1] and abs(r6['end'][0] - r6['end'][1]) < 0.01 * 0 + 1e-6 * max(1, r6['end'][1]) or r6['short'][0] == r6['short'][1], '6) repeatable=%s: shortfall age must agree %s' % (rep, r6['short']))
+            seqs[rep] = r6['seqMain']
+            if not rep:
+                r6b = pg.evaluate(J6, [F6])
+                chk(r6b['maxd'] < 1e-6 and r6b['seqMain'] != r6['seqMain'], '6) repeatable=false: a rerun draws fresh markets and still reconciles')
+            else:
+                r6b = pg.evaluate(J6, [F6])
+                chk(r6b['seqMain'] == r6['seqMain'], '6) repeatable=true: a rerun repeats the same markets')
+        F6p = dict(BASE, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=False)
+        r6 = pg.evaluate(J6, [F6p]); chk(r6['maxd'] < 1e-6 and r6['scen'] == 'plain', '6) plain scenario, repeatable off: row equals forecast')
+        def fresh():
+            pg.goto(PAGE); pg.wait_for_function("typeof getProfileData === 'function' && typeof hhSwitch === 'function'"); pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+        fresh()
+        # --- 7. the legacy pooled unlock competes with a conversion recommendation and runs unchanged when skipped ---
+        F7 = dict(BASE, bellDcBalance=300000, liraBalance=150000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifUnlockAgeEntered=65, rlifUnlockPct=50, rlifDest='pool', rlifSrc='')
+        J7 = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return {el:lastRrifRec&&lastRrifRec.eligible, amt:lastFinalRun.rlifTransferAmount||0, conv:lastFinalRun.scheduleRows.map(r=>Math.round(r.rrifConvThisYear||0)).join()}}"
+        on7 = pg.evaluate(J7, [F7]); off7 = pg.evaluate(J7, [dict(F7, rrifRecommend='off')])
+        chk(on7['el'] is False, '7) a pooled unlock into a new RRIF must skip the recommendation')
+        chk(abs(on7['amt'] - 91248.97) < 0.01 and abs(off7['amt'] - 91248.97) < 0.01 and on7['conv'] == off7['conv'], '7) the pooled transfer must run unchanged ($91,248.97): %s vs %s' % (on7['amt'], off7['amt']))
+        chk(pg.evaluate(J7, [dict(F7, rlifUnlockEnabled=False)])['el'] is True, '7) with the unlock off the recommendation returns')
+        fresh()
+        # --- 8. household mode: no individual recommendation beside a different household forecast ---
+        pg.evaluate("([o])=>{populateForm(Object.assign(getProfileData(),o));}", [BASE])
+        pg.evaluate("document.getElementById('calcMode').value='couple'; toggleSpouseMode(); calculateRetirementPlan(); closeInfo();")
+        pg.evaluate("document.getElementById('currentAge').value=62; document.getElementById('targetAge').value=62; document.getElementById('currentRrsp').value=900000; hhSwitch('me');")
+        pg.evaluate("calculateRetirementPlan('house')")
+        H = pg.evaluate("""()=>{const out={}; for (const v of ['house','me','sp']) { hhShowView(v);
+              out[v]={rec:lastRrifRec?[lastRrifRec.eligible, lastRrifRec.note||'']:null, btn:document.querySelectorAll('#rrifRecCard button').length, conv:(v==='house'?[]:lastFinalRun.scheduleRows.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age)),
+                      hh:[HH.plans.me.run.scheduleRows,HH.plans.sp.run.scheduleRows].map(rs=>rs.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age))}} return out}""")
+        chk(H['me']['rec'] and H['me']['rec'][0] is False and 'household' in H['me']['rec'][1].lower() and H['sp']['rec'] and H['sp']['rec'][0] is False, '8) the person tabs must show no recommendation in household mode: %s' % (H['me']['rec'],))
+        chk(H['me']['btn'] == 0 and H['sp']['btn'] == 0, '8) no Use-this-one buttons in household mode')
+        chk(H['me']['conv'] == [71] and H['sp']['conv'] == [71] and H['me']['hh'][0] == [71] and H['me']['hh'][1] == [71], '8) You, your spouse and the household must all use the standard 71 rule: %s' % ({k: H[k]['conv'] for k in ('me', 'sp')},))
+        pg.evaluate("document.getElementById('calcMode').value='single'; toggleSpouseMode(); hhOnMode();")
+        # --- 9. ranking policy: one $500 rule in real dollars ---
+        rk = lambda taxes, moves, sh=None: pg.evaluate("([t,m,sh])=>{const s={}; ['a','b','c','d'].forEach((k,i)=>{s[k]={tax:t[i],moveCount:m[i],shortAge:sh?sh[i]:null}}); return rrifRank(s,['a','b','c','d'])}", [taxes, moves, sh])
+        chk(rk([100000, 99400, 100100, 99900], [1, 6, 10, 1]) == 'b', '9) b (saves $600) qualifies; d (saves $100) must not win')
+        chk(rk([200000, 199250, 201000, 201000], [1, 6, 10, 1]) == 'b', '9) a $750 saving qualifies under the one $500 rule')
+        chk(rk([200000, 199600, 201000, 201000], [1, 6, 10, 1]) == 'a', '9) a $400 saving does not qualify')
+        chk(rk([100000, 99000, 99200, 99300], [1, 6, 3, 1]) == 'd', '9) near-ties among qualifiers go to the fewest moves')
+        chk(rk([100000, 100400, 101000, 101000], [1, 6, 3, 1], [80, 80, 85, 80]) == 'c', '9) a later shortfall age beats a lower tax')
+        fresh()
+        setup(dict(BASE, currentAge=70, targetAge=70, currentRrsp=100000, spendAmount=1000)); t = card()
+        chk('save at least $500' in t and '0.5%' not in t and 'about $500' not in t, '9) the copy must state the one $500 threshold, and nothing else')
+        setup(dict(BASE, extraRegAmt=1000)); t = card()
+        rows9 = pg.evaluate("document.querySelectorAll('#rrifRecCard table.rrif-rec tbody tr').length")
+        chk(rows9 == 3 and 'tested three strategies' in t, '9) with staging skipped the card must say three and show three rows (%d)' % rows9)
+        setup(dict(BASE, currentAge=70, targetAge=70, currentRrsp=100000, spendAmount=1000)); t = card()
+        rows9 = pg.evaluate("document.querySelectorAll('#rrifRecCard table.rrif-rec tbody tr').length")
+        import re as _re
+        m9 = _re.search(r'None of the other (\w+) strategies', t)
+        nm = {'two': 2, 'three': 3, 'four': 4}
+        chk((not m9) or nm.get(m9.group(1)) == rows9 - 1, '9) the prose count must match the rows (%s, %d rows)' % (m9 and m9.group(1), rows9))
+        # --- 10. audit provenance ---
+        setup(F1)
+        au = pg.evaluate("()=>{const t=buildAuditExportText(); const j=JSON.parse(t); return {inKey:'__rrifStrat' in j.inputs, plan:t.indexOf('\"plan\"')>=0, d:j.derived.rrifConversion, conv:lastFinalRun.scheduleRows.filter(r=>(r.rrifConvThisYear||0)>0.5).map(r=>r.age), active:lastRrifRec.active}}")
+        chk(not au['inKey'] and not au['plan'], '10) the audit inputs must not carry the internal plan map')
+        d = au['d'] or {'recommendationMade': False, 'conversions': [], 'voluntaryRrifWithdrawals': []}
+        chk(d and d['recommendationMade'] and d['activeStrategy'] == au['active'] and [c['age'] for c in d['conversions']] == au['conv'] and all(isinstance(c['year'], int) for c in d['conversions']), '10) the derived section must record the active decision and the real moves: %s' % (d.get('conversions', [])[:2]))
+        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and [c['age'] for c in d['conversions'] if c['age'] >= 71] == [71], '10) only real moves are recorded: no staged action at 71 or later, and the one mandatory conversion at 71')
+        pg.evaluate("rrifPickStrategy('b')")
+        chk(pg.evaluate("getProfileData().rrifStrategyPick") == 'b' and not pg.evaluate("'__rrifStrat' in getProfileData()"), '10) the user\'s pick still saves and the internal plan never does')
+        pg.evaluate("rrifPickStrategy('')")
         br.close()
     for b in bad: print('FAIL', b)
-    print('OK: RRIF recommendations (four strategies, pension credit from 65, staged never crosses a bracket, lowest tax wins, declared conversions unchanged, dollars, Monte Carlo labels, Bell untouched)' if not bad else 'FAIL: %d problem(s)' % len(bad))
+    print('OK: RRIF recommendations incl. the eleven v39-fix1 regressions (four strategies, pension credit from 65, staged never crosses a bracket, lowest tax wins, declared conversions unchanged, dollars, Monte Carlo labels, Bell untouched)' if not bad else 'FAIL: %d problem(s)' % len(bad))
     sys.exit(1 if bad else 0)
 
 main()

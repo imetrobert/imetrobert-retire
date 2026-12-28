@@ -283,3 +283,5 @@ Any test that expects a real Bell route to move money must answer the spouse que
 Adding another date field to the profile: use `setDateField`/`getDateField` and add its id to the listener regex that clears the invalid marker, otherwise a loaded impossible date is silently dropped by the browser.
 
 Recipe: a new RRIF strategy. Add it to `RRIF_STRATS`, give `rrifStratAmount` (and `rrifRecommendCompute`) its rule, keep it to RRSP money, and add its fixture to `scripts/test_rrif_recommend.py`. Do not run it when a Bell/RLIF route ends in an RRSP or RRIF.
+
+Recipe: change the minimum saving that justifies a conversion strategy. Edit `RRIF_MIN_SAVE` in `index.html` only; the card copy reads it, and the stub cases in `scripts/test_rrif_recommend.py` (section 9) must be updated to match.
