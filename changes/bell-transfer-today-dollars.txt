@@ -1,0 +1,71 @@
+Change file: Bell provisional-unlock transfer amounts follow the dollars switch (price level stored on each transfer record). Do not commit this note.
+
+@@@ FILE: index.html
+@@@ FIND
+                    else { simRrsp += out; simRrifPart += out; rlifToRrif = out; if (!rrifExistsSim) rrifOpenedThisYear = true; rrifExistsSim = true; }
+                    const base = { year: calYearSim, age: currentAgeSim, owner: acctOwner };
+                    yearXfers.push(Object.assign({ kind: 'to-rlif', from: srcId, to: 'rlif', amount: srcBal, out: srcBal, inn: srcBal, direct: false }, base));
+@@@ REPLACE
+                    else { simRrsp += out; simRrifPart += out; rlifToRrif = out; if (!rrifExistsSim) rrifOpenedThisYear = true; rrifExistsSim = true; }
+                    const base = { year: calYearSim, age: currentAgeSim, owner: acctOwner, priceLevel: idxY };   // priceLevel: the price level of the year the transfer happens (today's dollars = amount / priceLevel)
+                    yearXfers.push(Object.assign({ kind: 'to-rlif', from: srcId, to: 'rlif', amount: srcBal, out: srcBal, inn: srcBal, direct: false }, base));
+@@@ END
+@@@ FIND
+                    const lid = p.rlifDest === 'rrsp' ? 'rrsp' : (p.rlifDest === 'rrif' ? 'rrif' : 'legacy');
+                    const bse = { year: calYearSim, age: currentAgeSim, owner: acctOwner, to: lid, direct: true, legacy: true, kind: 'legacy-unlock' };
+                    if (ul.fB > 0) yearXfers.push(Object.assign({ from: 'bell', amount: ul.fB, out: ul.fB, inn: ul.fB }, bse));
+@@@ REPLACE
+                    const lid = p.rlifDest === 'rrsp' ? 'rrsp' : (p.rlifDest === 'rrif' ? 'rrif' : 'legacy');
+                    const bse = { year: calYearSim, age: currentAgeSim, owner: acctOwner, priceLevel: idxY, to: lid, direct: true, legacy: true, kind: 'legacy-unlock' };
+                    if (ul.fB > 0) yearXfers.push(Object.assign({ from: 'bell', amount: ul.fB, out: ul.fB, inn: ul.fB }, bse));
+@@@ END
+@@@ FIND
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const idxOfYear = y => { if (!real) return 1; const w = run.scheduleRows.find(r => r.year === y); return (w && w.inflationIndex) || 1; };
+        const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98) || null;
+        const bellRows = rows.filter(r => (r.bellDraw || 0) > 0.5), last = rows[rows.length - 1] || {};
+        const sum = k => bellRows.reduce((t, r) => t + (r[k] || 0), 0);
+        const xf = (run.acctTransfers || []).filter(t => t.kind === 'to-rlif' && /^bell/.test(String(t.srcId || t.from || '')));
+        const dx = (run.acctTransfers || []).filter(t => t.kind === 'direct');
+        const amtOf = t => (t.amount || 0) / idxOfYear(t.year);
+        return {
+@@@ REPLACE
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98) || null;
+        const bellRows = rows.filter(r => (r.bellDraw || 0) > 0.5), last = rows[rows.length - 1] || {};
+        const sum = k => bellRows.reduce((t, r) => t + (r[k] || 0), 0);
+        const xf = (run.acctTransfers || []).filter(t => t.kind === 'to-rlif' && /^bell/.test(String(t.srcId || t.from || '')));
+        const dx = (run.acctTransfers || []).filter(t => t.kind === 'direct');
+        const amtOf = t => (t.amount || 0) / (real ? (t.priceLevel || 1) : 1);   // the price level stored on the transfer when it was made (schedule rows carry no year)
+        return {
+@@@ END
+
+@@@ FILE: scripts/test_bell_illustration.py
+@@@ FIND
+        chk(fx[0] == BADB and fx[1] is True and fx[2] is None and fx[3] == '' and fx[4] == 1, 'clearing the invalid field must drop the marker and let the plan run on the empty date %s' % fx)
+        # Setup
+@@@ REPLACE
+        chk(fx[0] == BADB and fx[1] is True and fx[2] is None and fx[3] == '' and fx[4] == 1, 'clearing the invalid field must drop the marker and let the plan run on the empty date %s' % fx)
+        # FIX 5. Provisional unlock transfers in today's dollars: each transfer is divided by the price level of the year it happens (stored on the transfer record). Rising prices on
+        # (Bank of Canada 2.0%), $300,000 Bell, unlock at 65 (5 years out), 50% direct. Expected values are computed here from 1.02^5, not read from the engine.
+        TR = dict(BASE, inflationMode='boc', bellDcBalance=300000, currentAge=60, targetAge=60, rlifUnlockEnabled=True, rlifUnlockAge=65, rlifUnlockAgeEntered=65, rlifUnlockPct=50,
+                  rlifSrc='bell', rlifHasSpouse='no', bellProvOptIn='on', bellProvDest='rrsp:new')
+        TJS = """([o,real])=>{populateForm(Object.assign(getProfileData(),o,{showRealDollars:real})); calculateRetirementPlan(); const pf=getProfileData(), P=lastBellRuns.prov?bellRunSummary(lastBellRuns.prov, pf, getAnnualNetNeed(pf), real):null;
+          return {prov:P?[P.bellMovedToRlif,P.bellDirectOut,P.transferAge]:null, xf:lastBellRuns.prov?lastBellRuns.prov.acctTransfers.filter(t=>t.kind==='to-rlif'||t.kind==='direct').map(t=>[t.kind,t.amount,t.priceLevel]):null,
+                  card:document.getElementById('bellIllusCard').textContent}}"""
+        lvl = 1.02 ** 5
+        tn = pg.evaluate(TJS, [TR, False]); tr = pg.evaluate(TJS, [TR, True])
+        chk(tn['prov'] and tr['prov'] and tn['prov'][2] == 65, 'the provisional unlock must happen at 65: %s' % (tn['prov'],))
+        if tn['prov'] and tr['prov']:
+            chk(abs(tn['prov'][0] - 300000) < 0.01 and abs(tn['prov'][1] - 150000) < 0.01, 'future dollars must stay exactly 300,000 and 150,000: %s' % (tn['prov'],))
+            chk(abs(tr['prov'][0] - 300000 / lvl) < 0.5 and abs(tr['prov'][1] - 150000 / lvl) < 0.5, "today's dollars must be 300,000 and 150,000 divided by 1.1041 (%.0f and %.0f): %s" % (300000 / lvl, 150000 / lvl, tr['prov']))
+            chk('271,719' in tr['card'] and '135,860' in tr['card'] and '271,719' not in tn['card'] and '300,000' in tn['card'], "the Bell panel must show 271,719 and 135,860 in today's dollars and 300,000 and 150,000 in future dollars")
+            chk(all(abs((x[2] or 0) - lvl) < 1e-6 for x in tn['xf']) and len(tn['xf']) == 2, 'each transfer record must carry the price level of its year: %s' % (tn['xf'],))
+        ni = pg.evaluate(TJS, [dict(TR, inflationMode='none'), True])
+        chk(ni['prov'] and abs(ni['prov'][0] - 300000) < 0.01 and abs(ni['prov'][1] - 150000) < 0.01, 'inflation off: both amounts stay 300,000 and 150,000 even with the today-dollars switch: %s' % (ni['prov'],))
+        # Setup
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-28: Bell panel transfer amounts in today's dollars (change file bell-transfer-today-dollars). With rising prices on and results in today's dollars, the provisional unlock line showed the Bell transfers undeflated (300,000 into the RLIF and 150,000 direct instead of about 271,719 and 135,860 at a price level of 1.1041 at age 65). Cause: `bellRunSummary` looked the price level up by `row.year`, but schedule rows carry only age, so it was always 1. Now each transfer record stores `priceLevel` (the price level of the year the transfer happens) when it is created in `runSimulation` (named route and legacy unlock), and `bellRunSummary` divides by it only when today's dollars is selected; future dollars and inflation-off are unchanged. Regression: FIX 5 in `scripts/test_bell_illustration.py`.
+@@@ END
