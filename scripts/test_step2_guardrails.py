@@ -97,6 +97,32 @@ with sync_playwright() as pw:
     chk(cnt()[0], 'a reopened plan that saved 0 in boxes nobody filled shows no badge: %s' % cnt())
     pg.evaluate("rrifAddRow(65, 50000)"); pg.wait_for_timeout(30)
     chk(cnt()[1] == '1 guardrail set', 'conversion rows count once: %s %s' % (cnt(), pg.evaluate("[document.getElementById('rrifConvFields').style.display, document.querySelectorAll('#rrifConvRows .rrif-row').length, getComputedStyle(document.getElementById('rrifConvFields')).display, document.getElementById('rrifRecommend').checked]")))
+    # --- "Forcing it:" notes under the decision fields that stay in the account cards, and the Results line "What the planner chose" ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'bellIllusBox': 'Bell income starting at the age you type', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
+             'qppStartAge': 'Use Manual Start Ages Below', 'rlifPriorUnlock': 'already used', 'rlifUnlockFields': 'needs confirmation'}
+    for i, ph in NOTES.items():
+        r = pg.evaluate("""([i,ph])=>{const e=document.getElementById(i); const all=Array.from(document.querySelectorAll('.guard-note'));
+            const n=all.find(x=>(e.compareDocumentPosition(x)&Node.DOCUMENT_POSITION_FOLLOWING)>0);
+            return n?[n.textContent.indexOf('Forcing it:')===0, n.textContent.indexOf(ph)>=0, !!n.closest('.asset-row, #rlifUnlockBlock')]:null}""", [i, ph])
+        chk(r == [True, True, True], 'a "Forcing it:" note with "%s" follows %s: %s' % (ph, i, r))
+    def chose(over):
+        return pg.evaluate("v=>{populateForm(Object.assign(getProfileData(),v)); calculateRetirementPlan(); showStep(4); const b=document.getElementById('plannerChose'); const f=lastFinalRun.scheduleRows.find(r=>r.rrifOpenedThisYear); return {hid:b.hidden, t:b.textContent, rrifAge:f?f.age:null, pos:!!(b.compareDocumentPosition(document.getElementById('balBoxResults'))&Node.DOCUMENT_POSITION_FOLLOWING), head:b.previousElementSibling.className}}", over)
+    base = dict(optimizerMode='auto', currentAge=60, targetAge=60, currentRrsp=400000, liraBalance=150000, lifOpenAge=0, rlifUnlockEnabled=False, rrifRecommend='on', rrifAlready='', rrifConvList=[], rrifStrategyPick='')
+    r = chose(base)
+    chk(not r['hid'] and r['t'].startswith('What the planner chose:') and r['pos'] and r['head'] == 'results-head', 'the line sits first on Results, above the first card: %s' % r)
+    chk(r['rrifAge'] is not None and ('opens your RRIF at age %d' % r['rrifAge']) in r['t'], 'it names the age the results open the RRIF: %s' % r)
+    chk('opens no LIF and keeps your LIRA locked' in r['t'] and 'does not use the 50% unlock' in r['t'] and 'starts QPP at ' in r['t'] and ' and OAS at ' in r['t'], 'it names the LIF, the unlock and the QPP and OAS ages: %s' % r['t'])
+    ages = pg.evaluate("[lastAuditMeta.chosenQppAge, lastAuditMeta.chosenOasAge]")
+    chk(('starts QPP at %s and OAS at %s' % tuple(ages)) in r['t'], 'the ages are the ones the plan used: %s %s' % (ages, r['t']))
+    r = chose(dict(base, optimizerMode='manual', qppStartAge=64, oasStartAge=67))
+    chk('uses the QPP age (64) and OAS age (67) you entered' in r['t'], 'manual ages are reported as entered: %s' % r['t'])
+    r = chose(dict(base, lifOpenAge=62, rlifUnlockEnabled=True, rrifRecommend='off'))
+    chk('LIF' not in r['t'] and 'unlock' not in r['t'] and 'RRIF' not in r['t'], 'choices he forced are not reported as the planner\'s: %s' % r['t'])
+    keys = pg.evaluate("Object.keys(getProfileData()).length")
+    chk(keys > 100, 'saved plan keys still read (%d)' % keys)
+    chk(not errs, 'no page errors: %s' % errs[:2])
     br.close()
 for m in bad: print('FAIL', m[:400])
 if bad: print('FAIL: %d problem(s)' % len(bad)); raise SystemExit(1)
