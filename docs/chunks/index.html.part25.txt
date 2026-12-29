@@ -1,4 +1,83 @@
-[index.html lines 7307-7646; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7238-7609; generated piece: copy FIND text from here; the change file names index.html]
+
+    function downloadAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const blob = new Blob([text], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'retirement-audit-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showSaveBadge('Audit file downloaded!');
+    }
+
+    // ---- Compare "extra registered withdrawals" levels on the current plan ----
+    function compareExtraWithdrawals() {
+        const box = document.getElementById('estateCompareBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p = lastExportProfile;
+        const rules = getTaxRules();
+        const qppAge = lastAuditMeta.chosenQppAge, oasAge = lastAuditMeta.chosenOasAge;
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const defEnd = Math.max(start, Math.min(qppAge, oasAge) - 1);
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : defEnd;
+        const levels = [0, 10000, 20000, 30000, 40000, 60000];
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const results = levels.map(x => {
+            const q = Object.assign({}, p, { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end });
+            const r = runSimulation(q, qppAge, oasAge, rules);
+            return { x, tax: r.totalTaxesPaid, death: r.taxAtDeath.taxAtDeath, estate: r.taxAtDeath.afterTaxEstate, depl: r.depletionAge };
+        });
+        const base = results[0];
+        let best = null;
+        results.forEach(r => { if (r.depl === null && (best === null || r.estate > best.estate)) best = r; });
+        let html = `<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">
+            <strong>Extra RRSP/LIF withdrawals, ages ${start}–${end}</strong>
+            <div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;">
+            <tr style="text-align:right;"><th style="text-align:left;">Extra / yr</th><th>Lifetime tax</th><th>Tax at death</th><th>Left for family</th><th>vs. none</th></tr>`;
+        results.forEach(r => {
+            const diff = r.estate - base.estate;
+            const isBest = best && r.x === best.x;
+            const note = r.depl !== null ? 'runs out at ' + r.depl : (r.x === 0 ? '—' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)));
+            html += `<tr style="text-align:right; ${isBest ? 'background:#dcfce7; font-weight:bold;' : ''}"><td style="text-align:left;">${r.x === 0 ? 'None' : fmt(r.x)}</td><td>${fmt(r.tax)}</td><td>${fmt(r.death)}</td><td>${fmt(r.estate)}</td><td>${note}</td></tr>`;
+        });
+        html += `</table></div>
+            <span class="note-text">Highlighted = highest after-tax estate among levels where your spending is still fully funded. To use a level, enter it in "Extra RRSP/LIF withdrawals" and recalculate. Window defaults to retirement until the year before QPP/OAS start; set the From/To ages to change it. Estimates only — spousal rollover and estate fees are not modeled.</span></div>`;
+        box.innerHTML = html;
+    }
+
+    function toggleInflationFields() {
+        const m = document.getElementById('inflationMode').value;
+        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
+    }
+
+    // ---- Live "what is this in future dollars?" hints under each life event ----
+    function updateEventFutureHints() {
+        let p, rules;
+        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
+        const on = (p.inflationMode || 'none') !== 'none';
+        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const setHint = (cardId, hintId, text) => {
+            const card = document.getElementById(cardId);
+            if (!card) return;
+            let el = document.getElementById(hintId);
+            if (!el) {
+                el = document.createElement('span');
+                el.id = hintId;
+                el.className = 'note-text';
+                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
+                card.appendChild(el);
+            }
+            el.textContent = text;
+        };
+        const tl = document.getElementById('tfsaLimitHint');
+        if (tl) {
             const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
             const a0 = Math.max(p.targetAge, p.currentAge + 1);
             tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
@@ -292,50 +371,3 @@
     }
     { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } return r; }; }
     // Guardrails header count: how many guardrail choices differ from their starting state (the HTML defaults). Cosmetic only; nothing reads it.
-    function guardCount() {
-        const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
-        const off = el => { for (let n = el; n && n !== g; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
-        let n = 0;
-        g.querySelectorAll('input, select').forEach(el => {
-            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
-            let differs;
-            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
-            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
-            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
-            if (differs) n++;
-        });
-        if (g.querySelector('#rrifConvRows .rrif-row') && !off(document.getElementById('rrifConvFields') || g)) n++;
-        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
-        return n;
-    }
-    { const g = document.getElementById('guardrails'); if (g) { ['input', 'change', 'click'].forEach(ev => g.addEventListener(ev, () => setTimeout(guardCount, 0))); } }
-    { const __pfr2 = populateFormRaw; populateFormRaw = function (p) { const r = __pfr2.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }
-    { const __rrifUi = rrifUi; rrifUi = function () { const r = __rrifUi.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }   // rows added or removed in code
-    try { guardCount(); } catch (e) { /* cosmetic */ }
-    // One plain sentence under each account name: what it is and where to find the number.
-    const ACCT_HELP = [
-            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
-            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
-            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
-            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
-            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
-            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
-            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
-            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
-            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
-            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
-    ];
-    function updateReturnPresets() {
-        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
-        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
-    }
-    function applyReturnPreset(pre, post) {
-        [['returnPre', pre], ['returnPost', post]].forEach(x => { const e = document.getElementById(x[0]); if (e) { e.value = x[1]; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
-        updateReturnPresets();
-    }
-    document.addEventListener('input', e => { if (e.target && /^return(Pre|Post)$/.test(e.target.id)) updateReturnPresets(); });
-    document.addEventListener('DOMContentLoaded', () => setTimeout(updateReturnPresets, 0));
-    function markAllTouched() {
-        document.querySelectorAll('input, select').forEach(e => { e.dataset.touched = '1'; });
-        refreshCollapsibleSummaries(); updateReturnPresets();
-    }

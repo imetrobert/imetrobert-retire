@@ -1,4 +1,41 @@
-[index.html lines 5604-5881; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5577-5797; generated piece: copy FIND text from here; the change file names index.html]
+            const iso = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return false; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da; };
+            // Provisional route: every entered date must be a real calendar date and be placeable, by full date, in the assumed move year without contradicting another entered date.
+            const provDateIssue = () => {
+                const due = uY !== null ? uY : ageYr, where = uY !== null ? ' (your unlock date)' : ' (age ' + entAge + ' in this plan)';
+                for (const [nm, v] of [['Bell eligibility date', p.bellExitDate], ['first-deposit date', p.rlifDepositDate], ['unlock date', p.rlifUnlockDate]])
+                    if (dateSet(v) && !iso(v)) return 'Blocked: the ' + nm + ' you entered (' + v + ') is not a real calendar date, so this assumed scenario cannot use it and did not move any money. Fix or clear it; an entered date is never ignored.';
+                if (dY !== null && dY !== due) return 'Blocked: the first deposit into the RLIF you entered (' + p.rlifDepositDate + ') is in ' + dY + ', but this assumed scenario moves the money in ' + due + where + '. Neither leg was made. Clear the date or change the age so they match; an entered date is never ignored.';
+                if (iso(p.bellExitDate)) {
+                    const B = p.bellExitDate;
+                    if (B > due + '-12-31') return 'Blocked: the Bell date you entered (' + B + ') is after the end of ' + due + ', the year this assumed scenario would move the money' + where + '. Neither leg was made.';
+                    if (iso(p.rlifDepositDate) && p.rlifDepositDate < B) return 'Blocked: the first deposit into the RLIF you entered (' + p.rlifDepositDate + ') is before the Bell date you entered (' + B + '). Neither leg was made, and the dates were not moved to fit.';
+                    if (iso(p.rlifUnlockDate) && p.rlifUnlockDate < B) return 'Blocked: the unlock date you entered (' + p.rlifUnlockDate + ') is before the Bell date you entered (' + B + '). Neither leg was made, and the dates were not moved to fit.';
+                }
+                return '';
+            };
+            const noBellRouteCase = p.__bellNoRoute === true && p.rlifSrc === 'bell';   // deferred and estimate cases: the confirmed dated route runs only in its own forecast
+            if (noBellRouteCase) why = 'Not used in this case: a confirmed, dated Bell route is shown only in its own forecast. Nothing moved here, and no Bell money is assumed to move.';
+            else if (provRun && dateSet(p.bellExitDate) && p.bellExitConfirmed === 'on') why = 'Not used: Bell eligibility is confirmed, so the real dated route applies instead of this scenario. No transfer was made.';
+            else if (provRun && p.rlifSrc === 'bell' && provDateIssue()) why = provDateIssue();
+            else if (!provRun && p.rlifSrc === 'bell' && p.bellExitConfirmed === 'on' && dateSet(p.bellExitDate) && bY === null) why = 'Not confirmed: the Bell eligible date you entered (' + p.bellExitDate + ') is not a real calendar date, so no Bell transfer was made. Fix the date; it is never ignored.';
+            if (why) { /* decided above */ }
+            else if (p.rlifSrc === 'bell' && !provNoDates && !(p.bellExitConfirmed === 'on' && p.bellExitDate)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && dY === null) why = 'Not confirmed: the date the Bell money is first deposited into the RLIF is missing or not a valid date, so neither the move into the RLIF nor the unlock was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && uY === null) why = 'Not confirmed: the unlock date is missing or not a valid date. A Bell route needs both the deposit date and the unlock date, so neither the move into the RLIF nor the unlock was made (it was not moved to the year of the entered age).';
+            else if (uY !== null && uY !== ageYr) why = 'Dates and age disagree: the unlock date is in ' + uY + ', but age ' + entAge + ' is reached in ' + ageYr + ' in this plan (you are ' + p.currentAge + ' in ' + currentYear + '). No transfer was made; change the date or the age so they match.';
+            else if (uY !== null && dY !== null && dY !== uY) why = 'Not modelled: the first deposit into the RLIF (' + dY + ') and the unlock (' + uY + ') fall in different calendar years, and this planner does both in one year. No transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && !(p.bellExitConfirmed === 'on' && p.bellExitDate)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && !p.rlifDepositDate) why = 'Not confirmed: the date the Bell money is first deposited into the RLIF is missing, so no Bell transfer is shown as having happened.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && String(p.rlifDepositDate) < String(p.bellExitDate)) why = 'Blocked: the first deposit into the RLIF (' + p.rlifDepositDate + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). Neither the move into the RLIF nor the unlock was made, even though the later unlock date is eligible.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifUnlockDate && String(p.rlifUnlockDate) < String(p.bellExitDate)) why = 'Blocked: the unlock date (' + p.rlifUnlockDate + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). No transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && bY !== null && dueYear < bY) why = 'Blocked: the unlock year (' + dueYear + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). No transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifHasSpouse !== 'yes' && p.rlifHasSpouse !== 'no') why = 'Not confirmed: whether you have a spouse or common-law partner is not answered (Step 2), so the route is not confirmed and no transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifHasSpouse === 'yes' && p.rlifSpouseAttest !== 'yes') why = 'Not confirmed: your spouse or partner\'s signed consent attestation is required and is not ticked (Step 2), so the route is not confirmed and no transfer was made.';
+            else if (dueYear < firstYr) why = 'Not modelled before retirement: the route is due in ' + dueYear + ' (age ' + entAge + ') but retirement starts in ' + firstYr + ', and this planner cannot move money before retirement. No transfer was made, and it was not moved to the first retirement year.';
+            else if (dueYear > lastYr) why = 'No transfer: the unlock year (' + dueYear + ') is after the end of the plan (' + lastYr + ').';
+            return { dueYear: dueYear, age: entAge, why: why };
+        })();
 
         // Bell cash access: no Bell-funded draw or disposition before a valid, administrator-confirmed Bell eligible date. The engine works in whole calendar years,
         // so a year counts as open only if January 1 of that year is on or after the eligible date; a date inside a year opens access the next January 1 and is flagged.
@@ -182,98 +219,4 @@
                 // Success is a positive transfer record. A pooled setting that moved nothing is Not modelled: no completed age and no $0 completion.
                 if (transferAmt > 0.5) rlifTransferDone = true;
                 else if (!legacyNoTransfer) { legacyNoTransfer = { year: calYearSim, age: currentAgeSim }; rlifTransferAmount = 0; rlifTransferAge = null; }
-            }
-
-            let yearRate = p.returnPost / 100;
-            if (p.returnModel === 'montecarlo') {
-                yearRate = randomNormal(p.mcAvgReturn / 100, p.mcVolatility / 100);
-            } else if (p.returnModel === 'custom') {
-                if (p.customSeqType === 'bear_early') {
-                    if (yr === 0) yearRate = -0.10;
-                    else if (yr === 1) yearRate = -0.05;
-                    else if (yr === 2) yearRate = 0.02;
-                    else yearRate = p.customFallbackReturn / 100;
-                } else if (p.customSeqType === 'bear_severe') {
-                    if (yr === 0) yearRate = -0.20;
-                    else if (yr === 1) yearRate = -0.10;
-                    else if (yr === 2) yearRate = 0.0;
-                    else yearRate = p.customFallbackReturn / 100;
-                } else if (p.customSeqType === 'bull_early') {
-                    if (yr === 0 || yr === 1) yearRate = 0.12;
-                    else if (yr === 2 || yr === 3) yearRate = 0.08;
-                    else yearRate = p.customFallbackReturn / 100;
-                } else if (p.customSeqType === 'stagnant') {
-                    yearRate = yr < 10 ? 0.015 : p.customFallbackReturn / 100;
-                } else {
-                    yearRate = p.customFallbackReturn / 100;
-                }
-            }
-
-            yearReturns.push({ age: currentAgeSim, r: yearRate });
-            lastYearLossSim = yearRate < 0;
-            if (realBasis) yearRate = (1 + yearRate) * (1 + infY) - 1;
-
-            let qppInc = pensionAmt(p.qppMonthlyAmt, qppAge, currentAgeSim) * idxY;
-            let oasIncGross = oasAmt(p.oasMonthlyAmt, oasAge, currentAgeSim) * idxY;
-            if (p.calcMode === 'couple') {
-                qppInc += pensionAmt(p.spouseQppMonthlyAmt, p.spouseQppStartAge, spouseAgeSim) * idxY;
-                oasIncGross += oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) * idxY;
-            }
-
-            // Household mode: from the first death, the survivor also gets the QPP survivor pension (hhRollover sets govSurv, in today's dollars).
-            if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
-
-            // Other income the user expects (work, rental, business): taxed as ordinary income, not pension income.
-            let otherIncY = 0;
-            if (p.otherIncOn) {
-                const oiBase = p.otherIncListOn ? (parseFloat((p.otherIncList || {})[Math.floor(currentAgeSim)]) || 0) : (parseFloat(p.otherIncAmt) || 0);
-                otherIncY = Math.max(0, oiBase) * (p.otherIncBasis === 'year' ? 1 : idxY);
-            }
-            let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY;
-
-            // Guaranteed Income Supplement (tax-free): see gisAnnual. The first year uses this
-            // year's pensions as the income estimate; later years use last year's income without OAS.
-            let gisIncY = 0;
-            if (!p.hhRole && (p.gisOn || 'on') === 'on' && currentAgeSim >= 65 && oasIncGross > 0) {
-                const gisInc0 = gisPrevInc === null ? Math.max(0, totalPublicPens - oasIncGross) : gisPrevInc;
-                const gisCouple = p.calcMode === 'couple';
-                const spouseOas = gisCouple && spouseAgeSim >= 65 && oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) > 0;
-                if (!gisCouple) gisIncY = gisAnnual(gisInc0, 'single', taxRules, idxY);
-                else if (spouseOas) gisIncY = 2 * (gisAnnual(gisInc0, 'couple', taxRules, idxY));
-            }
-
-            // LUMP-SUM LIFE EVENTS (wedding, health crisis, etc.): funded in
-            // the most tax-efficient order — TFSA first (tax-free, no income
-            // or clawback impact), then Non-Registered (only the gain portion
-            // is taxable), and only then registered accounts as a last
-            // resort, folded into this year's regular withdrawal waterfall
-            // below so RRIF minimums and LIF caps still apply correctly.
-            // Snapshot balances BEFORE the event's pre-draw touches them —
-            // needed so the year-end growth calculation (below) compounds
-            // against the true start-of-year balance and total annual draw,
-            // rather than double-subtracting the event's portion.
-            let tfsaBalanceAtStartOfYear = simTfsa;
-            let nonRegBalanceAtStartOfYear = simNonReg;
-            const nonRegGainFrac = cgTracked
-                ? (nonRegBalanceAtStartOfYear > 0 ? Math.min(1, Math.max(0, 1 - nonRegACB / nonRegBalanceAtStartOfYear)) : 0)
-                : (p.nonRegCapitalGainsPct / 100);
-            cgRatio = nonRegGainFrac * 0.50;
-
-            let oneTimeEventsThisYear = evMine(p, p.events).filter(e => e.age === currentAgeSim && e.amount > 0 && !(leanYearY && e.skipLean));
-            let recurringEventsThisYear = evMine(p, p.recurringEvents).filter(re => re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge && !(leanYearY && re.skipLean));
-            let eventsThisYear = oneTimeEventsThisYear.concat(recurringEventsThisYear);
-            let eventTotalThisYear = eventsThisYear.reduce((sum, e) => sum + e.amount * idxY, 0);
-            let eventNamesThisYear = eventsThisYear.map(e => e.name || 'Unnamed event');
-            let eventDetailsThisYear = eventsThisYear.map(e => ({ name: e.name || 'Unnamed event', today: e.amount, future: e.amount * idxY, rec: recurringEventsThisYear.indexOf(e) >= 0, share: (e._share === undefined ? null : e._share), full: (e._full === undefined ? null : e._full * idxY) }));
-            let eventTfsaDraw = 0, eventNonRegDraw = 0, eventRegisteredNeed = 0;
-            if (eventTotalThisYear > 0) {
-                let remaining = eventTotalThisYear;
-                eventTfsaDraw = Math.min(simTfsa, remaining);
-                simTfsa -= eventTfsaDraw;
-                remaining -= eventTfsaDraw;
-                eventNonRegDraw = Math.min(simNonReg, remaining);
-                simNonReg -= eventNonRegDraw;
-                remaining -= eventNonRegDraw;
-                eventRegisteredNeed = remaining;
-                if (eventNamesThisYear.length) eventLog.push({ age: currentAgeSim, names: eventNamesThisYear, amount: eventTotalThisYear, viaTfsa: eventTfsaDraw, viaNonReg: eventNonRegDraw, viaRegistered: eventRegisteredNeed });
             }

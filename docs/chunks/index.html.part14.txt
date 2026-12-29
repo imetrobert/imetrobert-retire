@@ -1,4 +1,90 @@
-[index.html lines 4271-4564; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4195-4505; generated piece: copy FIND text from here; the change file names index.html]
+
+    function applyTrackerImport() {
+        const box = document.getElementById('trackerImportPreview');
+        if (!pendingTrackerImport) { previewTrackerImport(); return; }
+        const applied = [], appliedKeys = [];
+        const asOfIso = balIso(new Date(pendingTrackerImport.obj.asOf));
+        balAsOf = asOfIso;
+        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
+            if (!tick.checked) return;
+            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
+            const v = pendingTrackerImport.values[f.key];
+            if (!f || v === null || v === undefined) return;
+            const el = document.getElementById(f.id);
+            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
+            el.dispatchEvent(new Event('input', { bubbles: true }));
+            el.dispatchEvent(new Event('change', { bubbles: true }));
+            applied.push(f.label);
+            appliedKeys.push(f.key);
+        });
+        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
+        let lockedVol = false;
+        if (appliedKeys.indexOf('mcVolatility') >= 0) {
+            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
+            if (ps) {
+                portfolioStats = ps;
+                updateMcVolAvailability();
+                document.getElementById('mcVolBasis').value = 'recent';
+                document.getElementById('mcVolSource').value = 'portfolio';
+                applyMcVolSource();
+                lockedVol = true;
+            }
+        }
+        balAsOf = null;
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
+        box.innerHTML = applied.length
+            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
+            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
+        if (applied.length) box.innerHTML += '<div style="margin-top:6px;">Balance dates refreshed to ' + escHtml(balDateText(asOfIso)) + '.</div>' + balDiffHtml(asOfIso);
+        document.getElementById('trackerApplyBtn').style.display = 'none';
+        pendingTrackerImport = null;
+        document.getElementById('trackerImportJson').value = '';
+    }
+
+    // ---- Balance dates and forecast vs actual ----
+    // Every account balance carries the date it was last updated (typed in, or imported with the tracker's own date).
+    // Each plan run stores a forecast: the balance of every account 0..12 years after that day. When a balance is
+    // updated later, the new figure is compared with what the plan forecast for that date, the check is kept in a log,
+    // and the panel shows forecast vs actual plus the yearly return gap it implies. Recipe 20 in docs/common-edits.md.
+    // Saved with the scenario as balDates / balFc / balLog. Single-person plans only (household mode hides it).
+    const BAL_ACCTS = [
+        { id: 'currentRrsp', key: 'rrsp', label: 'RRSP / RRIF' },
+        { id: 'currentTfsa', key: 'tfsa', label: 'TFSA' },
+        { id: 'liraBalance', key: 'lira', label: 'LIRA / LIF' },
+        { id: 'bellDcBalance', key: 'bell', label: 'Bell DC pension' },
+        { id: 'currentNonReg', key: 'non', label: 'Non-registered' },
+        { id: 'ftqBalance', key: 'ftq', label: 'FTQ / Fonds de solidarité' }
+    ];
+    const BAL_STALE_DAYS = 365, BAL_YEARS = 12, BAL_MIN_T = 0.25;
+    let BAL = { dates: {}, fc: null, log: [] };
+    let balAsOf = null; // an import stamps its own as-of date instead of today
+
+    function balIso(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+    function balDays(a, b) { return Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 86400000); }
+    function balDateText(iso) { return iso; } // YYYY-MM-DD reads the same in English and French
+    function balMoney(v) { return '$' + Math.round(v).toLocaleString(); }
+    function balVal(id) { const el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
+    function balOn() { return typeof hhIsCouple === 'function' ? !hhIsCouple() : true; }
+
+    function balLoad(p) {
+        BAL = { dates: Object.assign({}, (p && p.balDates) || {}), fc: (p && p.balFc) || null, log: ((p && p.balLog) || []).slice() };
+        setTimeout(balRender, 0);
+    }
+
+    function balForecastAt(key, iso) {
+        const fc = BAL.fc;
+        if (!fc || !fc.rows || !fc.rows.length) return null;
+        const ki = fc.keys.indexOf(key);
+        if (ki < 0) return null;
+        const t = balDays(fc.savedOn, iso) / 365.25;
+        if (t < BAL_MIN_T || t > fc.rows.length - 1) return null;
+        const i = Math.floor(t), f = t - i;
+        const a = fc.rows[i][ki], b = fc.rows[Math.min(i + 1, fc.rows.length - 1)][ki];
+        if (a === null || a === undefined) return null;
+        return { t: t, value: (b === null || b === undefined) ? a : a + (b - a) * f, base: fc.rows[0][ki] };
+    }
 
     function balOnChange(id) {
         if (!balOn()) return;
@@ -224,72 +310,3 @@
             spouseRregopStartYear: parseFloat(document.getElementById('spouseRregopStartYear').value) || 0,
             spouseTfsa: parseFloat(document.getElementById('spouseTfsa').value) || 0,
             spouseContribTfsa: parseFloat(document.getElementById('spouseContribTfsa').value) || 0,
-
-            returnPre: parseFloat(document.getElementById('returnPre').value) || 0,
-            returnModel: document.getElementById('returnModel').value,
-            returnPost: numOr('returnPost', 4.5),
-            mcAvgReturn: numOr('mcAvgReturn', 4.5),
-            // When locked to the portfolio's history the number comes from the stored stats, never from a typed value.
-            mcVolatility: (document.getElementById('mcVolSource').value === 'portfolio' && portfolioStats)
-                ? mcVolFromStats(document.getElementById('mcVolBasis').value)
-                : numOr('mcVolatility', 10.0),
-            mcVolSource: document.getElementById('mcVolSource').value,
-            mcVolBasis: document.getElementById('mcVolBasis').value,
-            mcRepeatable: document.getElementById('mcRepeatable').checked,
-            portfolioStats: portfolioStats,
-            customSeqType: document.getElementById('customSeqType').value,
-            customFallbackReturn: numOr('customFallbackReturn', 4.5),
-
-            lifeExpectancy: parseFloat(document.getElementById('lifeExpectancy').value) || 0,
-            events: collectEvents(),
-            recurringEvents: collectRecurringEvents(),
-            savedStep: currentStep,
-            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
-            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
-            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
-            rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
-            rrifConvList: rrifRowsRead(),
-            rrifRecommend: (document.getElementById('rrifRecommend') && !document.getElementById('rrifRecommend').checked) ? 'off' : 'on',
-            rrifStrategyPick: (document.getElementById('rrifStrategyPick') || {}).value || '',
-            rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off',
-            // Account moves (null/blank = not entered; blanks are never turned into zeros so an unanswered question stays visible)
-            rrifOpenBal: (document.getElementById('rrifOpenBal').value === '') ? null : Math.max(0, parseFloat(document.getElementById('rrifOpenBal').value) || 0),
-            rrifOpenYear: parseInt(document.getElementById('rrifOpenYear').value, 10) || 0,
-            workIncomeAmt: (document.getElementById('workIncomeAmt').value === '') ? null : Math.max(0, parseFloat(document.getElementById('workIncomeAmt').value) || 0),
-            lifOpenAge: parseFloat(document.getElementById('lifOpenAge').value) || 0,
-            rlifDest: document.getElementById('rlifDest').value,
-            rlifSrc: document.getElementById('rlifSrc').value || '',
-            rlifOpenYear: (document.getElementById('rlifOpenYear').value === '') ? '' : (parseInt(document.getElementById('rlifOpenYear').value, 10) || ''),
-            rlifOpenBal: (document.getElementById('rlifOpenBal').value === '') ? 0 : Math.max(0, parseFloat(document.getElementById('rlifOpenBal').value) || 0),
-            rlifPriorUnlock: document.getElementById('rlifPriorUnlock').checked ? 'on' : '',
-            rlifHasSpouse: document.getElementById('rlifHasSpouse').value || '',
-            rlifSpouseAttest: document.getElementById('rlifSpouseAttest').checked ? 'yes' : '',
-            rlifDepositDate: getDateField('rlifDepositDate'),
-            rlifUnlockDate: getDateField('rlifUnlockDate'),
-            bellExitConfirmed: document.getElementById('bellExitConfirmed').checked ? 'on' : '',
-            bellExitDate: getDateField('bellExitDate'),
-            cmpOptRrif: document.getElementById('cmpOptRrif').checked ? 'on' : '', cmpOptLif: document.getElementById('cmpOptLif').checked ? 'on' : '',
-            cmpOptRlif: document.getElementById('cmpOptRlif').checked ? 'on' : '', cmpOptExtra: document.getElementById('cmpOptExtra').checked ? 'on' : ''
-        };
-    }
-
-    function saveProfileProgress() {
-        const profile = getProfileData();
-        let allProfiles = JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}');
-        // A calculation refreshes the inputs but must not quietly demote a profile
-        // the user saved on purpose back to a "draft".
-        const prev = allProfiles[profile.id];
-        if (prev && prev.savedExplicitly) { profile.savedExplicitly = true; profile.explicitSavedMs = prev.explicitSavedMs; }
-        // A scenario saved on purpose changes only when you save it again: a calculation keeps the edits as a draft
-        // (so a reload does not lose them) but leaves the saved copy, its name and its results as they were.
-        if (prev && prev.savedExplicitly) {
-            profile.dirty = planSig(profile) !== planSig(prev);
-            localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
-            showSaveBadge("Draft auto-saved");
-            return;
-        }
-        localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
-        allProfiles[profile.id] = profile;
-        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(allProfiles));
-        showSaveBadge("Draft auto-saved");
-    }

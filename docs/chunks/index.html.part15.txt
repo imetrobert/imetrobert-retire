@@ -1,4 +1,73 @@
-[index.html lines 4565-4925; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4506-4880; generated piece: copy FIND text from here; the change file names index.html]
+
+            returnPre: parseFloat(document.getElementById('returnPre').value) || 0,
+            returnModel: document.getElementById('returnModel').value,
+            returnPost: numOr('returnPost', 4.5),
+            mcAvgReturn: numOr('mcAvgReturn', 4.5),
+            // When locked to the portfolio's history the number comes from the stored stats, never from a typed value.
+            mcVolatility: (document.getElementById('mcVolSource').value === 'portfolio' && portfolioStats)
+                ? mcVolFromStats(document.getElementById('mcVolBasis').value)
+                : numOr('mcVolatility', 10.0),
+            mcVolSource: document.getElementById('mcVolSource').value,
+            mcVolBasis: document.getElementById('mcVolBasis').value,
+            mcRepeatable: document.getElementById('mcRepeatable').checked,
+            portfolioStats: portfolioStats,
+            customSeqType: document.getElementById('customSeqType').value,
+            customFallbackReturn: numOr('customFallbackReturn', 4.5),
+
+            lifeExpectancy: parseFloat(document.getElementById('lifeExpectancy').value) || 0,
+            events: collectEvents(),
+            recurringEvents: collectRecurringEvents(),
+            savedStep: currentStep,
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
+            rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
+            rrifConvList: rrifRowsRead(),
+            rrifRecommend: (document.getElementById('rrifRecommend') && !document.getElementById('rrifRecommend').checked) ? 'off' : 'on',
+            rrifStrategyPick: (document.getElementById('rrifStrategyPick') || {}).value || '',
+            rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off',
+            // Account moves (null/blank = not entered; blanks are never turned into zeros so an unanswered question stays visible)
+            rrifOpenBal: (document.getElementById('rrifOpenBal').value === '') ? null : Math.max(0, parseFloat(document.getElementById('rrifOpenBal').value) || 0),
+            rrifOpenYear: parseInt(document.getElementById('rrifOpenYear').value, 10) || 0,
+            workIncomeAmt: (document.getElementById('workIncomeAmt').value === '') ? null : Math.max(0, parseFloat(document.getElementById('workIncomeAmt').value) || 0),
+            lifOpenAge: parseFloat(document.getElementById('lifOpenAge').value) || 0,
+            rlifDest: document.getElementById('rlifDest').value,
+            rlifSrc: document.getElementById('rlifSrc').value || '',
+            rlifOpenYear: (document.getElementById('rlifOpenYear').value === '') ? '' : (parseInt(document.getElementById('rlifOpenYear').value, 10) || ''),
+            rlifOpenBal: (document.getElementById('rlifOpenBal').value === '') ? 0 : Math.max(0, parseFloat(document.getElementById('rlifOpenBal').value) || 0),
+            rlifPriorUnlock: document.getElementById('rlifPriorUnlock').checked ? 'on' : '',
+            rlifHasSpouse: document.getElementById('rlifHasSpouse').value || '',
+            rlifSpouseAttest: document.getElementById('rlifSpouseAttest').checked ? 'yes' : '',
+            rlifDepositDate: getDateField('rlifDepositDate'),
+            rlifUnlockDate: getDateField('rlifUnlockDate'),
+            bellExitConfirmed: document.getElementById('bellExitConfirmed').checked ? 'on' : '',
+            bellExitDate: getDateField('bellExitDate'),
+            cmpOptRrif: document.getElementById('cmpOptRrif').checked ? 'on' : '', cmpOptLif: document.getElementById('cmpOptLif').checked ? 'on' : '',
+            cmpOptRlif: document.getElementById('cmpOptRlif').checked ? 'on' : '', cmpOptExtra: document.getElementById('cmpOptExtra').checked ? 'on' : ''
+        };
+    }
+
+    function saveProfileProgress() {
+        const profile = getProfileData();
+        let allProfiles = JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}');
+        // A calculation refreshes the inputs but must not quietly demote a profile
+        // the user saved on purpose back to a "draft".
+        const prev = allProfiles[profile.id];
+        if (prev && prev.savedExplicitly) { profile.savedExplicitly = true; profile.explicitSavedMs = prev.explicitSavedMs; }
+        // A scenario saved on purpose changes only when you save it again: a calculation keeps the edits as a draft
+        // (so a reload does not lose them) but leaves the saved copy, its name and its results as they were.
+        if (prev && prev.savedExplicitly) {
+            profile.dirty = planSig(profile) !== planSig(prev);
+            localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
+            showSaveBadge("Draft auto-saved");
+            return;
+        }
+        localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
+        allProfiles[profile.id] = profile;
+        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(allProfiles));
+        showSaveBadge("Draft auto-saved");
+    }
 
     // ---- Save profile & results ------------------------------------------
     // The headline figures of the last calculation, kept with the saved
@@ -304,59 +373,4 @@
         container.innerHTML = html;
         if (justSavedId) { const jb = document.getElementById('pm-' + justSavedId); if (jb && jb.scrollIntoView) jb.scrollIntoView({ block: 'center' }); }
         if (renamingId) { const el = document.getElementById('renameInput'); if (el) el.focus(); }
-    }
-
-    function showProfileManager() {
-        pendingDeleteId = null;
-        renamingId = null;
-        renderProfileManager();
-        showStep(5);
-    }
-
-    // One delegated handler keeps ids out of inline JS strings.
-    document.addEventListener('click', function (e) {
-        const b = e.target.closest && e.target.closest('#profileListContainer button[data-act]');
-        if (!b) return;
-        const id = b.getAttribute('data-id');
-        const act = b.getAttribute('data-act');
-        if (act === 'load') loadSpecificProfile(id);
-        else if (act === 'rename') { renamingId = id; pendingDeleteId = null; renderProfileManager(); }
-        else if (act === 'cancelRename') { renamingId = null; renderProfileManager(); }
-        else if (act === 'saveName') renameSpecificProfile(id);
-        else if (act === 'sync') {
-            const prof = getAllProfiles()[id];
-            if (!prof || !window.awrSyncPlan) return;
-            b.disabled = true;
-            window.awrSyncPlan(prof).then(function (r) {
-                if (r === 'ok') { showSaveBadge('Synced to the cloud'); }
-                else if (r === 'fail') { showSaveBadge('Could not sync. Check your connection and try again'); }
-                renderProfileManager();
-            });
-        }
-        else if (act === 'delete') { pendingDeleteId = id; renamingId = null; renderProfileManager(); }
-        else if (act === 'cancelDelete') { pendingDeleteId = null; renderProfileManager(); }
-        else if (act === 'confirmDelete') deleteSpecificProfile(id);
-        else if (act === 'confirmDeleteBoth') deleteScenarioEverywhere(id);
-    });
-
-    function renameSpecificProfile(id) {
-        const all = getAllProfiles();
-        if (!all[id]) return;
-        const input = document.getElementById('renameInput');
-        const name = input ? input.value.trim() : '';
-        all[id].name = name;
-        putAllProfiles(all);
-        if (cloudOn()) window.awrSyncPlan(all[id]);
-        // Keep the "currently loaded" copy and the form field in sync.
-        try {
-            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            if (cur && cur.id === id) {
-                cur.name = name;
-                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
-                document.getElementById('profileName').value = name;
-            }
-        } catch (e) { /* ignore */ }
-        renamingId = null;
-        renderProfileManager();
-        showSaveBadge('Name saved!');
     }

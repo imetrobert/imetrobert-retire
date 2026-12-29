@@ -1,4 +1,51 @@
-[index.html lines 7647-7925; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7610-7891; generated piece: copy FIND text from here; the change file names index.html]
+    function guardCount() {
+        const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
+        const off = el => { for (let n = el; n && n !== g; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        g.querySelectorAll('input, select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        if (g.querySelector('#rrifConvRows .rrif-row') && !off(document.getElementById('rrifConvFields') || g)) n++;
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+        return n;
+    }
+    { const g = document.getElementById('guardrails'); if (g) { ['input', 'change', 'click'].forEach(ev => g.addEventListener(ev, () => setTimeout(guardCount, 0))); } }
+    { const __pfr2 = populateFormRaw; populateFormRaw = function (p) { const r = __pfr2.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }
+    { const __rrifUi = rrifUi; rrifUi = function () { const r = __rrifUi.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }   // rows added or removed in code
+    try { guardCount(); } catch (e) { /* cosmetic */ }
+    // One plain sentence under each account name: what it is and where to find the number.
+    const ACCT_HELP = [
+            [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
+            [/^📈 Inflation/, "Prices rise over time. These settings keep your spending power the same from year to year."],
+            [/^RRSP/, "Your registered retirement savings. Every dollar you take out counts as taxable income. The balance is on your bank, insurer or investment statement."],
+            [/^TFSA/, "Your tax-free savings. Money taken out is not taxed and does not reduce your government benefits."],
+            [/^Locked-in/, "Pension money moved out of an employer plan, with yearly withdrawal limits. The balance is on your LIRA or LIF statement."],
+            [/^Bell pension/, "Your Bell Canada defined-contribution (DC) pension savings. The balance is on your Bell pension statement."],
+            [/^FTQ/, "A labour-sponsored fund such as the Fonds de solidarité FTQ, usually held inside an RRSP. Taxed as income when you take it out."],
+            [/^Non-registered/, "Savings outside registered accounts. Only the profit (growth, interest and dividends) is taxed."],
+            [/^Set-payout/, "A pension that pays a fixed amount for life, such as a public-sector plan. See your pension statement."],
+            [/^Government pensions/, "Your estimated monthly QPP and OAS at 65. Find them in your Retraite Québec account and your My Service Canada account."]
+    ];
+    function updateReturnPresets() {
+        const a = parseFloat((document.getElementById('returnPre') || {}).value), b = parseFloat((document.getElementById('returnPost') || {}).value);
+        document.querySelectorAll('#retPresets button').forEach(x => x.classList.toggle('active', parseFloat(x.dataset.pre) === a && parseFloat(x.dataset.post) === b));
+    }
+    function applyReturnPreset(pre, post) {
+        [['returnPre', pre], ['returnPost', post]].forEach(x => { const e = document.getElementById(x[0]); if (e) { e.value = x[1]; e.dispatchEvent(new Event('input', { bubbles: true })); e.dispatchEvent(new Event('change', { bubbles: true })); } });
+        updateReturnPresets();
+    }
+    document.addEventListener('input', e => { if (e.target && /^return(Pre|Post)$/.test(e.target.id)) updateReturnPresets(); });
+    document.addEventListener('DOMContentLoaded', () => setTimeout(updateReturnPresets, 0));
+    function markAllTouched() {
+        document.querySelectorAll('input, select').forEach(e => { e.dataset.touched = '1'; });
+        refreshCollapsibleSummaries(); updateReturnPresets();
+    }
     function initCollapsibles() {
         document.querySelectorAll('.asset-row').forEach(card => {
             const h = card.firstElementChild;
@@ -234,47 +281,3 @@
             put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
             put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
             put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
-            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
-            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
-            if (has(toNon)) blk('Non-registered savings').recv += toNon;
-            if (has(r.rrifConvThisYear)) {
-                blk('RRSP').note.push('Moved ' + fmtNum(r.rrifConvThisYear) + ' into your RRIF (no tax)');
-                blk('RRIF').recv += r.rrifConvThisYear;
-                blk('RRIF').note.push('Created from your RRSP (no tax when converted)');
-            }
-            if (has(unlock)) {
-                const PN = 'Bell pension (DC)';
-                blk('Unlocked RRSP / RRIF').recv += unlock;
-                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
-                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
-            }
-            const balOf = lbl => {
-                const L = r[SPLB] || 0;
-                if (lbl === 'RRSP') return r.simRrspOnly; if (lbl === 'RRIF') return r.simRrifPart; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
-                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
-                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
-                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
-            };
-            const order = ['RRSP', 'RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
-            const trDen = srcTot + penMove;
-            let acctHtml = '';
-            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
-            if (has(pens)) {
-                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
-                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
-                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
-                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
-                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
-            }
-            const idle = [];
-            const splitOn = has(r[SPLB]) || has(r[SPLD]);
-            order.forEach(lbl => {
-                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
-                const x = AB[lbl];
-                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
-                const bv = balOf(lbl);
-                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
-                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
-                if (has(x.evt)) {
-                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
-                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.

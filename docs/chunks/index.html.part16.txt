@@ -1,4 +1,59 @@
-[index.html lines 4926-5328; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4881-5308; generated piece: copy FIND text from here; the change file names index.html]
+
+    function showProfileManager() {
+        pendingDeleteId = null;
+        renamingId = null;
+        renderProfileManager();
+        showStep(5);
+    }
+
+    // One delegated handler keeps ids out of inline JS strings.
+    document.addEventListener('click', function (e) {
+        const b = e.target.closest && e.target.closest('#profileListContainer button[data-act]');
+        if (!b) return;
+        const id = b.getAttribute('data-id');
+        const act = b.getAttribute('data-act');
+        if (act === 'load') loadSpecificProfile(id);
+        else if (act === 'rename') { renamingId = id; pendingDeleteId = null; renderProfileManager(); }
+        else if (act === 'cancelRename') { renamingId = null; renderProfileManager(); }
+        else if (act === 'saveName') renameSpecificProfile(id);
+        else if (act === 'sync') {
+            const prof = getAllProfiles()[id];
+            if (!prof || !window.awrSyncPlan) return;
+            b.disabled = true;
+            window.awrSyncPlan(prof).then(function (r) {
+                if (r === 'ok') { showSaveBadge('Synced to the cloud'); }
+                else if (r === 'fail') { showSaveBadge('Could not sync. Check your connection and try again'); }
+                renderProfileManager();
+            });
+        }
+        else if (act === 'delete') { pendingDeleteId = id; renamingId = null; renderProfileManager(); }
+        else if (act === 'cancelDelete') { pendingDeleteId = null; renderProfileManager(); }
+        else if (act === 'confirmDelete') deleteSpecificProfile(id);
+        else if (act === 'confirmDeleteBoth') deleteScenarioEverywhere(id);
+    });
+
+    function renameSpecificProfile(id) {
+        const all = getAllProfiles();
+        if (!all[id]) return;
+        const input = document.getElementById('renameInput');
+        const name = input ? input.value.trim() : '';
+        all[id].name = name;
+        putAllProfiles(all);
+        if (cloudOn()) window.awrSyncPlan(all[id]);
+        // Keep the "currently loaded" copy and the form field in sync.
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (cur && cur.id === id) {
+                cur.name = name;
+                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
+                document.getElementById('profileName').value = name;
+            }
+        } catch (e) { /* ignore */ }
+        renamingId = null;
+        renderProfileManager();
+        showSaveBadge('Name saved!');
+    }
 
     function loadSpecificProfile(id) {
         const allProfiles = getAllProfiles();
@@ -372,33 +427,3 @@
         return '<td class="col-income has-purposes" onclick="togglePurposeCell(this)" title="Tap to see what this withdrawal is for">(' + fmtNum(draw) +
             ') <span class="pchev">▸</span><div class="purpose-detail">' + lines + '</div></td>';
     }
-    function ageCellHtml(r) {
-        const pu = r.purposes;
-        const any = pu && (PURPOSE_KEYS.some(k => Math.round(r[DRAW_FIELD[k]] || 0) > 0) || pu.rlifUnlock > 0.5);
-        return '<td class="col-neutral age-cell"><strong>' + r.age + '</strong>' +
-            (r.eventTotalThisYear > 0 ? '<span class="evt-dot" title="Life event this year — expand to see it">🎉</span>' : '') +
-            (any ? '<button type="button" class="row-expand" aria-expanded="false" title="Show what every withdrawal this year is for" onclick="togglePurposeRow(this, event)">⊞</button>' : '') + '</td>';
-    }
-    const PURPOSE_KEYS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
-
-    function purposeToolbarHtml() {
-        return '<div class="purpose-toolbar">' +
-            '<button type="button" class="secondary" onclick="setAllPurposes(true)">Expand all purposes</button>' +
-            '<button type="button" class="secondary" onclick="setAllPurposes(false)">Collapse</button>' +
-            '<span class="note-text">Tap any withdrawal to see what it is for, or ⊞ beside an age to open that whole year.</span></div>' +
-            '<div class="purpose-key">' +
-            '<span class="pk pk-income"><b>Income</b> — treat as normal retirement income this year</span>' +
-            '<span class="pk pk-event"><b>Event</b> — pays for the named event</span>' +
-            '<span class="pk pk-tax"><b>Tax</b> — extra drawn for the tax bill: set it aside, not spending cash</span>' +
-            '<span class="pk pk-transfer"><b>Transfer</b> — moved, not spent: do it this year (melt-down, → TFSA, surplus)</span></div>';
-    }
-    function togglePurposeCell(td) { td.classList.toggle('expanded'); }
-    function togglePurposeRow(btn, ev) {
-        if (ev) ev.stopPropagation();
-        const tr = btn.closest('tr');
-        const open = !tr.classList.contains('expanded-row');
-        tr.classList.toggle('expanded-row', open);
-        if (!open) tr.querySelectorAll('td.expanded').forEach(td => td.classList.remove('expanded'));
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    }
-    // Collapsing always returns to the simple totals, however things were opened.

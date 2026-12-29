@@ -1,4 +1,95 @@
-[index.html lines 3933-4270; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3852-4194; generated piece: copy FIND text from here; the change file names index.html]
+
+    function toggleRlifBlock() {
+        const jurisdiction = document.getElementById('liraJurisdiction').value;
+        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
+        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
+        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
+        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
+        if (!federalMoney) {
+            document.getElementById('rlifUnlockEnabled').checked = false;
+            toggleRlifFields();
+        }
+    }
+
+    // Profile-to-form handoff for the three route dates. A date input silently empties a value it cannot hold (an impossible date such as Feb 31 from an import or an old save),
+    // which would hide it from the engine's strict validation. So an invalid loaded value is kept on the field (data-invalid-raw) and marked, and is read back by getDateField
+    // until the person edits or clears the field. Valid ISO dates and genuinely empty fields behave exactly as before.
+    function setDateField(id, v) {
+        const el = document.getElementById(id); if (!el) return;
+        const raw = (v === undefined || v === null) ? '' : String(v);
+        el.value = raw;
+        if (raw !== '' && el.value === '') {
+            el.dataset.invalidRaw = raw; el.setAttribute('aria-invalid', 'true');
+            el.title = 'The saved value "' + raw + '" is not a real date. Fix it or clear it; until then the planner treats it as invalid and moves no money on it.';
+        } else markDateValid(el);
+    }
+    function markDateValid(el) { delete el.dataset.invalidRaw; el.removeAttribute('aria-invalid'); el.removeAttribute('title'); }
+    function getDateField(id) { const el = document.getElementById(id); return el ? (el.value || el.dataset.invalidRaw || '') : ''; }
+    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const t = e.target; if (t && t.dataset && t.dataset.invalidRaw !== undefined && /^(bellExitDate|rlifDepositDate|rlifUnlockDate)$/.test(t.id)) markDateValid(t); }));
+    function toggleRlifFields() {
+        const enabled = document.getElementById('rlifUnlockEnabled').checked;
+        document.getElementById('rlifUnlockFields').style.display = enabled ? 'block' : 'none';
+        try { bellIllusUi(); } catch (e) { /* the form is still loading */ }
+    }
+    // The provisional unlock scenario is offered only while the 50% toggle is on AND Bell terms are unconfirmed. A toggle that is already on is not an opt-in:
+    // the scenario has its own checkbox, which is never ticked for you.
+    function bellProvAvailable(p) {
+        if (!(p.rlifUnlockEnabled)) return { ok: false, why: 'Turn on the 50% unlock toggle above to offer it.' };
+        if (!bellHasFunds(p)) return { ok: false, why: 'Needs a Bell DC balance.' };
+        const confirmed = p.bellExitConfirmed === 'on' && String(p.bellExitDate || '').trim() !== '';
+        if (confirmed) return { ok: false, why: 'Not offered: Bell eligibility is confirmed, so the real dated route (below) is the one to use.' };
+        return { ok: true, why: 'Available because Bell terms are not confirmed. It is off until you tick it.' };
+    }
+    function bellIllusUi() {
+        const g = id => document.getElementById(id);
+        if (!g('bellProvAvail')) return;
+        const p = { rlifUnlockEnabled: g('rlifUnlockEnabled').checked, bellExitConfirmed: g('bellExitConfirmed').checked ? 'on' : '', bellExitDate: getDateField('bellExitDate'),
+            bellDcBalance: parseFloat(g('bellDcBalance').value) || 0, contribBellDc: parseFloat(g('contribBellDc').value) || 0,
+            targetAge: parseFloat((g('targetAge') || {}).value) || 65, currentAge: parseFloat((g('currentAge') || {}).value) || 55 };
+        const a = bellProvAvailable(p);
+        g('bellProvAvail').textContent = a.why;
+        g('bellProvOptIn').disabled = !a.ok;
+        g('bellProvDest').disabled = !a.ok;
+        g('bellIllusAge').disabled = g('bellIllusMode').value !== 'income';
+    }
+
+    function updateProgress() {
+        const progress = ((currentStep - 1) / totalSteps) * 100;
+        document.getElementById('progressFill').style.width = `${progress}%`;
+    }
+
+    // Life events screen: Save keeps the changes, Cancel puts back what was there when the screen was opened.
+    let evReturn = 1, evSnap = null;
+    function evFields() { return document.querySelectorAll('.question-step[data-step="7"] input, .question-step[data-step="7"] select'); }
+    function evOpen() {
+        const a = document.querySelector('.question-step.active'), from = a ? a.getAttribute('data-step') : '1';
+        if (from === '7') return;
+        evReturn = parseInt(from, 10) || 1; if (evReturn === 7) evReturn = 1;
+        evSnap = {}; evFields().forEach(el => { if (el.id) evSnap[el.id] = el.value; });
+    }
+    function evSave() {
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+        evSnap = null; showStep(evReturn);
+    }
+    function evCancel() {
+        if (evSnap) evFields().forEach(el => { if (el.id && el.id in evSnap && el.value !== evSnap[el.id]) { el.value = evSnap[el.id]; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); } });
+        evSnap = null; showStep(evReturn);
+    }
+
+    function showStep(step) {
+        if (step === 7) evOpen();
+        document.querySelectorAll('.question-step').forEach(el => el.classList.remove('active'));
+        const target = document.querySelector(`.question-step[data-step="${step}"]`);
+        if (target) {
+            target.classList.add('active');
+            if (typeof hhUi === 'function') hhUi();
+            currentStep = step > 3 ? 3 : step;
+            if (step <= 3) updateProgress();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (typeof updateStepper === 'function') { updateStepper(step); refreshCollapsibleSummaries(); }
+        }
+    }
 
     function nextStep() { if (currentStep < totalSteps) showStep(currentStep + 1); }
     function prevStep() { if (currentStep > 1) showStep(currentStep - 1); }
@@ -250,90 +341,4 @@
         box.innerHTML = html;
         pendingTrackerImport = { obj: obj, values: check.values };
         applyBtn.style.display = 'inline-block';
-    }
-
-    function applyTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        if (!pendingTrackerImport) { previewTrackerImport(); return; }
-        const applied = [], appliedKeys = [];
-        const asOfIso = balIso(new Date(pendingTrackerImport.obj.asOf));
-        balAsOf = asOfIso;
-        document.querySelectorAll('#trackerImportPreview .trackerTick').forEach(tick => {
-            if (!tick.checked) return;
-            const f = TRACKER_FIELDS.find(x => x.key === tick.dataset.key);
-            const v = pendingTrackerImport.values[f.key];
-            if (!f || v === null || v === undefined) return;
-            const el = document.getElementById(f.id);
-            el.value = f.kind === 'pct' ? (Math.round(v * 100) / 100) : Math.round(v);
-            el.dispatchEvent(new Event('input', { bubbles: true }));
-            el.dispatchEvent(new Event('change', { bubbles: true }));
-            applied.push(f.label);
-            appliedKeys.push(f.key);
-        });
-        // The measured volatility arrives with the evidence behind it; use both, so the number is locked to the history.
-        let lockedVol = false;
-        if (appliedKeys.indexOf('mcVolatility') >= 0) {
-            const ps = validatePortfolioStats(pendingTrackerImport.obj.portfolioStats);
-            if (ps) {
-                portfolioStats = ps;
-                updateMcVolAvailability();
-                document.getElementById('mcVolBasis').value = 'recent';
-                document.getElementById('mcVolSource').value = 'portfolio';
-                applyMcVolSource();
-                lockedVol = true;
-            }
-        }
-        balAsOf = null;
-        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
-        const when = new Date(pendingTrackerImport.obj.asOf).toLocaleDateString();
-        box.innerHTML = applied.length
-            ? '<span style="color:#166534;">✓ Applied ' + applied.length + ' value' + (applied.length === 1 ? '' : 's') + ' from your tracker (as of ' + escHtml(when) + '): ' + escHtml(applied.join(', ')) + '.' + (lockedVol ? ' Monte Carlo volatility is now locked to your portfolio\'s own history (change it under the return model, step 3).' : '') + ' Review the fields below, then Calculate.</span>'
-            : '<span style="color:#a16207;">Nothing was ticked, so nothing changed.</span>';
-        if (applied.length) box.innerHTML += '<div style="margin-top:6px;">Balance dates refreshed to ' + escHtml(balDateText(asOfIso)) + '.</div>' + balDiffHtml(asOfIso);
-        document.getElementById('trackerApplyBtn').style.display = 'none';
-        pendingTrackerImport = null;
-        document.getElementById('trackerImportJson').value = '';
-    }
-
-    // ---- Balance dates and forecast vs actual ----
-    // Every account balance carries the date it was last updated (typed in, or imported with the tracker's own date).
-    // Each plan run stores a forecast: the balance of every account 0..12 years after that day. When a balance is
-    // updated later, the new figure is compared with what the plan forecast for that date, the check is kept in a log,
-    // and the panel shows forecast vs actual plus the yearly return gap it implies. Recipe 20 in docs/common-edits.md.
-    // Saved with the scenario as balDates / balFc / balLog. Single-person plans only (household mode hides it).
-    const BAL_ACCTS = [
-        { id: 'currentRrsp', key: 'rrsp', label: 'RRSP / RRIF' },
-        { id: 'currentTfsa', key: 'tfsa', label: 'TFSA' },
-        { id: 'liraBalance', key: 'lira', label: 'LIRA / LIF' },
-        { id: 'bellDcBalance', key: 'bell', label: 'Bell DC pension' },
-        { id: 'currentNonReg', key: 'non', label: 'Non-registered' },
-        { id: 'ftqBalance', key: 'ftq', label: 'FTQ / Fonds de solidarité' }
-    ];
-    const BAL_STALE_DAYS = 365, BAL_YEARS = 12, BAL_MIN_T = 0.25;
-    let BAL = { dates: {}, fc: null, log: [] };
-    let balAsOf = null; // an import stamps its own as-of date instead of today
-
-    function balIso(d) { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
-    function balDays(a, b) { return Math.round((Date.parse(b + 'T12:00:00') - Date.parse(a + 'T12:00:00')) / 86400000); }
-    function balDateText(iso) { return iso; } // YYYY-MM-DD reads the same in English and French
-    function balMoney(v) { return '$' + Math.round(v).toLocaleString(); }
-    function balVal(id) { const el = document.getElementById(id); return el ? (parseFloat(el.value) || 0) : 0; }
-    function balOn() { return typeof hhIsCouple === 'function' ? !hhIsCouple() : true; }
-
-    function balLoad(p) {
-        BAL = { dates: Object.assign({}, (p && p.balDates) || {}), fc: (p && p.balFc) || null, log: ((p && p.balLog) || []).slice() };
-        setTimeout(balRender, 0);
-    }
-
-    function balForecastAt(key, iso) {
-        const fc = BAL.fc;
-        if (!fc || !fc.rows || !fc.rows.length) return null;
-        const ki = fc.keys.indexOf(key);
-        if (ki < 0) return null;
-        const t = balDays(fc.savedOn, iso) / 365.25;
-        if (t < BAL_MIN_T || t > fc.rows.length - 1) return null;
-        const i = Math.floor(t), f = t - i;
-        const a = fc.rows[i][ki], b = fc.rows[Math.min(i + 1, fc.rows.length - 1)][ki];
-        if (a === null || a === undefined) return null;
-        return { t: t, value: (b === null || b === undefined) ? a : a + (b - a) * f, base: fc.rows[0][ki] };
     }
