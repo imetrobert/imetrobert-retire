@@ -1,4 +1,4 @@
-[index.html lines 7238-7603; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7299-7658; generated piece: copy FIND text from here; the change file names index.html]
             const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
             const a0 = Math.max(p.targetAge, p.currentAge + 1);
             tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
@@ -257,6 +257,7 @@
             return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
         }
         const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance now sits in "What you have today"
         const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
         if (!first) {
             const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
@@ -278,6 +279,18 @@
     function refreshCollapsibleSummaries() {
         document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
     }
+    // "Not applicable" for a balance: empties the box (saved as 0, exactly like an empty box today) and locks it. Typing or loading a number clears it again.
+    const NA_IDS = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg'];
+    function naBoxId(id) { return 'na' + id.charAt(0).toUpperCase() + id.slice(1); }
+    function naToggle(id) {
+        const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (!c || !e) return;
+        if (c.checked) { e.value = ''; e.disabled = true; } else { e.disabled = false; }
+        e.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    function naSync() {
+        NA_IDS.forEach(id => { const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (c && e && e.value !== '') { c.checked = false; e.disabled = false; } });
+    }
+    { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } return r; }; }
     // One plain sentence under each account name: what it is and where to find the number.
     const ACCT_HELP = [
             [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
@@ -345,23 +358,4 @@
         const a = document.getElementById('segCards'), b = document.getElementById('segTable');
         if (a) a.classList.toggle('active', v !== 'table');
         if (b) b.classList.toggle('active', v === 'table');
-    }
-
-    // Tap a bar in the withdrawal chart: show the year cards, open that year and scroll to it.
-    function goToYear(age) {
-        if (scheduleView === 'table') setScheduleView('cards');
-        const el = document.getElementById('yp-' + age);
-        if (!el) return;
-        el.open = true;
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        el.classList.add('yp-flash'); setTimeout(() => el.classList.remove('yp-flash'), 1600);
-    }
-
-    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
-    function heroIcon(level) {
-        if (level === 'all') return '';
-        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
-        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
-        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Spendable income falls short' : 'Some risk';
-        return '<svg class="hero-ico" viewBox="0 0 48 48" role="img" aria-label="' + lab + '"><circle cx="24" cy="24" r="23" fill="' + c + '"/><path d="' + d + '" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
     }
