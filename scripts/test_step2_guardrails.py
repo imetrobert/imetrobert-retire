@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Step 2 layout: the required part is only "What you have today" (one balance per account type, each with "Not applicable"); every decision field sits in one collapsed,
-tinted "Guardrails (optional)" panel with a note under each field. No calculation, element id or saved-plan key changes. Synthetic figures only (public repo).
+tinted "Guardrails" panel (header: Optional pill, "open only to force a choice", a live count of choices set) with a note under each field. No calculation, element id or saved-plan key changes. Synthetic figures only (public repo).
 Checks: the six balances live in #haveToday; "Required" appears nowhere else in Step 2; #guardrails is closed by default, has the Optional tag, the one-line lead and a "Forcing it:" note per
 group, and holds every moved field; Not applicable empties and locks the box and saves exactly what an empty box saves (0); typing or loading a number clears it; filled-in fields still
 reach the saved plan unchanged; moving the RRIF/unlock fields did not change a result.
@@ -13,7 +13,9 @@ PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
 BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg']
 MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
          'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifDest', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
-         'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra']
+         'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
+         'leanBox', 'leanOn', 'leanFields', 'leanPct', 'leanLine', 'leanFlag', 'smartBox', 'taxFundingOrder', 'tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'tfsaRoomNow', 'cgMethod',
+         'extraRegAmt', 'extraRegStartAge', 'extraRegEndAge']
 bad = []
 def chk(c, m):
     if not c: bad.append(m)
@@ -33,7 +35,9 @@ with sync_playwright() as pw:
     g = pg.evaluate("""()=>{const d=document.getElementById('guardrails'); return {tag:d.tagName, open:d.open, tag2:!!d.querySelector('summary .guard-tag'), sum:d.querySelector('summary').textContent, lead:d.querySelector('.guard-lead').textContent,
           notes:d.querySelectorAll('.guard-note').length, bord:getComputedStyle(d).borderStyle, bg:getComputedStyle(d).backgroundColor, haveBg:getComputedStyle(document.getElementById('haveToday')).backgroundColor, haveBord:getComputedStyle(document.getElementById('haveToday')).borderStyle}}""")
     chk(g['tag'] == 'DETAILS' and g['open'] is False, 'Guardrails must be closed by default')
-    chk('Optional' in g['sum'] and 'Guardrails (optional)' in g['sum'] and g['tag2'], 'Guardrails carries the Optional tag and heading')
+    chk('Optional' in g['sum'] and 'Guardrails' in g['sum'] and '(optional)' not in g['sum'] and 'closed by default' not in g['sum'] and 'open only to force a choice' in g['sum'] and g['tag2'], 'Guardrails header: Optional pill, Guardrails, open only to force a choice: %r' % g['sum'])
+    chk(pg.evaluate("!document.querySelector('details.more') || !Array.from(document.querySelectorAll('details.more')).some(d=>d.textContent.indexOf('Smart withdrawal choices')>=0)"), 'the old Smart withdrawal panel is gone from the non-registered card')
+    chk(pg.evaluate("document.querySelector('#smartBox .guard-h').textContent=='Smart withdrawal choices' && document.querySelector('#smartBox .guard-note').textContent.indexOf('Forcing it:')==0 && document.querySelectorAll('#smartBox input:not([type=hidden]), #smartBox select').length==9"), 'the nine fields have their own heading and a Forcing it note')
     chk('planner decides' in g['lead'], 'one line says the planner decides when left alone')
     chk(g['notes'] >= 12, 'a "Forcing it" note under each field group (%d)' % g['notes'])
     chk(g['bord'] != g['haveBord'] and g['bg'] != g['haveBg'], 'Guardrails must look different from the required section: %s %s' % (g['bord'], g['bg']))
@@ -65,6 +69,34 @@ with sync_playwright() as pw:
     pg.evaluate("calculateRetirementPlan()")
     chk(pg.evaluate("!!lastFinalRun && lastFinalRun.scheduleRows.length > 20 && !document.getElementById('rrifRecCard').querySelector('button')"), 'a plan with forced RRIF choices still calculates and makes no recommendation')
     chk(not errs, 'no page errors: %s' % errs[:2])
+    # --- the count in the header (starting state = the HTML defaults) ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    def cnt(): return pg.evaluate("()=>{const e=document.getElementById('guardCount'); return [e.hidden, e.textContent, getComputedStyle(e).display, document.getElementById('guardrails').open]}")
+    c = cnt(); chk(c[0] and c[2] == 'none' and c[3] is False, 'a fresh page counts nothing (RRIF recommendation ticked does not count): %s' % c)
+    pg.evaluate("document.getElementById('rrifRecommend').click()"); pg.wait_for_timeout(30)
+    c = cnt(); chk(not c[0] and c[1] == '1 guardrail set' and c[2] != 'none' and c[3] is False, 'unticking the recommendation box counts 1 and shows while closed: %s' % c)
+    pg.evaluate("document.getElementById('rrifRecommend').click()"); pg.wait_for_timeout(30)
+    chk(cnt()[0], 'ticking it back counts nothing again')
+    pg.evaluate("()=>{const e=document.getElementById('cmpOptLif'); e.checked=true; e.dispatchEvent(new Event('change',{bubbles:true}))}"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '1 guardrail set', 'a box ticked that starts unticked counts 1')
+    pg.evaluate("()=>{const e=document.getElementById('tfsaMaxMode'); e.value='both'; e.dispatchEvent(new Event('change',{bubbles:true}))}"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '2 guardrails set', 'a select that differs from its default counts: %s' % cnt())
+    pg.evaluate("()=>{const e=document.getElementById('tfsaRoomNow'); e.value='0.0'; e.dispatchEvent(new Event('input',{bubbles:true})); const f=document.getElementById('extraRegAmt'); f.value='5000'; f.dispatchEvent(new Event('input',{bubbles:true}))}"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '3 guardrails set', 'a number equal to its default (0.0 for 0) does not count, a different one does: %s' % cnt())
+    pg.evaluate("()=>{for(const [i,v] of [['extraRegStartAge','0'],['extraRegEndAge','0'],['lifOpenAge','0'],['rrifOpenBal','0']]){const e=document.getElementById(i); e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}))}}"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '3 guardrails set', 'a number box holding 0 where it starts blank does not count (blank and 0 are the same): %s' % cnt())
+    pg.evaluate("()=>{const e=document.getElementById('extraRegAmt'); e.value=''; e.dispatchEvent(new Event('input',{bubbles:true})); const f=document.getElementById('extraRegAmt'); f.value='5000'; f.dispatchEvent(new Event('input',{bubbles:true}))}"); pg.wait_for_timeout(30)
+    pg.evaluate("()=>{const e=document.getElementById('leanOn'); e.checked=true; e.dispatchEvent(new Event('change',{bubbles:true}))}"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '4 guardrails set', 'the lean box ticked counts 1 (its percentage still at 10 does not): %s' % cnt())
+    pg.evaluate("populateForm(Object.assign(getProfileData(),{rrifRecommend:'', cmpOptLif:false, tfsaMaxMode:'off', extraRegAmt:0, leanOn:false}))")
+    pg.evaluate("populateForm(getProfileData())"); pg.wait_for_timeout(30)
+    c = cnt(); chk(c[0] or c[1] in ('1 guardrail set',), 'loading a plan refreshes the count: %s' % c)
+    pg.evaluate("()=>{populateForm(Object.assign(getProfileData(),{rrifRecommend:true,cmpOptLif:false,cmpOptRrif:false,cmpOptRlif:false,cmpOptExtra:false,leanOn:false,tfsaMaxMode:'off',extraRegAmt:0,tfsaSkipLossYears:'on',cgMethod:'tracked'}))}"); pg.wait_for_timeout(30)
+    pg.evaluate("()=>{populateForm(Object.assign(getProfileData(),{extraRegAmt:0,extraRegStartAge:0,extraRegEndAge:0,lifOpenAge:0,rrifOpenBal:0,rrifOpenYear:0,workIncomeAmt:0,tfsaRoomNow:0,rlifOpenBal:0,rlifOpenYear:0}))}"); pg.wait_for_timeout(30)
+    chk(cnt()[0], 'a reopened plan that saved 0 in boxes nobody filled shows no badge: %s' % cnt())
+    pg.evaluate("rrifAddRow(65, 50000)"); pg.wait_for_timeout(30)
+    chk(cnt()[1] == '1 guardrail set', 'conversion rows count once: %s %s' % (cnt(), pg.evaluate("[document.getElementById('rrifConvFields').style.display, document.querySelectorAll('#rrifConvRows .rrif-row').length, getComputedStyle(document.getElementById('rrifConvFields')).display, document.getElementById('rrifRecommend').checked]")))
     br.close()
 for m in bad: print('FAIL', m[:400])
 if bad: print('FAIL: %d problem(s)' % len(bad)); raise SystemExit(1)
