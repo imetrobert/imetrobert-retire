@@ -1,4 +1,77 @@
-[index.html lines 8392-8678; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8348-8608; generated piece: copy FIND text from here; the change file names index.html]
+    function hsCardNote(r, summary) {
+        if (!r || !(r.homeSaleNet > 0)) return '';
+        const body = '<span>Home sale at age ' + r.age + ':</span> <b>' + fmtNum(r.homeSaleNet) + '</b> <span>is invested.</span>' +
+            (r.homeSaleTfsa > 0 ? ' <span>TFSA</span> <b>' + fmtNum(r.homeSaleTfsa) + '</b>' : '') +
+            (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
+        return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
+    }
+
+    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
+    let mcJudge = 'run', lastResultsArgs = null;
+    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
+    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
+
+        const hero = document.getElementById('heroSummary');
+        if (!hero) return;
+        const infl = (p.inflationMode || 'none') !== 'none';
+        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
+        const annualTarget = getAnnualNetNeed(p);
+        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
+            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
+        const short = !!shortfall;
+        // the shortfall year's take-home on the SAME basis as the year-by-year figures (the dollars switch)
+        const shortRowShown = shortfall ? (rows.find(r => r.age === shortfall.age) || shortfall) : null;
+        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
+        const sumRows = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
+        const te = finalRun.taxAtDeath;
+        const estate = (infl && p.showRealDollars) ? te.afterTaxEstateToday : te.afterTaxEstate;
+        const endBal = (infl && p.showRealDollars) ? te.portfolioAtEndToday : te.portfolioAtEnd;
+        const dollars = infl ? (p.showRealDollars ? "today's dollars" : 'future dollars') : "today's dollars";
+        const perN = ({ weekly: 52, yearly: 1 })[p.spendFrequency] || 12;
+        const lastRow = rows.filter(r => r.age <= p.lifeExpectancy).slice(-1)[0];
+        const todayNote = (infl && !p.showRealDollars && !short && rows.length && lastRow)
+            ? '<p class="hero-note">In future dollars that is ' + fmtNum(rows[0].actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + rows[0].age + ' and ' + fmtNum(lastRow.actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + lastRow.age + ': the same buying power as ' + spendTxt + ' today.</p>' : '';
+        const mc = (p.returnModel === 'montecarlo' && lastAuditMeta && lastAuditMeta.monteCarlo) ? lastAuditMeta.monteCarlo : null;
+        lastResultsArgs = [finalRun, p, taxRules, qppAge, oasAge];
+        const judgeOn = !!mc && !p.hhRole;
+        const byAll = judgeOn && mcJudge === 'all';
+        const pctAll = mc ? Math.round(mc.successRate * 100) : 0;
+        const level = byAll ? 'all' : (short ? 'short' : 'ok');
+        const badgeTxt = level === 'ok' ? 'You are on track' : (level === 'risk' ? 'Some risk' : 'Needs a change');
+        // All-markets view is neutral on purpose: no verdict, tick or X; the person judges it against their own risk tolerance.
+        const judgeHtml = judgeOn ? '<div class="mc-judge"><span>Judge the plan by</span>' +
+            '<button type="button" class="' + (byAll ? '' : 'on') + '" onclick="mcSetJudge(\'run\')">This run</button>' +
+            '<button type="button" class="' + (byAll ? 'on' : '') + '" onclick="mcSetJudge(\'all\')">All markets</button></div>' : '';
+        hero.innerHTML =
+            '<div class="hero' + (level !== 'ok' && level !== 'all' ? ' short' : '') + '">' +
+            (byAll ? '' : '<span class="hero-badge">' + badgeTxt + '</span>') +
+            '<h2 class="hero-h ' + level + '">' + heroIcon(level) + '<span>' + (byAll ? 'Your plan works in ' + pctAll + '% of markets' : short ? 'Spendable income falls short at age ' + shortfall.age : 'Your money lasts to age ' + p.lifeExpectancy) + '</span></h2>' +
+            '<p>' + (byAll ? 'Judged across all ' + mc.trials + ' simulated markets, not just this run.</p><p class="hero-advice">As a guide, under 70% is high risk and 90% or more is comfortable. What is right for you depends on how much risk you are comfortable with.' : short
+                ? 'Your ' + spendTxt + ' target can’t be fully met from age ' + shortfall.age + ' (take-home drops to ' + fmtNum(shortRowShown.actualNetTakeHome) + ' a year in ' + dollars + '). You could spend a little less, retire later, or save more.'
+                : 'You can spend ' + spendTxt + ' every year' + (infl ? ', rising with inflation' : '') + '.') + '</p>' +
+            (byAll ? '' : todayNote) +
+            (mc ? '<p class="hero-mc">🎲 <strong>' + Math.round(mc.successRate * 100) + '%</strong> of ' + mc.trials + ' simulated markets fund the plan.</p>' : '') +
+            judgeHtml +
+            '<div class="stat-grid">' +
+            '<div class="stat-card"><span class="stat-number">' + fmtCompact(sumRows('taxPaid')) + '</span><div class="stat-label">Total income tax</div></div>' +
+            '<div class="stat-card"><span class="stat-number">' + (sumRows('clawback') > 0 ? fmtCompact(sumRows('clawback')) : 'None') + '</span><div class="stat-label">OAS paid back</div></div>' +
+            '<div class="stat-card"><span class="stat-number">' + fmtCompact(endBal) + '</span><div class="stat-label">Savings left at age ' + te.age + '</div></div>' +
+            '<div class="stat-card"><span class="stat-number">' + fmtCompact(estate) + '</span><div class="stat-label">Left to family after tax</div></div>' +
+            '</div>' +
+            '<p class="hero-foot">Retire at ' + p.targetAge + ' · QPP at ' + qppAge + ' · OAS at ' + oasAge + ' · amounts in ' + dollars + '</p>' +
+            '</div>' +
+            planSummaryHtml(rows, p, qppAge, oasAge, short ? shortfall.age : 0) +
+            '<div class="chart-card"><h3>Your savings over time</h3>' + balanceChartSvg(rows, short ? shortfall.age : null) +
+            '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>' +
+            retCalendarHtml(p, qppAge, oasAge) +
+            incomeMixHtml(rows, p) +
+            askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
+            estateCardHtml(te, estate, dollars) +
+            careCardHtml(rows, p);
+        try { bellRenderResults(finalRun, p, short ? shortfall : null); } catch (e) { /* the Bell panel never blocks the plan */ }
+        try { rrifRenderResults(p); } catch (e) { /* the RRIF card never blocks the plan */ }
+        setTimeout(resultCardsCollapsible, 0);
 
         const cards = document.getElementById('yearCards');
         if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
@@ -187,102 +260,3 @@
         me.expenseItems.forEach(i => { const a = (parseFloat(i.amount) || 0) * expMult(expFreqOf(i, me.expenseFreq)), pc = (i.pct === null || i.pct === undefined || i.pct === '') ? autoPct : parseFloat(i.pct); tot += a; mine += a * Math.min(100, Math.max(0, pc)) / 100; });
         return tot > 0 ? 100 * mine / tot : null;
     }
-    function hhMk(p, pct, total, freq, role) {
-        const o = hhClone(p); delete o.hhSpouse;
-        return Object.assign(o, { calcMode: 'single', livesAlone: 'no', spendFrequency: freq, spendAmount: Math.round(total * pct) / 100, expenseOn: false, hhRole: role });
-    }
-    function hhPlanProfiles(opts) {
-        opts = opts || {};
-        getProfileData();
-        const me = HH.me, sp = Object.assign({}, HH.spouse, hhPick(me), { calcMode: 'couple' });
-        HH.shareAuto = hhShares(me, sp);
-        HH.expShare = hhExpenseShare(me, HH.shareAuto);
-        let pct = opts.pct != null ? opts.pct : (HH.expShare != null ? HH.expShare : (HH.split !== '' && HH.split != null ? Math.min(99, Math.max(1, parseFloat(HH.split) || HH.shareAuto)) : HH.shareAuto));
-        HH.shareMe = pct;
-        const total = opts.total != null ? opts.total : me.spendAmount, freq = opts.freq || me.spendFrequency;
-        const out = { me: hhMk(me, pct, total, freq, 'You'), sp: hhMk(sp, 100 - pct, total, freq, 'Your spouse') };
-        out.me.hhKey = 'me'; out.sp.hhKey = 'sp';
-        out.me.hhOtherAge = parseFloat(sp.currentAge) || 0; out.sp.hhOtherAge = parseFloat(me.currentAge) || 0;   // for "RRIF minimum on the younger spouse's age"
-        const ev = hhShareEvents(me, sp);
-        out.me.events = ev.a.events; out.me.recurringEvents = ev.a.recurringEvents; out.sp.events = ev.b.events; out.sp.recurringEvents = ev.b.recurringEvents;
-        return out;
-    }
-    function hhPlanFor(p, rules) {
-        const ch = hhChooseAges(p, rules);
-        const run = withRepeatableRandom(p.mcRepeatable && p.returnModel === 'montecarlo', () => runSimulation(p, ch.q, ch.o, rules, true));
-        return { p: p, q: ch.q, o: ch.o, run: run };
-    }
-    function hhNeedSpouse() {
-        hhSwitch('spouse');
-        showInfo('Now your spouse', 'Fill in your spouse\'s own details (age, accounts, pensions) in steps 1 to 3, then tap Show my plan again. Spending, inflation and returns are entered once, in your own form.');
-    }
-    function calculateRetirementPlan(view) {
-        if (!hhIsCouple()) { const t = document.getElementById('hhTabs'); if (t) t.hidden = true; const pn = document.getElementById('hhPanel'); if (pn) pn.hidden = true; hhSiblings(false); HH.plans = null; return calculateRetirementPlanCore(); }
-        return hhCalculate(typeof view === 'string' ? view : undefined);
-    }
-    function hhCalculate(view) {
-        getProfileData();
-        if (!HH.visited) { hhNeedSpouse(); return; }
-        const rules = getTaxRules();
-        HH.prof = hhPlanProfiles();
-        HH.plans = { me: hhPlanFor(HH.prof.me, rules), sp: hhPlanFor(HH.prof.sp, rules) };
-        HH.pisInfo = null;
-        if (HH.pis !== 'off') { try { hhSplitPensions(rules); } catch (e) { HH.pisInfo = null; } }
-        HH.rollInfo = null;
-        if (HH.roll !== 'off') { try { hhRollover(rules); } catch (e) { HH.rollInfo = null; } }
-        saveProfileProgress();
-        document.getElementById('hhTabs').hidden = false;
-        hhUi();
-        hhShowView(view || HH.view || 'house');
-    }
-    // ---- Pension income splitting (household mode) ----
-    // Each person's plan can carry p.hhTaxAdj[yearIndex]: income moved to (+) or from (-) them for tax and
-    // OAS clawback only (cash does not move). Every year, up to 50% of the higher earner's eligible pension
-    // income moves to the other spouse, as far as it evens out their taxable incomes. Kept only if it lowers tax.
-    function hhRunFixed(pl, rules, adj) {
-        const pr = Object.assign({}, pl.p, { hhTaxAdj: adj || null });
-        return { p: pr, q: pl.q, o: pl.o, run: withRepeatableRandom(pr.returnModel === 'montecarlo', () => runSimulation(pr, pl.q, pl.o, rules, true)) };
-    }
-    function hhTaxSum(pl) { return pl.run.scheduleRows.reduce((s, r) => s + (r.taxPaid || 0) + (r.clawback || 0), 0); }
-    function hhSplitPensions(rules) {
-        const A0 = HH.plans.me, B0 = HH.plans.sp;
-        const seed = o => Object.assign({}, o, { p: Object.assign({}, o.p, { mcRepeatable: true }) });
-        const a0 = hhRunFixed(seed(A0), rules, null), b0 = hhRunFixed(seed(B0), rules, null);
-        const baseTax = hhTaxSum(a0) + hhTaxSum(b0);
-        let a = a0, b = b0, best = null;
-        for (let pass = 0; pass < 3; pass++) {
-            const ra = a.run.scheduleRows, rb = b.run.scheduleRows, n = Math.min(ra.length, rb.length), adjA = [], adjB = [];
-            for (let i = 0; i < n; i++) {
-                const x = ra[i], y = rb[i], d = ((x.splitBase || 0) - (y.splitBase || 0)) / 2;
-                if (d > 0) { const t = Math.round(Math.min(d, 0.5 * (x.splitElig || 0))); adjA[i] = -t; adjB[i] = t; }
-                else if (d < 0) { const t = Math.round(Math.min(-d, 0.5 * (y.splitElig || 0))); adjB[i] = -t; adjA[i] = t; }
-            }
-            a = hhRunFixed(seed(A0), rules, adjA); b = hhRunFixed(seed(B0), rules, adjB);
-            const tot = hhTaxSum(a) + hhTaxSum(b);
-            if (!best || tot < best.tot) best = { a: a, b: b, tot: tot, adjA: adjA };
-        }
-        if (best && best.tot < baseTax - 50) {
-            HH.plans = { me: best.a, sp: best.b };
-            HH.prof.me = best.a.p; HH.prof.sp = best.b.p;
-            let moved = 0, years = 0;
-            best.adjA.forEach(v => { if (v) { moved += Math.abs(v); years++; } });
-            HH.pisInfo = { saved: baseTax - best.tot, moved: moved, years: years };
-        } else HH.pisInfo = { saved: 0, moved: 0, years: 0 };
-    }
-    function hhSetPis() { HH.pis = document.getElementById('hhPisChk').checked ? 'on' : 'off'; hhCalculate('house'); }
-    function hhSplitCell(a, b, nm, ns) {
-        const v = a && a.splitAdj ? a.splitAdj : 0;
-        if (!v) return '<td>–</td>';
-        return '<td><b>$' + Math.round(Math.abs(v)).toLocaleString() + '</b><small><i>Moved to</i> <span>' + (v < 0 ? ns : nm) + '</span></small></td>';
-    }
-    function hhPisBlock(fmt) {
-        const on = HH.pis !== 'off', inf = HH.pisInfo;
-        let h = '<div class="hh-split"><label class="hh-pis"><input type="checkbox" id="hhPisChk"' + (on ? ' checked' : '') + ' onchange="hhSetPis()"> Split eligible pension income between spouses to lower tax</label></div>';
-        if (on && inf) h += inf.saved > 0
-            ? '<div class="hh-cards"><div class="hh-card"><small>Tax and clawback saved by splitting pension income</small><b>' + fmt(inf.saved) + '</b><span>estimate over the plan</span></div></div>'
-            : '<div class="hh-status">Splitting pension income would not lower your tax in this plan.</div>';
-        return h;
-    }
-    // ---- Spousal rollover (household mode) ----
-    // The plan that ends first is the first death. Its registered accounts, TFSA and non-registered account pass to the
-    // survivor tax-free (no tax at that death); the survivor then covers survPct% of the household spending.

@@ -1,4 +1,4 @@
-[index.html lines 7299-7658; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7307-7646; generated piece: copy FIND text from here; the change file names index.html]
             const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
             const a0 = Math.max(p.targetAge, p.currentAge + 1);
             tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
@@ -291,6 +291,27 @@
         NA_IDS.forEach(id => { const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (c && e && e.value !== '') { c.checked = false; e.disabled = false; } });
     }
     { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } return r; }; }
+    // Guardrails header count: how many guardrail choices differ from their starting state (the HTML defaults). Cosmetic only; nothing reads it.
+    function guardCount() {
+        const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
+        const off = el => { for (let n = el; n && n !== g; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        g.querySelectorAll('input, select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        if (g.querySelector('#rrifConvRows .rrif-row') && !off(document.getElementById('rrifConvFields') || g)) n++;
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+        return n;
+    }
+    { const g = document.getElementById('guardrails'); if (g) { ['input', 'change', 'click'].forEach(ev => g.addEventListener(ev, () => setTimeout(guardCount, 0))); } }
+    { const __pfr2 = populateFormRaw; populateFormRaw = function (p) { const r = __pfr2.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }
+    { const __rrifUi = rrifUi; rrifUi = function () { const r = __rrifUi.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }   // rows added or removed in code
+    try { guardCount(); } catch (e) { /* cosmetic */ }
     // One plain sentence under each account name: what it is and where to find the number.
     const ACCT_HELP = [
             [/^Other income/, "Work, rental or business income you expect while retired. It is taxed like any other income."],
@@ -317,45 +338,4 @@
     function markAllTouched() {
         document.querySelectorAll('input, select').forEach(e => { e.dataset.touched = '1'; });
         refreshCollapsibleSummaries(); updateReturnPresets();
-    }
-    function initCollapsibles() {
-        document.querySelectorAll('.asset-row').forEach(card => {
-            const h = card.firstElementChild;
-            if (!h || h.tagName !== 'H4' || card.classList.contains('collapsible')) return;
-            card.classList.add('collapsible');
-            h.innerHTML = '<span class="ch-title">' + h.innerHTML + '</span><span class="ch-sum"></span><span class="ch-chev" aria-hidden="true">›</span>';
-            h.setAttribute('role', 'button');
-            h.tabIndex = 0;
-            const hlp = ACCT_HELP.find(x => x[0].test(card.querySelector('.ch-title').textContent));
-            if (hlp && !card.querySelector(':scope > .acct-help')) { const dv = document.createElement('div'); dv.className = 'acct-help'; dv.textContent = hlp[1]; h.insertAdjacentElement('afterend', dv); }
-            const toggle = () => setCardCollapsed(card, !cardIsCollapsed(card));
-            h.addEventListener('click', toggle);
-            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
-            setCardCollapsed(card, true);
-        });
-        // Only the spending card stays open; every account card starts collapsed.
-        ['spendAmount'].forEach(id => {
-            const el = document.getElementById(id);
-            const c = el && el.closest('.asset-row.collapsible');
-            if (c) setCardCollapsed(c, false);
-        });
-        const touch = e => { if (e.target && e.target.dataset) e.target.dataset.touched = '1'; };
-        document.addEventListener('input', touch, true); document.addEventListener('change', touch, true);
-        document.addEventListener('input', e => {
-            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
-            if (c) refreshCardSummary(c);
-        });
-    }
-
-    // ---- Results view -----------------------------------------------------
-    let scheduleView = null;
-    function setScheduleView(v) {
-        scheduleView = v;
-        const cards = document.getElementById('yearCards'), tbl = document.getElementById('tableView');
-        if (!cards || !tbl) return;
-        if (v === 'table') { cards.setAttribute('hidden', ''); tbl.removeAttribute('hidden'); }
-        else { tbl.setAttribute('hidden', ''); cards.removeAttribute('hidden'); }
-        const a = document.getElementById('segCards'), b = document.getElementById('segTable');
-        if (a) a.classList.toggle('active', v !== 'table');
-        if (b) b.classList.toggle('active', v === 'table');
     }

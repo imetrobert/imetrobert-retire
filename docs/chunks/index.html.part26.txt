@@ -1,4 +1,45 @@
-[index.html lines 7659-7920; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7647-7925; generated piece: copy FIND text from here; the change file names index.html]
+    function initCollapsibles() {
+        document.querySelectorAll('.asset-row').forEach(card => {
+            const h = card.firstElementChild;
+            if (!h || h.tagName !== 'H4' || card.classList.contains('collapsible')) return;
+            card.classList.add('collapsible');
+            h.innerHTML = '<span class="ch-title">' + h.innerHTML + '</span><span class="ch-sum"></span><span class="ch-chev" aria-hidden="true">›</span>';
+            h.setAttribute('role', 'button');
+            h.tabIndex = 0;
+            const hlp = ACCT_HELP.find(x => x[0].test(card.querySelector('.ch-title').textContent));
+            if (hlp && !card.querySelector(':scope > .acct-help')) { const dv = document.createElement('div'); dv.className = 'acct-help'; dv.textContent = hlp[1]; h.insertAdjacentElement('afterend', dv); }
+            const toggle = () => setCardCollapsed(card, !cardIsCollapsed(card));
+            h.addEventListener('click', toggle);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            setCardCollapsed(card, true);
+        });
+        // Only the spending card stays open; every account card starts collapsed.
+        ['spendAmount'].forEach(id => {
+            const el = document.getElementById(id);
+            const c = el && el.closest('.asset-row.collapsible');
+            if (c) setCardCollapsed(c, false);
+        });
+        const touch = e => { if (e.target && e.target.dataset) e.target.dataset.touched = '1'; };
+        document.addEventListener('input', touch, true); document.addEventListener('change', touch, true);
+        document.addEventListener('input', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);
+        });
+    }
+
+    // ---- Results view -----------------------------------------------------
+    let scheduleView = null;
+    function setScheduleView(v) {
+        scheduleView = v;
+        const cards = document.getElementById('yearCards'), tbl = document.getElementById('tableView');
+        if (!cards || !tbl) return;
+        if (v === 'table') { cards.setAttribute('hidden', ''); tbl.removeAttribute('hidden'); }
+        else { tbl.setAttribute('hidden', ''); cards.removeAttribute('hidden'); }
+        const a = document.getElementById('segCards'), b = document.getElementById('segTable');
+        if (a) a.classList.toggle('active', v !== 'table');
+        if (b) b.classList.toggle('active', v === 'table');
+    }
 
     // Tap a bar in the withdrawal chart: show the year cards, open that year and scroll to it.
     function goToYear(age) {
@@ -237,27 +278,3 @@
                 if (has(x.evt)) {
                     acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
                     // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
-                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
-                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
-                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
-                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
-                            const whoTxt = who;
-                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
-                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
-                        }
-                    });
-                }
-                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
-                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
-                if (has(x.tr)) {
-                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
-                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
-                }
-                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
-                if (has(x.recv) && trDen > 0) {
-                    const dd = dest.find(d => d[0] === lbl);
-                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
-                }
-                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
