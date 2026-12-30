@@ -6,6 +6,7 @@ Run: python3 scripts/check_planner.py   (needs python3 and node)
 3. no duplicate element ids (the JS reads ids; a duplicate silently breaks a screen)
 4. the privacy promise: no fetch/XMLHttpRequest/sendBeacon of user data (only the font links are allowed)
 5. the "money in = money out" invariant string is still documented in the AI MAP
+6. Step 2's accounts block: no account card inside another card, and the step stays open around them
 """
 import re, subprocess, sys, tempfile, os, collections
 
@@ -51,6 +52,78 @@ for pat in (r'\bfetch\s*\(', r'XMLHttpRequest', r'sendBeacon', r'WebSocket\s*\('
 # 5. invariant documented
 if 'CHECK: money in' not in raw[:6000]:
     problems.append('the "CHECK: money in = ..." line is missing from the AI MAP')
+# 6. Step 2's accounts block: no card inside another card, and the step still open around them.
+# Written after the 2026-12-30 rebuild broke this twice and the page still looked fine: a card ended up inside another
+# (the "Moves between accounts" card hid inside the non-registered card and vanished when that card was unticked), and
+# the step was once closed early so four cards fell outside it. Both are invisible to the other checks.
+def step2_layout(markup, min_cards=15):
+    out = []
+    src = re.sub(r'<script.*?</script>', '', markup, flags=re.S)
+    src = re.sub(r'<style.*?</style>', '', src, flags=re.S)
+    src = re.sub(r'<!--.*?-->', '', src, flags=re.S)
+    root = {'cls': [], 'id': None, 'start': 0, 'end': len(src), 'kids': [], 'parent': None}
+    stack, stray = [root], 0
+    for m in re.finditer(r'<(/?)(div)\b([^>]*)>', src):
+        if not m.group(1):
+            cm = re.search(r'class="([^"]*)"', m.group(3)); im = re.search(r'id="([^"]*)"', m.group(3))
+            n = {'cls': cm.group(1).split() if cm else [], 'id': im.group(1) if im else None,
+                 'start': m.start(), 'end': None, 'kids': [], 'parent': stack[-1]}
+            stack[-1]['kids'].append(n); stack.append(n)
+        else:
+            if len(stack) == 1:
+                stray += 1; continue
+            stack.pop()['end'] = m.start()
+    if stray: out.append(f'{stray} </div> in index.html with nothing open')
+    if len(stack) > 1: out.append(f'{len(stack) - 1} <div> in index.html never closed')
+    i2, ip = src.find('Step 2 of 3'), src.find('id="acctPick"')
+    if i2 < 0 or ip < 0:
+        return out + ['cannot find the "Step 2 of 3" heading or the account picker']
+    step, todo = None, [root]
+    while todo:                       # the deepest block holding both is Step 2's own container
+        n = todo.pop()
+        if n['start'] <= i2 and n['end'] is not None and n['end'] >= ip:
+            step = n; todo.extend(n['kids'])
+    if step is None:
+        return out + ['cannot find the block that holds the Step 2 heading and the account picker']
+    cards, nav = [], []
+    def walk(n):
+        for k in n['kids']:
+            if 'asset-row' in k['cls']:
+                cards.append(k)
+                a, inside = k['parent'], []
+                while a is not None:
+                    if 'asset-row' in a['cls']: inside.append(a['id'] or 'a card')
+                    a = a['parent']
+                if inside:
+                    out.append(f"the card '{k['id'] or 'without an id'}' sits inside another card ('{inside[0]}'): "
+                               'it hides when that card is collapsed or unticked')
+            if 'step-nav' in k['cls']: nav.append(k)
+            walk(k)
+    walk(step)
+    seg = src[step['start']:step['end']]
+    if seg.count('<details') != seg.count('</details>'):
+        out.append(f"Step 2 has {seg.count('<details')} <details> and {seg.count('</details>')} </details>")
+    if len(cards) < min_cards:
+        out.append(f'only {len(cards)} account cards inside Step 2 (expected at least {min_cards}): a card fell out of the step')
+    if not nav:
+        out.append('the step nav is not inside Step 2: the step closes before its cards do')
+    return out
+
+if raw.find('Step 2 of 3') < 0 or raw.find('Step 3 of 3') < raw.find('Step 2 of 3'):
+    problems.append('cannot find the "Step 2 of 3" and "Step 3 of 3" headings, so Step 2\'s layout cannot be checked')
+else:
+    problems.extend(step2_layout(raw))
+    # the check must be able to fail: one healthy sample, and the two real breakages
+    head = '<div class="step"><div class="step-head">Step 2 of 3</div>'
+    good = head + '<div class="asset-row" id="acctPick"></div><div class="asset-row"></div><div class="btn-group step-nav"></div></div>'
+    nested = head + '<div class="asset-row" id="acctPick"><div class="asset-row"></div></div><div class="btn-group step-nav"></div></div>'
+    early = head + '<div class="asset-row" id="acctPick"></div></div><div class="asset-row"></div><div class="btn-group step-nav"></div>'
+    if step2_layout(good, 2):
+        problems.append('the Step 2 layout check fails on a healthy sample, so it cannot be trusted: ' + '; '.join(step2_layout(good, 2)))
+    if not step2_layout(nested, 2):
+        problems.append('the Step 2 layout check does not catch a card nested inside another card')
+    if not step2_layout(early, 2):
+        problems.append('the Step 2 layout check does not catch the step closing before its cards')
 
 if problems:
     print('FAILED')
