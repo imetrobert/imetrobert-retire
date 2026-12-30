@@ -1,0 +1,1005 @@
+Change file: every account type, in one file (v46 to v52 together).
+
+One upload for the whole rest of the accounts work. Every type on his list now has its own box and card, and each card says how
+its money is counted, what is assumed and what is not modelled:
+- Fondaction: own card, counted with the FTQ money (labour-sponsored funds, taxed as income, not locked in).
+- DPSP: own card, counted in the same pool. Assumption stated: not locked in, the usual Quebec rule; a locked-in statement
+  belongs in the LIRA card.
+- VRSP: two balances, because it holds two accounts; the locked-in part is counted with the LIRA, the member's own part with the
+  RRSP (Retraite Québec).
+- PRPP: own card, counted with the LIRA (pension money, locked in, per the federal rules; CRA).
+- DB pension and annuity: own boxes and cards that point at the fields already in the planner instead of inventing new ones.
+- CRCD shares: own card, counted with non-registered savings as capital gains; the 25% Quebec credit on buying them is described
+  but not modelled (Desjardins).
+- LIF he already holds: it was already modelled in the LIF card; that card's summary and words now say so instead of "not
+  modelled".
+- FHSA: own box (no longer greyed out) and card; contributions deductible federally and in Quebec, growth and qualifying
+  first-home withdrawals tax-free, $8,000 a year and $40,000 lifetime, used within 15 years or by the end of the year he turns
+  71. Assumptions stated on the card: no working-year deduction is modelled for any account; the money is counted with the RRSP
+  because the 15-year window has closed by retirement; a first-home withdrawal is not modelled.
+- The per-account "Not applicable" box stays gone: the picker is the only way to remove an account, unticking keeps the typed
+  number aside and re-ticking brings it back.
+- Every new box starts unticked, so his page does not grow cards he does not hold.
+- APP_VERSION moves to v52, which also catches up the version string the v45 file left at v44.
+
+docs/step2-account-picker.md is updated for all of it. Tests: scripts/test_account_picker.py and
+scripts/test_step2_guardrails.py cover every new card, its summary line, the pool each type feeds, the unticking behaviour, the
+LIF states and the FHSA box. Synthetic figures only.
+
+@@@ FILE: index.html
+@@@ FIND
+                <input type="number" id="rregopIndexPct" value="50" min="0" max="100" step="5">
+                <span class="note-text">RREGOP pensions are only partly indexed to inflation (about half for service since 2000 — check your statement).</span>
+            </div>
+
+            <div class="asset-row" id="acctPick">
+                <h4>Which accounts do you have today? <span class="req-tag">Required</span></h4>
+                <span class="note-text" style="margin:0 0 0.5rem;">The FHSA is listed but greyed out until its rules are built: contributions are deductible federally and in Quebec (Revenu Québec line 215 matches the federal amount), growth and qualifying first-home withdrawals are tax-free, and it must be used within 15 years or moved into an RRSP. An RESP is deliberately not listed: it is the children's school money, not retirement money.</span>
+                <span class="note-text" style="margin:0 0 0.5rem;">Tick each type you have. Only those sections stay on this page, each with today's balance and what you add each year. A type you leave unticked counts as not applicable, exactly like an empty box. A RRIF, a federal RLIF and a LIF you already hold each have their own box below.</span>
+                <div class="acct-pick" id="acctPickGrid">
+                    <label><input type="checkbox" id="pickRrsp" data-acct="rrsp" onchange="acctPickToggle(this)"><span>RRSP</span></label>
+                    <label><input type="checkbox" id="pickTfsa" data-acct="tfsa" onchange="acctPickToggle(this)"><span>TFSA</span></label>
+                    <label><input type="checkbox" id="pickLira" data-acct="lira" onchange="acctPickToggle(this)"><span>LIRA (locked-in retirement account)</span></label>
+                    <label><input type="checkbox" id="pickBell" data-acct="bell" onchange="acctPickToggle(this)"><span>Bell pension (DC)</span></label>
+                    <label><input type="checkbox" id="pickFtq" data-acct="ftq" onchange="acctPickToggle(this)"><span>FTQ fund</span></label>
+                    <label><input type="checkbox" id="pickFond" data-acct="fond" onchange="acctPickToggle(this)"><span>Fondaction</span></label>
+                    <label><input type="checkbox" id="pickNonreg" data-acct="nonreg" onchange="acctPickToggle(this)"><span>Non-registered savings</span></label>
+                    <label><input type="checkbox" id="pickLif" data-acct="lif" onchange="acctPickToggle(this)"><span>LIF (life income fund)</span></label>
+                    <label><input type="checkbox" id="pickRrif" data-acct="rrif" onchange="acctPickToggle(this)"><span>RRIF (you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickRlif" data-acct="rlif" onchange="acctPickToggle(this)"><span>Federal RLIF (you already hold one)</span></label>
+                    <label class="pick-off" title="Not modelled yet"><input type="checkbox" id="pickFhsa" disabled><span>FHSA (first-home savings) — not modelled yet</span></label>
+                </div>
+                <div class="note-text" id="acctPickNote" style="margin-top:4px;"></div>
+            </div>
+
+            <div class="asset-row" id="trackerImportBlock">
+                <h4>📥 Import my real portfolio from my ETF tracker</h4>
+@@@ REPLACE
+                <input type="number" id="rregopIndexPct" value="50" min="0" max="100" step="5">
+                <span class="note-text">RREGOP pensions are only partly indexed to inflation (about half for service since 2000 — check your statement).</span>
+            </div>
+
+            <div class="asset-row" id="acctPick">
+                <h4>Which accounts do you have today? <span class="req-tag">Required</span></h4>
+                <span class="note-text" style="margin:0 0 0.5rem;">The FHSA is modelled now: contributions are deductible federally and in Quebec (Revenu Québec line 215 takes the same amount), growth is tax-free, and a qualifying first-home withdrawal is tax-free. What the planner assumes is written on its card. An RESP is deliberately not listed: it is the children's school money, not retirement money.</span>
+                <span class="note-text" style="margin:0 0 0.5rem;">Tick each type you have. Only those sections stay on this page, each with today's balance and what you add each year. A type you leave unticked counts as not applicable, exactly like an empty box. A RRIF, a federal RLIF and a LIF you already hold each have their own box below.</span>
+                <div class="acct-pick" id="acctPickGrid">
+                    <label><input type="checkbox" id="pickRrsp" data-acct="rrsp" onchange="acctPickToggle(this)"><span>RRSP</span></label>
+                    <label><input type="checkbox" id="pickTfsa" data-acct="tfsa" onchange="acctPickToggle(this)"><span>TFSA</span></label>
+                    <label><input type="checkbox" id="pickLira" data-acct="lira" onchange="acctPickToggle(this)"><span>LIRA (locked-in retirement account)</span></label>
+                    <label><input type="checkbox" id="pickBell" data-acct="bell" onchange="acctPickToggle(this)"><span>Bell pension (DC)</span></label>
+                    <label><input type="checkbox" id="pickFtq" data-acct="ftq" onchange="acctPickToggle(this)"><span>FTQ fund</span></label>
+                    <label><input type="checkbox" id="pickFond" data-acct="fond" onchange="acctPickToggle(this)"><span>Fondaction</span></label>
+                    <label><input type="checkbox" id="pickDpsp" data-acct="dpsp" onchange="acctPickToggle(this)"><span>DPSP (employer profit sharing)</span></label>
+                    <label><input type="checkbox" id="pickVrsp" data-acct="vrsp" onchange="acctPickToggle(this)"><span>VRSP (Quebec group plan)</span></label>
+                    <label><input type="checkbox" id="pickPrpp" data-acct="prpp" onchange="acctPickToggle(this)"><span>PRPP (pooled registered pension plan)</span></label>
+                    <label><input type="checkbox" id="pickDb" data-acct="db" onchange="acctPickToggle(this)"><span>Defined-benefit (DB) pension</span></label>
+                    <label><input type="checkbox" id="pickAnnuity" data-acct="annuity" onchange="acctPickToggle(this)"><span>Annuity</span></label>
+                    <label><input type="checkbox" id="pickCrcd" data-acct="crcd" onchange="acctPickToggle(this)"><span>CRCD shares (Capital régional et coopératif Desjardins)</span></label>
+                    <label><input type="checkbox" id="pickNonreg" data-acct="nonreg" onchange="acctPickToggle(this)"><span>Non-registered savings</span></label>
+                    <label><input type="checkbox" id="pickLif" data-acct="lif" onchange="acctPickToggle(this)"><span>LIF (life income fund)</span></label>
+                    <label><input type="checkbox" id="pickRrif" data-acct="rrif" onchange="acctPickToggle(this)"><span>RRIF (you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickRlif" data-acct="rlif" onchange="acctPickToggle(this)"><span>Federal RLIF (you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickFhsa" data-acct="fhsa" onchange="acctPickToggle(this)"><span>FHSA (first-home savings account)</span></label>
+                </div>
+                <div class="note-text" id="acctPickNote" style="margin-top:4px;"></div>
+            </div>
+
+            <div class="asset-row" id="trackerImportBlock">
+                <h4>📥 Import my real portfolio from my ETF tracker</h4>
+@@@ END
+@@@ FIND
+                        <input type="number" id="contribLira" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" id="lifCard" style="display:none;">
+                <h4>LIF (life income fund you open from your locked-in money)</h4>
+                <span class="note-text">Your locked-in money stays a LIRA until you open a LIF. The LIF then pays a yearly minimum and is capped by the maximum, and its balance stays in the LIRA card. <b>Not modelled yet:</b> a LIF you already hold and are drawing from. Until that is built, keep its money in the LIRA card and set the age below, so the plan opens the LIF at the right time.</span>
+                <label for="lifOpenAge">Age to open a LIF with the LIRA (optional)</label>
+                <input type="number" id="lifOpenAge" value="" min="55" max="90" placeholder="Blank = the LIRA stays a LIRA">
+                <span class="note-text">A LIRA becomes a LIF only when you choose, from 55. Blank means no LIF is opened and the LIRA never funds spending. A new LIF has no minimum in the year it opens, even if that is the first year of the plan.</span>
+<div class="guard-note"><b>Forcing it:</b> Opens a LIF with the LIRA at that age instead of leaving the planner to keep the LIRA locked (blank = the LIRA stays a LIRA and funds nothing).</div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <input type="checkbox" id="bellIncomeElection" style="width:auto; margin:0;">
+@@@ REPLACE
+                        <input type="number" id="contribLira" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" id="lifCard" style="display:none;">
+                <h4>LIF (life income fund: one you already hold, or one you open from your locked-in money)</h4>
+                <span class="note-text">Your locked-in money stays a LIRA until you open a LIF. The LIF then pays a yearly minimum and is capped by the maximum, and its balance stays in the LIRA card. A LIF you already hold and are drawing from is entered in this card too: its balance and the year it opened are further down, and it is modelled with its own minimum and maximum.</span>
+                <label for="lifOpenAge">Age to open a LIF with the LIRA (optional)</label>
+                <input type="number" id="lifOpenAge" value="" min="55" max="90" placeholder="Blank = the LIRA stays a LIRA">
+                <span class="note-text">A LIRA becomes a LIF only when you choose, from 55. Blank means no LIF is opened and the LIRA never funds spending. A new LIF has no minimum in the year it opens, even if that is the first year of the plan.</span>
+<div class="guard-note"><b>Forcing it:</b> Opens a LIF with the LIRA at that age instead of leaving the planner to keep the LIRA locked (blank = the LIRA stays a LIRA and funds nothing).</div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <input type="checkbox" id="bellIncomeElection" style="width:auto; margin:0;">
+@@@ END
+@@@ FIND
+                    </div>
+                    <div>
+                        <label for="lifHeldYear">Year that LIF was opened</label>
+                        <input type="number" id="lifHeldYear" value="" step="1" min="1990" placeholder="e.g. 2022">
+                    </div>
+                </div>
+                <span class="note-text">A separate payout account with its own yearly minimum on its own January 1 balance (none in its opening year). Without the opening year it is not modelled: nothing is taken from it.</span>
+                <div class="guard-note"><b>Forcing it:</b> Declares a LIF you already hold, with the year it opened, so its own yearly minimum is modelled. Left blank, the planner assumes you hold none.</div>
+                <label for="lifMaxPct">Yearly withdrawal cap (%, optional)</label>
+                <input type="number" id="lifMaxPct" value="" step="0.1" min="0" max="100" placeholder="Leave blank if unsure">
+                <span class="note-text">Federal LIFs have a legal maximum set by OSFI each year. Leave this blank and the tool uses the published OSFI formula for your age (about 5.2% at 55, 6.0% at 65, 6.9% at 70 in 2026); enter your own % only to override it. the CRA minimum withdrawal % is always enforced regardless. Applies to federal LIFs only — Quebec LIFs have no maximum from age 55, so this is ignored if Quebec is selected.</span>
+                <div class="guard-note"><b>Forcing it:</b> Replaces the OSFI maximum the planner uses for your age with the percentage you type. Left blank, the published OSFI formula is used.</div>
+
+@@@ REPLACE
+                    </div>
+                    <div>
+                        <label for="lifHeldYear">Year that LIF was opened</label>
+                        <input type="number" id="lifHeldYear" value="" step="1" min="1990" placeholder="e.g. 2022">
+                    </div>
+                </div>
+                <span class="note-text">A LIF you already hold is modelled here as its own payout account: a yearly minimum on its own January 1 balance (none in its opening year) and, for a federal LIF, the OSFI maximum. Without the opening year the minimum cannot be worked out, so the card says so and nothing is taken from it. Leave both boxes blank if you hold no LIF.</span>
+                <div class="guard-note"><b>Forcing it:</b> Declares a LIF you already hold, with the year it opened, so its own yearly minimum is modelled. Left blank, the planner assumes you hold none.</div>
+                <label for="lifMaxPct">Yearly withdrawal cap (%, optional)</label>
+                <input type="number" id="lifMaxPct" value="" step="0.1" min="0" max="100" placeholder="Leave blank if unsure">
+                <span class="note-text">Federal LIFs have a legal maximum set by OSFI each year. Leave this blank and the tool uses the published OSFI formula for your age (about 5.2% at 55, 6.0% at 65, 6.9% at 70 in 2026); enter your own % only to override it. the CRA minimum withdrawal % is always enforced regardless. Applies to federal LIFs only — Quebec LIFs have no maximum from age 55, so this is ignored if Quebec is selected.</span>
+                <div class="guard-note"><b>Forcing it:</b> Replaces the OSFI maximum the planner uses for your age with the percentage you type. Left blank, the published OSFI formula is used.</div>
+
+@@@ END
+@@@ FIND
+                        <input type="number" id="contribFond" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">Fondaction shares are counted with your FTQ money: both are labour-sponsored funds, taxed as income when you withdraw them, and neither is locked in. The plan shows the two together as labour-sponsored funds. The 15% Quebec and 15% federal credits on new shares are not modelled.</span>
+            </div>
+
+            <div class="asset-row" data-bal="currentNonReg">
+                <h4>Non-registered savings (Wealthsimple, etc.)</h4>
+                <div class="have-row"><div class="have-name">Non-registered savings</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentNonReg" value="40000" step="5000">
+@@@ REPLACE
+                        <input type="number" id="contribFond" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">Fondaction shares are counted with your FTQ money: both are labour-sponsored funds, taxed as income when you withdraw them, and neither is locked in. The plan shows the two together as labour-sponsored funds. The 15% Quebec and 15% federal credits on new shares are not modelled.</span>
+            </div>
+
+            <div class="asset-row" data-bal="dpspBalance">
+                <h4>DPSP (taxed as income)</h4>
+                <div class="have-row"><div class="have-name">DPSP</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="dpspBalance" value="0" step="5000">
+                    </div></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribDpsp" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">A deferred profit sharing plan is your employer's contributions out of profits. Payments are taxed as income and the money stops growing when you leave that employer. Counted with the FTQ and Fondaction money, which is taxed the same way. Assumption: treated as not locked in, which is the usual Quebec rule; if your statement says the money is locked in, put it in the LIRA card instead.</span>
+            </div>
+
+            <div class="asset-row" data-bal="vrspLocked">
+                <h4>VRSP (Quebec group plan: two parts)</h4>
+                <div class="have-row"><div class="have-name">VRSP</div>
+                    <div>
+                        <label>Locked-in part today (employer money)</label>
+                        <input type="number" id="vrspLocked" value="0" step="5000">
+                    </div>
+                </div>
+                <div class="have-row"><div class="have-name"></div>
+                    <div>
+                        <label>Not locked-in part today (your own money)</label>
+                        <input type="number" id="vrspUnlocked" value="0" step="5000">
+                    </div>
+                </div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire (your own contributions)</label>
+                        <input type="number" id="contribVrsp" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">A VRSP holds two accounts. The locked-in part is employer money and transferred locked-in money: it cannot be withdrawn before retirement except on death, disability, two years out of Canada, or a balance of 20% of the maximum pensionable earnings or less, so the planner counts it with your LIRA. The not locked-in part is your own contributions, counted with your RRSP. Payments are taxed as income. Source: Retraite Québec, Voluntary Retirement Savings Plans.</span>
+            </div>
+
+            <div class="asset-row" data-bal="prppBalance">
+                <h4>PRPP (taxed as income, locked in)</h4>
+                <div class="have-row"><div class="have-name">PRPP</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="prppBalance" value="0" step="5000">
+                    </div></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribPrpp" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">A pooled registered pension plan is pension money: your contributions are deductible like RRSP contributions, your employer's are not income to you, and payments are taxed as income. It is locked in, so the planner counts it with your LIRA and the LIF you open from it. Assumption: locked in, which is what the federal PRPP rules require; if your statement shows a part that is not locked in, put that part in the RRSP card. Source: CRA, Contributions, benefits and transfers (PRPP).</span>
+            </div>
+
+            <div class="asset-row" id="dbCard">
+                <h4>Defined-benefit (DB) pension</h4>
+                <span class="note-text">A DB pension pays a set amount for life, so the planner models it as pension income with an indexing percentage, not as a balance. There is nothing to add here: enter the yearly amount where the planner asks for pension income, and set how much of inflation it keeps up with. This box exists so every account type has its own place in the list.</span>
+                <button type="button" class="secondary" onclick="jumpToCard('rregopIndexPct')">Open the pension income setting</button>
+            </div>
+
+            <div class="asset-row" data-bal="crcdBalance">
+                <h4>CRCD shares (capital gains, not a labour-sponsored fund)</h4>
+                <div class="have-row"><div class="have-name">CRCD shares</div>
+                    <div>
+                        <label>Value today</label>
+                        <input type="number" id="crcdBalance" value="0" step="5000">
+                    </div></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribCrcd" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">Shares of Capital régional et coopératif Desjardins are not registered money: they sit outside your RRSP and TFSA, and the gain when you sell is a capital gain, so the planner counts them with your non-registered savings. The Quebec credit for buying them is not modelled: 25% of the cost, up to $1,250 for the 2026 issue, transferable to a spouse, not refundable and not carried to another year; subscriptions are capped at $5,000 an issue year and $45,000 in a lifetime. Source: Desjardins, Souscrire aux actions de CRCD.</span>
+            </div>
+
+            <div class="asset-row" data-bal="fhsaBalance">
+                <h4>FHSA (first-home savings account)</h4>
+                <div class="have-row"><div class="have-name">FHSA</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="fhsaBalance" value="0" step="5000">
+                    </div></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribFhsa" value="0" step="500">
+                    </div>
+                </div>
+                <span class="note-text">Contributions are deductible federally and in Quebec (Revenu Québec line 215 takes the same amount), growth is tax-free, and a qualifying first-home withdrawal is tax-free. Limits: $8,000 a year and $40,000 in a lifetime, and the account has to be used within 15 years of opening or by the end of the year you turn 71, after which what is left goes into an RRSP or comes out as income. What the planner assumes: no working-year deduction is modelled for any account, so the deduction adds nothing here; the money is counted with your RRSP, because by retirement the 15-year window has closed and a transfer into the RRSP is the usual outcome; and a first-home withdrawal is not modelled, so the money is not spent on a house.</span>
+            </div>
+
+            <div class="asset-row" id="annuityCard">
+                <h4>Annuity</h4>
+                <span class="note-text">An annuity pays a set amount for life, bought with savings. The planner does not price one and does not model the purchase; it takes the yearly amount as other income, taxed like any other income. Enter it in the Other income card: if you do not see that card, answer Yes to the other income question on the first page and it appears.</span>
+            </div>
+
+            <div class="asset-row" data-bal="currentNonReg">
+                <h4>Non-registered savings (Wealthsimple, etc.)</h4>
+                <div class="have-row"><div class="have-name">Non-registered savings</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentNonReg" value="40000" step="5000">
+@@@ END
+@@@ FIND
+<script>
+    let currentStep = 1;
+    const totalSteps = 3;
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v44 (step 2 account picker: the accounts part of Step 2 opens with "Which accounts do you have today?" - one tick per account type - and only the ticked types keep a section, each holding today\'s balance, the amount added each year, and its own collapsed Optional panel for that account\'s guardrail choices (RRIF choices in RRSP, TFSA top-up in TFSA, locked-in and RLIF choices in Bell, profit tracking in non-registered), with the plan-wide choices left in the Guardrails panel; an unticked type counts as not applicable and the number comes back when it is ticked again, and the choice saves with the plan; builds on v43)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+    // from profile data so they persist across all saved profiles.
+    // ============================================================
+    function getDefaultTaxRules() {
+@@@ REPLACE
+<script>
+    let currentStep = 1;
+    const totalSteps = 3;
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v52 (step 2 accounts: every type listed and modelled, the FHSA included)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+    // from profile data so they persist across all saved profiles.
+    // ============================================================
+    function getDefaultTaxRules() {
+@@@ END
+@@@ FIND
+        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
+        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
+        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
+        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
+        document.getElementById('fondBalance').value = p.fondBalance ?? 0;
+        document.getElementById('contribFond').value = p.contribFond ?? 0;
+        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
+        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
+        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
+        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
+        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
+        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
+@@@ REPLACE
+        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
+        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
+        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
+        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
+        document.getElementById('fondBalance').value = p.fondBalance ?? 0;
+        document.getElementById('contribFond').value = p.contribFond ?? 0;
+        document.getElementById('dpspBalance').value = p.dpspBalance ?? 0;
+        document.getElementById('contribDpsp').value = p.contribDpsp ?? 0;
+        document.getElementById('fhsaBalance').value = p.fhsaBalance ?? 0;
+        document.getElementById('contribFhsa').value = p.contribFhsa ?? 0;
+        document.getElementById('crcdBalance').value = p.crcdBalance ?? 0;
+        document.getElementById('contribCrcd').value = p.contribCrcd ?? 0;
+        document.getElementById('prppBalance').value = p.prppBalance ?? 0;
+        document.getElementById('contribPrpp').value = p.contribPrpp ?? 0;
+        document.getElementById('vrspLocked').value = p.vrspLocked ?? 0;
+        document.getElementById('vrspUnlocked').value = p.vrspUnlocked ?? 0;
+        document.getElementById('contribVrsp').value = p.contribVrsp ?? 0;
+        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
+        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
+        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
+        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
+        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
+        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
+@@@ END
+@@@ FIND
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
+
+            currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
+            contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
+            currentTfsa: parseFloat(document.getElementById('currentTfsa').value) || 0,
+            contribTfsa: parseFloat(document.getElementById('contribTfsa').value) || 0,
+            liraJurisdiction: document.getElementById('liraJurisdiction').value,
+            liraBalance: parseFloat(document.getElementById('liraBalance').value) || 0,
+            lifHeldBal: Math.max(0, parseFloat(document.getElementById('lifHeldBal').value) || 0),
+            lifHeldYear: (document.getElementById('lifHeldYear').value === '') ? '' : (parseInt(document.getElementById('lifHeldYear').value, 10) || ''),
+            bellIncomeElection: document.getElementById('bellIncomeElection').checked ? 'on' : '',
+            bellIllusMode: document.getElementById('bellIllusMode').value === 'income' ? 'income' : 'none',
+            bellIllusAge: Math.max(50, Math.min(90, Math.round(parseFloat(document.getElementById('bellIllusAge').value) || 65))),
+            bellProvOptIn: document.getElementById('bellProvOptIn').checked ? 'on' : '',
+            bellProvDest: document.getElementById('bellProvDest').value || '',
+            contribLira: parseFloat(document.getElementById('contribLira').value) || 0,
+            bellDcBalance: parseFloat(document.getElementById('bellDcBalance').value) || 0,
+            contribBellDc: parseFloat(document.getElementById('contribBellDc').value) || 0,
+            lifMaxPct: parseFloat(document.getElementById('lifMaxPct').value) || 0,
+            rlifUnlockEnabled: document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0),
+            rlifUnlockAgeEntered: parseFloat(document.getElementById('rlifUnlockAge').value) || 65,
+            rlifUnlockAge: Math.max(55, parseFloat(document.getElementById('rlifUnlockAge').value) || 65, document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0)),
+            rlifUnlockPct: Math.min(50, Math.max(0, parseFloat(document.getElementById('rlifUnlockPct').value) || 0)),
+            // Fondaction is a labour-sponsored fund taxed exactly like the FTQ money, so the plan carries the two in one
+            // pool (ftqBalance / contribFtq). The raw fields are kept so the card keeps its own numbers.
+            ftqBalance: (parseFloat(document.getElementById('ftqBalance').value) || 0) + (parseFloat(document.getElementById('fondBalance').value) || 0),
+            contribFtq: (parseFloat(document.getElementById('contribFtq').value) || 0) + (parseFloat(document.getElementById('contribFond').value) || 0),
+            fondBalance: parseFloat(document.getElementById('fondBalance').value) || 0,
+            contribFond: parseFloat(document.getElementById('contribFond').value) || 0,
+            currentNonReg: parseFloat(document.getElementById('currentNonReg').value) || 0,
+            contribNonReg: parseFloat(document.getElementById('contribNonReg').value) || 0,
+            nonRegCapitalGainsPct: (function () { const v = parseFloat(document.getElementById('nonRegCapitalGainsPct').value); return isNaN(v) ? 70 : v; })(),
+            nonRegYieldPct: (function () { const v = parseFloat(document.getElementById('nonRegYieldPct').value); return isNaN(v) ? 2 : v; })(),
+            taxFundingOrder: document.getElementById('taxFundingOrder').value || 'nonreg',
+            livesAlone: document.getElementById('livesAlone').value || 'yes',
+            tfsaMaxMode: document.getElementById('tfsaMaxMode').value || 'off',
+            tfsaClawbackGuard: document.getElementById('tfsaClawbackGuard').value || 'on',
+@@@ REPLACE
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
+
+            // A VRSP's not locked-in part is the member's own money, so it rides with the RRSP; its locked-in part is below.
+            currentRrsp: (parseFloat(document.getElementById('currentRrsp').value) || 0) + (parseFloat(document.getElementById('vrspUnlocked').value) || 0) + (parseFloat(document.getElementById('fhsaBalance').value) || 0),
+            contribRrsp: (parseFloat(document.getElementById('contribRrsp').value) || 0) + (parseFloat(document.getElementById('contribVrsp').value) || 0) + (parseFloat(document.getElementById('contribFhsa').value) || 0),
+            currentTfsa: parseFloat(document.getElementById('currentTfsa').value) || 0,
+            contribTfsa: parseFloat(document.getElementById('contribTfsa').value) || 0,
+            liraJurisdiction: document.getElementById('liraJurisdiction').value,
+            liraBalance: (parseFloat(document.getElementById('liraBalance').value) || 0) + (parseFloat(document.getElementById('vrspLocked').value) || 0) + (parseFloat(document.getElementById('prppBalance').value) || 0),
+            lifHeldBal: Math.max(0, parseFloat(document.getElementById('lifHeldBal').value) || 0),
+            lifHeldYear: (document.getElementById('lifHeldYear').value === '') ? '' : (parseInt(document.getElementById('lifHeldYear').value, 10) || ''),
+            bellIncomeElection: document.getElementById('bellIncomeElection').checked ? 'on' : '',
+            bellIllusMode: document.getElementById('bellIllusMode').value === 'income' ? 'income' : 'none',
+            bellIllusAge: Math.max(50, Math.min(90, Math.round(parseFloat(document.getElementById('bellIllusAge').value) || 65))),
+            bellProvOptIn: document.getElementById('bellProvOptIn').checked ? 'on' : '',
+            bellProvDest: document.getElementById('bellProvDest').value || '',
+            contribLira: (parseFloat(document.getElementById('contribLira').value) || 0) + (parseFloat(document.getElementById('contribPrpp').value) || 0),
+            bellDcBalance: parseFloat(document.getElementById('bellDcBalance').value) || 0,
+            contribBellDc: parseFloat(document.getElementById('contribBellDc').value) || 0,
+            lifMaxPct: parseFloat(document.getElementById('lifMaxPct').value) || 0,
+            rlifUnlockEnabled: document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0),
+            rlifUnlockAgeEntered: parseFloat(document.getElementById('rlifUnlockAge').value) || 65,
+            rlifUnlockAge: Math.max(55, parseFloat(document.getElementById('rlifUnlockAge').value) || 65, document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0)),
+            rlifUnlockPct: Math.min(50, Math.max(0, parseFloat(document.getElementById('rlifUnlockPct').value) || 0)),
+            // Fondaction is a labour-sponsored fund taxed exactly like the FTQ money, so the plan carries the two in one
+            // pool (ftqBalance / contribFtq). The raw fields are kept so the card keeps its own numbers.
+            ftqBalance: (parseFloat(document.getElementById('ftqBalance').value) || 0) + (parseFloat(document.getElementById('fondBalance').value) || 0) + (parseFloat(document.getElementById('dpspBalance').value) || 0),
+            contribFtq: (parseFloat(document.getElementById('contribFtq').value) || 0) + (parseFloat(document.getElementById('contribFond').value) || 0) + (parseFloat(document.getElementById('contribDpsp').value) || 0),
+            fondBalance: parseFloat(document.getElementById('fondBalance').value) || 0,
+            contribFond: parseFloat(document.getElementById('contribFond').value) || 0,
+            dpspBalance: parseFloat(document.getElementById('dpspBalance').value) || 0,
+            contribDpsp: parseFloat(document.getElementById('contribDpsp').value) || 0,
+            // A VRSP splits: the locked-in part is pension money and rides with the LIRA, the rest with the RRSP.
+            fhsaBalance: parseFloat(document.getElementById('fhsaBalance').value) || 0,
+            contribFhsa: parseFloat(document.getElementById('contribFhsa').value) || 0,
+            crcdBalance: parseFloat(document.getElementById('crcdBalance').value) || 0,
+            contribCrcd: parseFloat(document.getElementById('contribCrcd').value) || 0,
+            prppBalance: parseFloat(document.getElementById('prppBalance').value) || 0,
+            contribPrpp: parseFloat(document.getElementById('contribPrpp').value) || 0,
+            vrspLocked: parseFloat(document.getElementById('vrspLocked').value) || 0,
+            vrspUnlocked: parseFloat(document.getElementById('vrspUnlocked').value) || 0,
+            contribVrsp: parseFloat(document.getElementById('contribVrsp').value) || 0,
+            currentNonReg: (parseFloat(document.getElementById('currentNonReg').value) || 0) + (parseFloat(document.getElementById('crcdBalance').value) || 0),
+            contribNonReg: (parseFloat(document.getElementById('contribNonReg').value) || 0) + (parseFloat(document.getElementById('contribCrcd').value) || 0),
+            nonRegCapitalGainsPct: (function () { const v = parseFloat(document.getElementById('nonRegCapitalGainsPct').value); return isNaN(v) ? 70 : v; })(),
+            nonRegYieldPct: (function () { const v = parseFloat(document.getElementById('nonRegYieldPct').value); return isNaN(v) ? 2 : v; })(),
+            taxFundingOrder: document.getElementById('taxFundingOrder').value || 'nonreg',
+            livesAlone: document.getElementById('livesAlone').value || 'yes',
+            tfsaMaxMode: document.getElementById('tfsaMaxMode').value || 'off',
+            tfsaClawbackGuard: document.getElementById('tfsaClawbackGuard').value || 'on',
+@@@ END
+@@@ FIND
+    function setCardCollapsed(card, collapsed) {
+        card.classList.toggle('collapsed', collapsed);
+        const h = card.firstElementChild;
+        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (collapsed) refreshCardSummary(card);
+    }
+    function setAllCards(open, scopeSel) {
+        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
+    }
+    function fmtInputMoney(id, v) {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+@@@ REPLACE
+    function setCardCollapsed(card, collapsed) {
+        card.classList.toggle('collapsed', collapsed);
+        const h = card.firstElementChild;
+        if (h) h.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+        if (collapsed) refreshCardSummary(card);
+    }
+    // A card that only points at a field elsewhere: open that card and put the cursor in the field.
+    function jumpToCard(id) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const card = el.closest('.asset-row.collapsible');
+        if (card) setCardCollapsed(card, false);
+        try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { el.scrollIntoView(); }
+        try { el.focus({ preventScroll: true }); } catch (e) { /* nothing to focus */ }
+    }
+    function setAllCards(open, scopeSel) {
+        document.querySelectorAll((scopeSel || '.question-step.active') + ' .asset-row.collapsible').forEach(c => setCardCollapsed(c, !open));
+    }
+    function fmtInputMoney(id, v) {
+        const n = parseFloat(v);
+        if (isNaN(n)) return '';
+@@@ END
+@@@ FIND
+        if (card.id === 'rlifCard') {
+            const bal = document.getElementById('rlifOpenBal');
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'No RLIF declared' : '$' + Math.round(v).toLocaleString() + ' held in an RLIF';
+        }
+        if (card.id === 'lifCard') {
+            const age = document.getElementById('lifOpenAge');
+            const v = age ? parseFloat(age.value) : NaN;
+            return isNaN(v) ? 'Not modelled yet: opened from your LIRA' : 'LIF opens at ' + v;
+        }
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+        if (gq) {
+            const sp = gq.id.indexOf('spouse') === 0;
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+@@@ REPLACE
+        if (card.id === 'rlifCard') {
+            const bal = document.getElementById('rlifOpenBal');
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'No RLIF declared' : '$' + Math.round(v).toLocaleString() + ' held in an RLIF';
+        }
+        if (card.id === 'lifCard') {
+            // A LIF he already holds is modelled in this card (its own balance and opening year, with its yearly minimum),
+            // so the collapsed line reads that first and only falls back to the LIF he would open from his LIRA.
+            const hb = document.getElementById('lifHeldBal'), hy = document.getElementById('lifHeldYear');
+            const b = hb ? parseFloat(hb.value) : NaN, y = hy && hy.value !== '' ? parseInt(hy.value, 10) : NaN;
+            if (!isNaN(b) && b > 0) {
+                return '$' + Math.round(b).toLocaleString() + ' held' + (y >= 1990 ? ' · opened ' + y : ' · opening year missing') + ' · minimum each year';
+            }
+            const age = document.getElementById('lifOpenAge');
+            const v = age ? parseFloat(age.value) : NaN;
+            return isNaN(v) ? 'No LIF declared' : 'LIF opens at ' + v;
+        }
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        if (card.id === 'dbCard') return 'Entered as pension income';
+        if (card.id === 'annuityCard') return 'Entered as other income';
+        if (card.dataset.bal === 'vrspLocked') {
+            const l = parseFloat((document.getElementById('vrspLocked') || {}).value) || 0;
+            const u = parseFloat((document.getElementById('vrspUnlocked') || {}).value) || 0;
+            const cEl = card.querySelector('#contribVrsp'); const c = cEl ? parseFloat(cEl.value) || 0 : 0;
+            if (!l && !u) return '$0 · not adding';
+            return '$' + Math.round(l).toLocaleString() + ' locked · $' + Math.round(u).toLocaleString() + ' not locked · ' + (c > 0 ? '+$' + Math.round(c).toLocaleString() + '/yr' : 'not adding');
+        }
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+        if (gq) {
+            const sp = gq.id.indexOf('spouse') === 0;
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+@@@ END
+@@@ FIND
+        { key: 'rrsp', bal: 'currentRrsp', label: 'RRSP' },
+        { key: 'tfsa', bal: 'currentTfsa', label: 'TFSA' },
+        { key: 'lira', bal: 'liraBalance', label: 'LIRA (locked-in retirement account)' },
+        { key: 'bell', bal: 'bellDcBalance', label: 'Bell pension (DC)' },
+        { key: 'ftq', bal: 'ftqBalance', label: 'FTQ fund' },
+        { key: 'fond', bal: 'fondBalance', label: 'Fondaction', off: true },
+        { key: 'nonreg', bal: 'currentNonReg', label: 'Non-registered savings' },
+        { key: 'lif', card: 'lifCard', label: 'LIF' },
+        { key: 'rrif', card: 'rrifCard', label: 'RRIF' },
+        { key: 'rlif', card: 'rlifCard', label: 'Federal RLIF' }
+    ];
+    function acctPickCard(bal) {
+@@@ REPLACE
+        { key: 'rrsp', bal: 'currentRrsp', label: 'RRSP' },
+        { key: 'tfsa', bal: 'currentTfsa', label: 'TFSA' },
+        { key: 'lira', bal: 'liraBalance', label: 'LIRA (locked-in retirement account)' },
+        { key: 'bell', bal: 'bellDcBalance', label: 'Bell pension (DC)' },
+        { key: 'ftq', bal: 'ftqBalance', label: 'FTQ fund' },
+        { key: 'fond', bal: 'fondBalance', label: 'Fondaction', off: true },
+        { key: 'dpsp', bal: 'dpspBalance', label: 'DPSP', off: true },
+        { key: 'vrsp', bal: 'vrspLocked', label: 'VRSP', off: true },
+        { key: 'prpp', bal: 'prppBalance', label: 'PRPP', off: true },
+        { key: 'db', card: 'dbCard', label: 'Defined-benefit pension', off: true },
+        { key: 'annuity', card: 'annuityCard', label: 'Annuity', off: true },
+        { key: 'crcd', bal: 'crcdBalance', label: 'CRCD shares', off: true },
+        { key: 'fhsa', bal: 'fhsaBalance', label: 'FHSA', off: true },
+        { key: 'nonreg', bal: 'currentNonReg', label: 'Non-registered savings' },
+        { key: 'lif', card: 'lifCard', label: 'LIF' },
+        { key: 'rrif', card: 'rrifCard', label: 'RRIF' },
+        { key: 'rlif', card: 'rlifCard', label: 'Federal RLIF' }
+    ];
+    function acctPickCard(bal) {
+@@@ END
+@@@ FIND
+    function hhLabel(k) { const n = String((HH.names && HH.names[k]) || '').trim(); return n || (k === 'me' ? 'You' : 'Your spouse'); }
+    function hhClone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
+    function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
+    function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
+    function hhBlank(me) {
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
+        ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'fondBalance', 'contribFond', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
+            .forEach(k => { if (k in s) s[k] = 0; });
+        s.rrifAlready = 'off'; s.rrifConvAmt = 0; s.rrifConvAge = 71; s.rrifConvList = []; s.rrifOpenBal = null; s.rrifOpenYear = 0;
+        s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
+        return s;
+    }
+    function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
+@@@ REPLACE
+    function hhLabel(k) { const n = String((HH.names && HH.names[k]) || '').trim(); return n || (k === 'me' ? 'You' : 'Your spouse'); }
+    function hhClone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
+    function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
+    function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
+    function hhBlank(me) {
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
+        ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'fondBalance', 'contribFond', 'dpspBalance', 'contribDpsp', 'vrspLocked', 'vrspUnlocked', 'contribVrsp', 'prppBalance', 'contribPrpp', 'crcdBalance', 'contribCrcd', 'fhsaBalance', 'contribFhsa', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
+            .forEach(k => { if (k in s) s[k] = 0; });
+        s.rrifAlready = 'off'; s.rrifConvAmt = 0; s.rrifConvAge = 71; s.rrifConvList = []; s.rrifOpenBal = null; s.rrifOpenYear = 0;
+        s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
+        return s;
+    }
+    function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
+@@@ END
+
+@@@ FILE: scripts/test_account_picker.py
+@@@ FIND
+    chk(pg.evaluate("""(()=>{const p=document.getElementById('acctPick');
+        const later=['trackerImportBlock','currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','fondBalance','currentNonReg'];
+        return later.every(id=>{const e=document.getElementById(id); return e && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);});})()"""),
+        'the picker must come before the import card and every account section')
+    boxes = pg.evaluate("()=>[...document.querySelectorAll('#acctPickGrid input')].map(b=>({id:b.id,checked:b.checked,dis:b.disabled}))")
+    live = [b for b in boxes if not b['dis']]
+    chk(len(live) == 10, 'ten modelled account types offered (seven with balances, three payout accounts), got %d' % len(live))
+    chk(len(boxes) == 11, 'the list must also name the FHSA it cannot model yet, got %d boxes' % len(boxes))
+    common = {'pickRrsp', 'pickTfsa', 'pickLira', 'pickBell', 'pickFtq', 'pickNonreg'}
+    chk(all(b['checked'] for b in live if b['id'] in common), 'the six common types start ticked: %r' % [b['id'] for b in live if b['id'] in common])
+    chk(not any(b['checked'] for b in live if b['id'] not in common), 'the payout accounts and Fondaction start unticked: %r' % [b['id'] for b in live if b['id'] not in common])
+    note = pg.evaluate("()=>document.getElementById('acctPickNote').innerText")
+    chk('6 of 10' in note, 'the note must say how many are ticked: %r' % note)
+
+    # --- 2. each ticked type keeps one section holding both its balance and its contribution ---
+    for pick, bal, contrib in PAIRS:
+        r = pg.evaluate("""([b,c])=>({bal:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+b),
+            con:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+c),
+            shown:getComputedStyle(document.getElementById(b).closest('.asset-row')).display!=='none'})""", [bal, contrib])
+@@@ REPLACE
+    chk(pg.evaluate("""(()=>{const p=document.getElementById('acctPick');
+        const later=['trackerImportBlock','currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','fondBalance','currentNonReg'];
+        return later.every(id=>{const e=document.getElementById(id); return e && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);});})()"""),
+        'the picker must come before the import card and every account section')
+    boxes = pg.evaluate("()=>[...document.querySelectorAll('#acctPickGrid input')].map(b=>({id:b.id,checked:b.checked,dis:b.disabled}))")
+    live = [b for b in boxes if not b['dis']]
+    chk(len(live) == 17, 'seventeen modelled account types offered (twelve with balances, three payout accounts, two pointer cards), got %d' % len(live))
+    chk(len(boxes) == 17 and not any(b['dis'] for b in boxes), 'every box must be selectable now that the FHSA is modelled, got %d boxes' % len(boxes))
+    common = {'pickRrsp', 'pickTfsa', 'pickLira', 'pickBell', 'pickFtq', 'pickNonreg'}
+    chk(all(b['checked'] for b in live if b['id'] in common), 'the six common types start ticked: %r' % [b['id'] for b in live if b['id'] in common])
+    chk(not any(b['checked'] for b in live if b['id'] not in common), 'the payout accounts and Fondaction start unticked: %r' % [b['id'] for b in live if b['id'] not in common])
+    note = pg.evaluate("()=>document.getElementById('acctPickNote').innerText")
+    chk('6 of 17' in note, 'the note must say how many are ticked: %r' % note)
+
+    # --- 2. each ticked type keeps one section holding both its balance and its contribution ---
+    for pick, bal, contrib in PAIRS:
+        r = pg.evaluate("""([b,c])=>({bal:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+b),
+            con:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+c),
+            shown:getComputedStyle(document.getElementById(b).closest('.asset-row')).display!=='none'})""", [bal, contrib])
+@@@ END
+@@@ FIND
+    # --- 2a2. Fondaction: its own box, its own card, and it starts unticked because it is a rare type ---
+    r = pg.evaluate("""()=>{const b=document.getElementById('pickFond'); const before={checked:b.checked, shown:getComputedStyle(document.getElementById('fondBalance').closest('.asset-row')).display};
+        b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));
+        const card=document.getElementById('fondBalance').closest('.asset-row');
+        return {before:before, shown:getComputedStyle(card).display, hasContrib:!!card.querySelector('#contribFond'), noNa:!card.querySelector('input[id^=\"na\"]')};}""")
+    chk(r['before']['checked'] is False, 'Fondaction must start unticked')
+    chk(r['before']['shown'] == 'none', 'an unticked Fondaction card must be hidden')
+    chk(r['shown'] != 'none' and r['hasContrib'] and r['noNa'], 'ticking Fondaction must show its own card with a balance and a yearly contribution, and no Not applicable box: %r' % r)
+
+    # --- 2b. each account's optional choices are nested in its own section, collapsed and marked Optional ---
+    panels = pg.evaluate("()=>[...document.querySelectorAll('.acct-guard')].map(d=>({open:d.open, sum:d.querySelector('summary').innerText.replace(/\\s+/g,' '), acct:d.closest('.asset-row')?d.closest('.asset-row').dataset.bal:null, ids:[...d.querySelectorAll('[id]')].map(e=>e.id)}))")
+    chk(len(panels) == 4, 'each account with optional choices must have its own panel, got %d' % len(panels))
+@@@ REPLACE
+    # --- 2a2. Fondaction: its own box, its own card, and it starts unticked because it is a rare type ---
+    r = pg.evaluate("""()=>{const b=document.getElementById('pickFond'); const before={checked:b.checked, shown:getComputedStyle(document.getElementById('fondBalance').closest('.asset-row')).display};
+        b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));
+        const card=document.getElementById('fondBalance').closest('.asset-row');
+        return {before:before, shown:getComputedStyle(card).display, hasContrib:!!card.querySelector('#contribFond'), noNa:!card.querySelector('input[id^=\"na\"]')};}""")
+    chk(r['before']['checked'] is False, 'Fondaction must start unticked')
+    chk(pg.evaluate("()=>{const d=document.getElementById('pickDpsp'); return d && !d.checked && getComputedStyle(document.getElementById('dpspBalance').closest('.asset-row')).display==='none';}"), 'DPSP must start unticked and hidden')
+    chk(r['before']['shown'] == 'none', 'an unticked Fondaction card must be hidden')
+    chk(r['shown'] != 'none' and r['hasContrib'] and r['noNa'], 'ticking Fondaction must show its own card with a balance and a yearly contribution, and no Not applicable box: %r' % r)
+
+    # --- 2b. each account's optional choices are nested in its own section, collapsed and marked Optional ---
+    panels = pg.evaluate("()=>[...document.querySelectorAll('.acct-guard')].map(d=>({open:d.open, sum:d.querySelector('summary').innerText.replace(/\\s+/g,' '), acct:d.closest('.asset-row')?d.closest('.asset-row').dataset.bal:null, ids:[...d.querySelectorAll('[id]')].map(e=>e.id)}))")
+    chk(len(panels) == 4, 'each account with optional choices must have its own panel, got %d' % len(panels))
+@@@ END
+@@@ FIND
+        const p=getProfileData(); const kept=p.accountsOwned;
+        populateForm(Object.assign(getProfileData(),{accountsOwned:'rrsp,tfsa'}));
+        const shown=t=>getComputedStyle(document.getElementById(t).closest('.asset-row')).display!=='none';
+        return {kept:kept, rrsp:shown('currentRrsp'), ftq:shown('ftqBalance'), note:document.getElementById('acctPickNote').innerText};}""")
+    chk(r['kept'] == 'rrsp,tfsa,lira,bell,nonreg', 'the picker choice must be saved with the plan: %r' % r['kept'])
+    chk(r['rrsp'] and not r['ftq'], 'loading a plan must restore the same sections: %r' % r)
+    chk('2 of 10' in r['note'], 'the note must follow the loaded plan: %r' % r['note'])
+
+    # --- 5. a collapsed section still shows today's balance and the yearly contribution ---
+    r = pg.evaluate("""()=>{acctPickApply(null); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000}));
+        const c=document.getElementById('currentRrsp').closest('.asset-row'); setCardCollapsed(c,true);
+        return c.querySelector('.ch-sum').textContent;}""")
+    chk('$250,000' in r and '5,000' in r, 'the collapsed summary must show the balance and the yearly contribution: %r' % r)
+@@@ REPLACE
+        const p=getProfileData(); const kept=p.accountsOwned;
+        populateForm(Object.assign(getProfileData(),{accountsOwned:'rrsp,tfsa'}));
+        const shown=t=>getComputedStyle(document.getElementById(t).closest('.asset-row')).display!=='none';
+        return {kept:kept, rrsp:shown('currentRrsp'), ftq:shown('ftqBalance'), note:document.getElementById('acctPickNote').innerText};}""")
+    chk(r['kept'] == 'rrsp,tfsa,lira,bell,nonreg', 'the picker choice must be saved with the plan: %r' % r['kept'])
+    chk(r['rrsp'] and not r['ftq'], 'loading a plan must restore the same sections: %r' % r)
+    chk('2 of 17' in r['note'], 'the note must follow the loaded plan: %r' % r['note'])
+
+    # --- 5. a collapsed section still shows today's balance and the yearly contribution ---
+    r = pg.evaluate("""()=>{acctPickApply(null); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000}));
+        const c=document.getElementById('currentRrsp').closest('.asset-row'); setCardCollapsed(c,true);
+        return c.querySelector('.ch-sum').textContent;}""")
+    chk('$250,000' in r and '5,000' in r, 'the collapsed summary must show the balance and the yearly contribution: %r' % r)
+@@@ END
+@@@ FIND
+    if 'movesCard' in order:
+        after = order[order.index('movesCard'):]
+        chk(not any(x in after for x in ('currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg')),
+            'the moves card must follow the last account card: %r' % order)
+
+    # --- 5c. every card reads a summary line, including the three payout cards and Fondaction ---
+    r = pg.evaluate("()=>{['pickLif','pickRrif','pickRlif','pickFond'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}}); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000,currentTfsa:70000,contribTfsa:7000,liraBalance:90000,contribLira:0,bellDcBalance:180000,contribBellDc:6000,ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:0,currentNonReg:40000,contribNonReg:0,rrifAlready:'on',rrifOpenBal:120000,rrifOpenYear:2024,rlifOpenBal:85000,lifOpenAge:62})); refreshCollapsibleSummaries(); const out={}; ['currentRrsp','rrifCard','currentTfsa','liraBalance','lifCard','bellDcBalance','rlifCard','ftqBalance','fondBalance','currentNonReg'].forEach(i=>{const c=document.getElementById(i).closest('.asset-row'); const s=c.querySelector('.ch-sum'); out[i]=s?s.textContent:'';}); return out;}")
+    for card, txt in r.items():
+        chk(txt.strip() != '', '%s: every ticked card must read a summary line (%r)' % (card, txt))
+    chk('120,000' in r['rrifCard'], 'the RRIF card must read the balance declared (%r)' % r['rrifCard'])
+    chk('85,000' in r['rlifCard'], 'the RLIF card must read the balance declared (%r)' % r['rlifCard'])
+    chk('62' in r['lifCard'], 'the LIF card must read its opening age (%r)' % r['lifCard'])
+    chk('18,000' in r['fondBalance'], 'the Fondaction card must read the balance declared (%r)' % r['fondBalance'])
+
+    # --- 5d. Fondaction is counted with the FTQ money: same tax treatment, one pool, raw fields kept ---
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:800}));
+        const p=getProfileData(); return {pool:p.ftqBalance, poolContrib:p.contribFtq, own:p.fondBalance, ownContrib:p.contribFond};}""")
+    chk(r['pool'] == 30000, 'Fondaction must be counted with the FTQ pool (%r)' % r)
+    chk(r['poolContrib'] == 2000, 'the yearly additions must be pooled too (%r)' % r)
+    chk(r['own'] == 18000 and r['ownContrib'] == 800, 'the card must keep its own numbers (%r)' % r)
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:0,contribFtq:0,fondBalance:25000,contribFond:0}));
+        const p=getProfileData(); return {pool:p.ftqBalance};}""")
+    chk(r['pool'] == 25000, 'Fondaction alone must still feed the pool (%r)' % r)
+
+    # --- 6. a plan with two types unticked still calculates cleanly ---
+    pg.evaluate("""()=>{const f=document.getElementById('pickFtq'), n=document.getElementById('pickNonreg');
+        f.checked=false; f.dispatchEvent(new Event('change',{bubbles:true}));
+        n.checked=false; n.dispatchEvent(new Event('change',{bubbles:true}));
+        calculateRetirementPlan();}""")
+    pg.wait_for_timeout(500)
+@@@ REPLACE
+    if 'movesCard' in order:
+        after = order[order.index('movesCard'):]
+        chk(not any(x in after for x in ('currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg')),
+            'the moves card must follow the last account card: %r' % order)
+
+    # --- 5c. every card reads a summary line, including the three payout cards and Fondaction ---
+    r = pg.evaluate("()=>{['pickLif','pickRrif','pickRlif','pickFond','pickDpsp','pickVrsp','pickPrpp','pickCrcd','pickFhsa'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}}); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000,currentTfsa:70000,contribTfsa:7000,liraBalance:90000,contribLira:0,bellDcBalance:180000,contribBellDc:6000,ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:0,dpspBalance:9000,contribDpsp:0,vrspLocked:20000,vrspUnlocked:5000,contribVrsp:0,prppBalance:11000,contribPrpp:0,crcdBalance:15000,contribCrcd:0,fhsaBalance:12000,contribFhsa:0,currentNonReg:40000,contribNonReg:0,rrifAlready:'on',rrifOpenBal:120000,rrifOpenYear:2024,rlifOpenBal:85000,lifOpenAge:62})); refreshCollapsibleSummaries(); const out={}; ['currentRrsp','rrifCard','currentTfsa','liraBalance','lifCard','bellDcBalance','rlifCard','ftqBalance','fondBalance','dpspBalance','vrspLocked','prppBalance','crcdBalance','fhsaBalance','currentNonReg'].forEach(i=>{const c=document.getElementById(i).closest('.asset-row'); const s=c.querySelector('.ch-sum'); out[i]=s?s.textContent:'';}); return out;}")
+    for card, txt in r.items():
+        chk(txt.strip() != '', '%s: every ticked card must read a summary line (%r)' % (card, txt))
+    chk('120,000' in r['rrifCard'], 'the RRIF card must read the balance declared (%r)' % r['rrifCard'])
+    chk('85,000' in r['rlifCard'], 'the RLIF card must read the balance declared (%r)' % r['rlifCard'])
+    chk('62' in r['lifCard'], 'the LIF card must read its opening age (%r)' % r['lifCard'])
+    # a LIF he already holds: the card reads the balance and the opening year, and says when the year is missing
+    r3 = pg.evaluate("""()=>{const out={};
+        const set=(id,v)=>{const e=document.getElementById(id); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+        set('lifHeldBal','40000'); set('lifHeldYear','2022'); refreshCollapsibleSummaries();
+        out.held=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        set('lifHeldYear',''); refreshCollapsibleSummaries();
+        out.noYear=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        set('lifHeldBal',''); set('lifOpenAge',''); refreshCollapsibleSummaries();
+        out.none=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        return out;}""")
+    chk('40,000' in r3['held'] and '2022' in r3['held'] and 'minimum' in r3['held'], 'a LIF he already holds must read its balance, year and minimum (%r)' % r3['held'])
+    chk('opening year missing' in r3['noYear'], 'a held LIF without its opening year must say so (%r)' % r3['noYear'])
+    chk(r3['none'] == 'No LIF declared', 'an empty LIF card must read No LIF declared (%r)' % r3['none'])
+    chk('18,000' in r['fondBalance'], 'the Fondaction card must read the balance declared (%r)' % r['fondBalance'])
+    chk('9,000' in r['dpspBalance'], 'the DPSP card must read the balance declared (%r)' % r['dpspBalance'])
+    chk('20,000' in r['vrspLocked'] and '5,000' in r['vrspLocked'], 'the VRSP card must read both parts (%r)' % r['vrspLocked'])
+    chk('11,000' in r['prppBalance'], 'the PRPP card must read the balance declared (%r)' % r['prppBalance'])
+    chk('15,000' in r['crcdBalance'], 'the CRCD card must read the value declared (%r)' % r['crcdBalance'])
+    chk('12,000' in r['fhsaBalance'], 'the FHSA card must read the balance declared (%r)' % r['fhsaBalance'])
+
+    # --- 5d. Fondaction is counted with the FTQ money: same tax treatment, one pool, raw fields kept ---
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:800,dpspBalance:9000,contribDpsp:400}));
+        const p=getProfileData(); return {pool:p.ftqBalance, poolContrib:p.contribFtq, own:p.fondBalance, ownContrib:p.contribFond};}""")
+    chk(r['pool'] == 39000, 'Fondaction and the DPSP must be counted with the FTQ pool (%r)' % r)
+    chk(r['poolContrib'] == 2400, 'the yearly additions must be pooled too (%r)' % r)
+    chk(r['own'] == 18000 and r['ownContrib'] == 800, 'the card must keep its own numbers (%r)' % r)
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:0,contribFtq:0,fondBalance:25000,contribFond:0,dpspBalance:0,contribDpsp:0,vrspLocked:0,vrspUnlocked:0,contribVrsp:0}));
+        const p=getProfileData(); return {pool:p.ftqBalance};}""")
+    chk(r['pool'] == 25000, 'Fondaction alone must still feed the pool (%r)' % r)
+
+    # --- 5e. a VRSP splits: the locked part rides with the LIRA, the rest with the RRSP ---
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:100000,contribRrsp:1000,liraBalance:50000,contribLira:500,vrspLocked:20000,vrspUnlocked:5000,contribVrsp:700,prppBalance:0,contribPrpp:0,fhsaBalance:0,contribFhsa:0}));
+        const p=getProfileData(); return {rrsp:p.currentRrsp, rrspC:p.contribRrsp, lira:p.liraBalance, locked:p.vrspLocked, unlocked:p.vrspUnlocked};}""")
+    chk(r['rrsp'] == 105000 and r['rrspC'] == 1700, 'the VRSP not locked-in part must ride with the RRSP (%r)' % r)
+    chk(r['lira'] == 70000, 'the VRSP locked-in part must ride with the LIRA (%r)' % r)
+    r2 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{liraBalance:50000,contribLira:500,prppBalance:11000,contribPrpp:300,vrspLocked:0,vrspUnlocked:0,contribVrsp:0})); const p=getProfileData(); return {lira:p.liraBalance, liraC:p.contribLira, own:p.prppBalance};}""")
+    chk(r2['lira'] == 61000 and r2['liraC'] == 800, 'the PRPP must ride with the LIRA, balance and yearly addition (%r)' % r2)
+    chk(r2['own'] == 11000, 'the PRPP card must keep its own number (%r)' % r2)
+    chk(r['locked'] == 20000 and r['unlocked'] == 5000, 'the VRSP card must keep its own numbers (%r)' % r)
+
+    # --- 5f. the DB and annuity boxes are pointers: they show a card that opens the field it names ---
+    r = pg.evaluate("""()=>{const out={}; ['pickDb','pickAnnuity'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}});
+        const db=document.getElementById('dbCard'), an=document.getElementById('annuityCard');
+        out.shown=[getComputedStyle(db).display!=='none', getComputedStyle(an).display!=='none'];
+        out.sums=[db.querySelector('.ch-sum').textContent, an.querySelector('.ch-sum').textContent];
+        return out;}""")
+    chk(r['shown'] == [True, True], 'the DB and annuity cards must show when ticked (%r)' % r)
+    chk('pension income' in r['sums'][0], 'the DB card must say it is entered as pension income (%r)' % r['sums'])
+    chk('other income' in r['sums'][1], 'the annuity card must say it is entered as other income (%r)' % r['sums'])
+    r = pg.evaluate("()=>{jumpToCard('rregopIndexPct'); const el=document.getElementById('rregopIndexPct'); const card=el.closest('.asset-row'); return {visible:getComputedStyle(card).display!=='none', open:!card.classList.contains('collapsed')};}")
+    chk(r['visible'] and r['open'], 'the DB card must open the card that holds the pension income setting (%r)' % r)
+
+    # --- 5g. CRCD shares are non-registered money: capital gains, counted with that pool ---
+    r4 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentNonReg:40000,contribNonReg:1000,crcdBalance:15000,contribCrcd:500}));
+        const p=getProfileData(); return {pool:p.currentNonReg, poolC:p.contribNonReg, own:p.crcdBalance};}""")
+    chk(r4['pool'] == 55000, 'CRCD shares must be counted with non-registered savings (%r)' % r4)
+    chk(r4['poolC'] == 1500, 'the yearly addition must be pooled too (%r)' % r4)
+    chk(r4['own'] == 15000, 'the CRCD card must keep its own number (%r)' % r4)
+
+    # --- 5h. the FHSA is modelled: its box works and its money is counted with the RRSP ---
+    r5 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:100000,contribRrsp:1000,fhsaBalance:12000,contribFhsa:3000,vrspUnlocked:0,contribVrsp:0}));
+        const p=getProfileData(); const cb=document.getElementById('pickFhsa');
+        return {pool:p.currentRrsp, poolC:p.contribRrsp, own:p.fhsaBalance, enabled:cb && !cb.disabled};}""")
+    chk(r5['enabled'], 'the FHSA box must be selectable (%r)' % r5)
+    chk(r5['pool'] == 112000 and r5['poolC'] == 4000, 'the FHSA must be counted with the RRSP, balance and yearly addition (%r)' % r5)
+    chk(r5['own'] == 12000, 'the FHSA card must keep its own number (%r)' % r5)
+
+    # --- 6. a plan with two types unticked still calculates cleanly ---
+    pg.evaluate("""()=>{const f=document.getElementById('pickFtq'), n=document.getElementById('pickNonreg');
+        f.checked=false; f.dispatchEvent(new Event('change',{bubbles:true}));
+        n.checked=false; n.dispatchEvent(new Event('change',{bubbles:true}));
+        calculateRetirementPlan();}""")
+    pg.wait_for_timeout(500)
+@@@ END
+
+@@@ FILE: scripts/test_step2_guardrails.py
+@@@ FIND
+Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "acctPick", "guardrails", "naToggle" in index.html.
+"""
+import os
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'currentNonReg']
+MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
+         'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifDest', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
+         'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
+         'leanBox', 'leanOn', 'leanFields', 'leanPct', 'leanLine', 'leanFlag', 'smartBox', 'taxFundingOrder', 'tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'tfsaRoomNow', 'cgMethod',
+         'extraRegAmt', 'extraRegStartAge', 'extraRegEndAge']
+bad = []
+@@@ REPLACE
+Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "acctPick", "guardrails", "naToggle" in index.html.
+"""
+import os
+from playwright.sync_api import sync_playwright
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'dpspBalance', 'vrspLocked', 'prppBalance', 'crcdBalance', 'fhsaBalance', 'currentNonReg']
+MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
+         'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifDest', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
+         'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
+         'leanBox', 'leanOn', 'leanFields', 'leanPct', 'leanLine', 'leanFlag', 'smartBox', 'taxFundingOrder', 'tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'tfsaRoomNow', 'cgMethod',
+         'extraRegAmt', 'extraRegStartAge', 'extraRegEndAge']
+bad = []
+@@@ END
+@@@ FIND
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif','pickFond'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
+    # --- layout ---
+    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)
+    chk(all(inHave), 'every balance must sit inside its own account section: %s' % inHave)
+    chk(pg.evaluate("document.getElementById('acctPick').querySelector('h4').textContent.indexOf('Which accounts do you have today')>=0 && !!document.querySelector('#acctPick .req-tag')"), 'the picker is headed Which accounts do you have today with a Required tag')
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 0, 'no Not applicable choice: the picker is the only way to remove an account')
+@@@ REPLACE
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif','pickFond','pickDpsp','pickVrsp','pickPrpp','pickDb','pickAnnuity','pickCrcd','pickFhsa'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
+    # --- layout ---
+    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)
+    chk(all(inHave), 'every balance must sit inside its own account section: %s' % inHave)
+    chk(pg.evaluate("document.getElementById('acctPick').querySelector('h4').textContent.indexOf('Which accounts do you have today')>=0 && !!document.querySelector('#acctPick .req-tag')"), 'the picker is headed Which accounts do you have today with a Required tag')
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 0, 'no Not applicable choice: the picker is the only way to remove an account')
+@@@ END
+
+@@@ FILE: docs/step2-account-picker.md
+@@@ FIND
+2. Each ticked type gets ONE section holding what he has today, what he adds each year until retirement, and its own
+   optional choices. Collapsed, that section still reads both numbers ("$250,000 · +$5,000/yr").
+3. The shared "Guardrails" box is gone. Every optional choice belongs to the account it affects, inside that account's
+   section, marked Optional and closed by default. The two choices that belong to no single account (where extra cash
+   comes from, extra withdrawals to lower the tax at death) sit in ONE small optional "whole plan" panel.
+4. Every listed type is a selectable checkbox with its own card, including the ones modelled on a stated assumption.
+   FHSA is the one exception: listed but greyed out until its rules are built (its own pass, straight after this).
+5. RESP is not listed at all: it is the children's school money, not retirement money.
+6. LIRA and LIF are separate boxes and cards, and so are RRSP and RRIF, and RLIF is on its own. A LIRA is parked and cannot
+   be drawn; a LIF pays a yearly minimum and maximum. The planner still tells him when to convert one into the other.
+7. A DPSP gets its own box and card, like every other type. A group RRSP is not a separate type: it is an RRSP, so it is entered in
+   the RRSP card, and the picker says so.
+8. Nothing goes live without his "approved" on a before/after, and every change arrives as ONE change file.
+@@@ REPLACE
+2. Each ticked type gets ONE section holding what he has today, what he adds each year until retirement, and its own
+   optional choices. Collapsed, that section still reads both numbers ("$250,000 · +$5,000/yr").
+3. The shared "Guardrails" box is gone. Every optional choice belongs to the account it affects, inside that account's
+   section, marked Optional and closed by default. The two choices that belong to no single account (where extra cash
+   comes from, extra withdrawals to lower the tax at death) sit in ONE small optional "whole plan" panel.
+4. Every listed type is a selectable checkbox with its own card, including the ones modelled on a stated assumption.
+   FHSA is modelled too (see below), so every type on his list now has a box that works.
+5. RESP is not listed at all: it is the children's school money, not retirement money.
+6. LIRA and LIF are separate boxes and cards, and so are RRSP and RRIF, and RLIF is on its own. A LIRA is parked and cannot
+   be drawn; a LIF pays a yearly minimum and maximum. The planner still tells him when to convert one into the other.
+7. A DPSP gets its own box and card, like every other type. A group RRSP is not a separate type: it is an RRSP, so it is entered in
+   the RRSP card, and the picker says so.
+8. Nothing goes live without his "approved" on a before/after, and every change arrives as ONE change file.
+@@@ END
+@@@ FIND
+empty state as before) and re-ticking brings it back; a plan saved before v44 has no accountsOwned, so an account marked
+"Not applicable" then shows ticked at $0 until it is unticked and saved once. Neither form stops the action plan from
+suggesting a contribution to that type; a refused-types list would be a separate feature and was not asked for.
+Fondaction: modelled, counted with the FTQ money (both are labour-sponsored funds, taxed as income on withdrawal and not
+locked in, so the plan carries the two in one pool and the card keeps its own balance and yearly addition). Its box starts
+unticked because it is a rare type. The 15% Quebec and 15% federal credits on new shares are not modelled.
+Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's one-time 50% unlock rules); DB pension
+(a flat pension with an indexing percentage, no early-retirement bridge); VRSP/RVER and the federal PRPP (treated like an
+RRSP); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
+Listed but not modelled yet: FHSA - see the correction below.
+Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
+RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
+
+### FHSA correction (important)
+Revenu Québec line 215 lets an FHSA contribution be deducted in Quebec: the provincial deduction equals the amount deducted
+on the federal return (line 20805). An earlier draft of this work said Quebec gives no provincial deduction. That was
+@@@ REPLACE
+empty state as before) and re-ticking brings it back; a plan saved before v44 has no accountsOwned, so an account marked
+"Not applicable" then shows ticked at $0 until it is unticked and saved once. Neither form stops the action plan from
+suggesting a contribution to that type; a refused-types list would be a separate feature and was not asked for.
+Fondaction: modelled, counted with the FTQ money (both are labour-sponsored funds, taxed as income on withdrawal and not
+locked in, so the plan carries the two in one pool and the card keeps its own balance and yearly addition). Its box starts
+unticked because it is a rare type. The 15% Quebec and 15% federal credits on new shares are not modelled.
+DPSP: modelled, counted with the FTQ and Fondaction money (payments are taxed as income and it stops growing when he leaves
+that employer). Assumption labelled on the card: treated as not locked in, the usual Quebec rule; a statement that says
+locked-in belongs in the LIRA card. Its box starts unticked.
+VRSP: modelled with its two accounts, as Retraite Québec describes them. The locked-in part (employer money and transferred
+locked-in money, withdrawable only on death, disability, two years out of Canada or a balance of 20% of the MPE or less) is
+counted with the LIRA; the not locked-in part (the member's own contributions) is counted with the RRSP; the card shows both
+and the yearly addition, which is the member's own contributions. Box starts unticked.
+PRPP: modelled, counted with the LIRA (pension money, locked in under the federal rules). Member contributions are deductible
+like RRSP contributions, employer contributions are not income, payments are taxed as income. Assumption labelled on the
+card: locked in; a statement showing a part that is not locked in belongs in the RRSP card. Box starts unticked.
+DB pension and annuity: listed with their own boxes and cards, but as pointers, not new inputs. A DB pension is modelled as
+pension income with an indexing percentage (there is no balance to hold), and the card opens that setting; an annuity is
+taken as other income, and the card says where to enter it. Neither prices or buys anything, and both say so. Boxes start
+unticked.
+LIF already in payment: modelled, and it was modelled before this pass; what was missing was the card telling him so. The LIF
+card holds the balance and the opening year of a LIF he already holds, with its own yearly minimum on its own January 1
+balance (none in its opening year) and, for a federal LIF, the OSFI maximum. Its collapsed line now reads that balance, the
+opening year and "minimum each year", and says "opening year missing" when the year is blank, because the minimum cannot be
+worked out without it. With nothing entered it reads "No LIF declared".
+CRCD: modelled, counted with non-registered savings, because the shares are not registered money and the gain on sale is a
+capital gain. The Quebec credit for buying them is not modelled (25% of the cost, up to $1,250 for the 2026 issue,
+transferable to a spouse, not refundable, not carried forward; $5,000 an issue year and $45,000 lifetime caps). Source:
+Desjardins, Souscrire aux actions de CRCD. Box starts unticked.
+Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's one-time 50% unlock rules); DB pension
+(a flat pension with an indexing percentage, no early-retirement bridge); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
+FHSA: modelled, counted with the RRSP. Contributions are deductible federally and in Quebec (Revenu Québec line 215 takes
+the same amount), growth is tax-free, and a qualifying first-home withdrawal is tax-free. Limits on the card: $8,000 a year,
+$40,000 lifetime, used within 15 years or by the end of the year he turns 71. What the planner assumes, and the card says:
+no working-year deduction is modelled for any account, so the deduction adds nothing here; the money is counted with the RRSP
+because by retirement the 15-year window has closed and a transfer into the RRSP is the usual outcome; and a first-home
+withdrawal is not modelled, so the money is not spent on a house.
+Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
+RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
+
+### FHSA correction (important)
+Revenu Québec line 215 lets an FHSA contribution be deducted in Quebec: the provincial deduction equals the amount deducted
+on the federal return (line 20805). An earlier draft of this work said Quebec gives no provincial deduction. That was
+@@@ END
+@@@ FIND
+## What remains, in order
+1. Rebuild step 2's accounts block from balanced slices: picker, import card, RRSP, RRIF, TFSA, LIRA, LIF, Bell/employer
+   pension, RLIF, FTQ, non-registered, then the one whole-plan panel, then the moves card.
+2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
+   optional panel and showing in the picker card.
+3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
+   CRCD, DPSP - each its own box, per requirements 4 and 7). Fondaction is done (counted with the FTQ pool). A DPSP is an employer profit-sharing plan: payments are taxed as
+   income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
+   capital gains, with their own Quebec credit - do not fold it into FTQ.
+4. FHSA as its own pass, then the picker row ungreys.
+5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with
+   every balance type ticked, exactly as today.
+6. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
+   test suite green, and no personal figures, names or account numbers in this public repo.
+
+## Sources checked
+@@@ REPLACE
+## What remains, in order
+1. Rebuild step 2's accounts block from balanced slices: picker, import card, RRSP, RRIF, TFSA, LIRA, LIF, Bell/employer
+   pension, RLIF, FTQ, non-registered, then the one whole-plan panel, then the moves card.
+2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
+   optional panel and showing in the picker card.
+3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
+   CRCD - each its own box, per requirements 4 and 7). Fondaction and DPSP are done (both counted with the FTQ pool), and so
+   is the VRSP, with its locked part in the LIRA and its unlocked part in the RRSP, the PRPP, counted with the LIRA, the DB pension and annuity as
+   pointers to the income fields, and the CRCD shares counted with non-registered savings. A DPSP is an employer profit-sharing plan: payments are taxed as
+   income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
+   capital gains, with their own Quebec credit - do not fold it into FTQ.
+4. DONE: the FHSA is modelled and its picker row is a working box.
+5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with
+   every balance type ticked, exactly as today.
+6. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
+   test suite green, and no personal figures, names or account numbers in this public repo.
+
+## Sources checked
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+
+- 2026-12-30 [Instinct]: v52, every account type in one pass (change file step2-all-accounts-v52). Each type on his list now has its own box and card, each saying how its money is counted: Fondaction and the DPSP are counted with the FTQ pool (labour-sponsored and profit-sharing money, taxed as income, not locked in, the DPSP locking stated as an assumption); the VRSP has two balances because it holds two accounts, its locked-in part with the LIRA and the member's own part with the RRSP (Retraite Québec); the PRPP is counted with the LIRA (CRA); the DB pension and the annuity are pointers to income fields that already exist; CRCD shares are counted with non-registered savings as capital gains, with the buying credit described but not modelled (Desjardins); the LIF card now says that a LIF he already holds is modelled in it; and the FHSA is modelled with its own box and card, deductible federally and in Quebec, growth and qualifying withdrawals tax-free, $8,000 a year and $40,000 lifetime, with its assumptions stated. The per-account Not applicable box stays gone, every new box starts unticked, and APP_VERSION moves to v52, catching up the string v45 left at v44. Tests: scripts/test_account_picker.py, scripts/test_step2_guardrails.py. Notes updated.
+@@@ END
