@@ -1,0 +1,240 @@
+Change file: household recommendations on the personal planner, done by Instinct instead of free Claude.
+The household view now opens with "What to do, in order": the pension split the optimiser kept with its dollars, each
+person's QPP and OAS start ages, the first death and what passes to the survivor, a fix line when one of you runs short,
+and the spending split, which the planner never changes on its own. Every line is read from the plans the view already
+ran, with no new simulation and no heuristic. Bumps the version to v41. Adds scripts/test_household_advice.py.
+Personal planner only.
+
+@@@ FILE: index.html
+@@@ FIND
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v40 (year-by-year action plan: every year card lists the whole plan for that year in order, tagged Government, Money, Tax and Watch - the government applications and deadlines that fall in that calendar year, the money moves, what to set aside for tax and when instalments start, and the OAS recovery warning - plus a "Next on your list" strip above the cards and a plain "Nothing to do this year" for a quiet year; builds on v39-fix1)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+@@@ REPLACE
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v41 (household recommendations: the household view opens with "What to do, in order" - the pension split the optimiser kept with its dollars, each person\'s QPP and OAS start ages, the first death and what passes to the survivor, a fix line when one of you runs short, and the spending split, which the planner never changes on its own; every line is read from the plans the view already ran, with no new simulation; builds on v40)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+@@@ END
+@@@ FIND
+        hhCalculate('house');
+    }
+    function hhBal(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
+    function hhRenderHouse() {
+        const fmt = v => '$' + Math.round(v).toLocaleString();
+        const A = HH.plans.me, B = HH.plans.sp, me = HH.me, real = !!me.showRealDollars;
+@@@ REPLACE
+        hhCalculate('house');
+    }
+    function hhBal(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
+    // ---- Household recommendations (2026-12-30): what the two of you should do, in order, from the plans the
+    // household view already ran. Nothing here is a new simulation and nothing is guessed: each line reports a
+    // number or a choice that is already in the results (the pension split the optimiser kept, the QPP and OAS
+    // start ages each plan chose, the first death, the shortfalls, and the spending split, which it never changes
+    // on its own).
+    function hhAdviceHtml(fmt) {
+        const A = HH.plans.me, B = HH.plans.sp, nm = hhEsc(hhLabel('me')), ns = hhEsc(hhLabel('sp'));
+        const shortOf = pl => {
+            const p = pl.p;
+            return pl.run.scheduleRows.find(r => r.age <= p.lifeExpectancy && r.actualNetTakeHome < ((r.targetSpend != null ? r.targetSpend : getAnnualNetNeed(p)) + (r.eventTotalThisYear || 0)) * 0.98);
+        };
+        const out = [];
+        const sa = shortOf(A), sb = shortOf(B);
+        if (sa) out.push(['Fix', nm + ' cannot fully fund spending from age ' + sa.age + '. Two levers: give ' + nm + ' a smaller share of the household spending, or change when ' + nm + ' starts QPP or OAS.']);
+        if (sb) out.push(['Fix', ns + ' cannot fully fund spending from age ' + sb.age + '. Same two levers: a smaller share of the spending, or different QPP and OAS start ages.']);
+        const inf = HH.pisInfo;
+        if (HH.pis !== 'off' && inf && inf.saved > 50) {
+            const per = inf.years > 0 ? inf.moved / inf.years : 0;
+            out.push(['Tax', 'Split eligible pension income: move up to ' + fmt(per) + ' a year between you for ' + inf.years + ' year' + (inf.years === 1 ? '' : 's') + '. That lowers income tax and the OAS clawback by about ' + fmt(inf.saved) + ' over the plan; the Pension split column shows each year.']);
+        } else if (HH.pis !== 'off') {
+            out.push(['Tax', 'Splitting pension income would not lower your tax in this plan, so the planner leaves it alone.']);
+        }
+        out.push(['Government', nm + ': start QPP at ' + A.q + ' and OAS at ' + A.o + '. That is the start age the planner chose for that plan, not one you entered.']);
+        out.push(['Government', ns + ': start QPP at ' + B.q + ' and OAS at ' + B.o + '. Same: the planner\'s choice for that plan.']);
+        if (HH.roll !== 'off' && HH.rollInfo) {
+            out.push(['If one of you dies first', 'In ' + HH.rollInfo.year + ' (age ' + Math.round(HH.rollInfo.age) + '), ' + fmt(HH.rollInfo.amount) + ' passes to the survivor tax-free, and the survivor then covers ' + HH.rollInfo.pct + '% of the household spending' + (HH.rollInfo.govSurv > 0 ? ', with a QPP survivor pension of ' + fmt(HH.rollInfo.govSurv) + ' a year' : '') + '.']);
+        }
+        out.push(['Yours to decide', 'Your share of the spending is ' + Math.round(HH.shareMe) + '% and ' + (100 - Math.round(HH.shareMe)) + '% for ' + ns + '. The planner never changes that on its own: use the expense list\'s recommendation to test another split before you set it.']);
+        if (!out.length) return '';
+        return '<div class="hh-advice"><h4>What to do, in order</h4><ol>' +
+            out.map(x => '<li><span class="hh-tag">' + x[0] + '</span> ' + x[1] + '</li>').join('') +
+            '</ol><p class="note-text">Every line comes from the plans below, run on your own figures. The spending split is the one choice left to you.</p></div>';
+    }
+
+    function hhRenderHouse() {
+        const fmt = v => '$' + Math.round(v).toLocaleString();
+        const A = HH.plans.me, B = HH.plans.sp, me = HH.me, real = !!me.showRealDollars;
+@@@ END
+@@@ FIND
+        const byExp = HH.expShare != null;
+        document.getElementById('hhPanel').innerHTML =
+            '<h3 class="section-title">Household plan</h3>'
+            + '<div class="hh-cards"><div class="hh-card"><small>Household spending target</small><b>' + fmt(annual) + '</b><span>a year, in today\'s dollars</span></div>'
+            + '<div class="hh-card"><small>' + nm + '</small><b>' + Math.round(pct) + '%</b><span>of the spending</span></div>'
+            + '<div class="hh-card"><small>' + ns + '</small><b>' + (100 - Math.round(pct)) + '%</b><span>of the spending</span></div></div>'
+@@@ REPLACE
+        const byExp = HH.expShare != null;
+        document.getElementById('hhPanel').innerHTML =
+            '<h3 class="section-title">Household plan</h3>'
+            + hhAdviceHtml(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Household spending target</small><b>' + fmt(annual) + '</b><span>a year, in today\'s dollars</span></div>'
+            + '<div class="hh-card"><small>' + nm + '</small><b>' + Math.round(pct) + '%</b><span>of the spending</span></div>'
+            + '<div class="hh-card"><small>' + ns + '</small><b>' + (100 - Math.round(pct)) + '%</b><span>of the spending</span></div></div>'
+@@@ END
+@@@ FIND
+            + '<button type="button" class="secondary" onclick="hhSetSplit()"' + (byExp ? ' disabled' : '') + '>Update split</button>'
+            + '<span class="note-text">' + (byExp ? 'The split comes from who pays each expense in your expense list.' : 'Automatic: in proportion to each person\'s expected retirement income (government benefits, pensions and 4% of savings). If one of you runs short while the other has money left over, change the split.') + '</span></div>'
+            + stat(A, nm, 'me') + stat(B, ns, 'sp')
+            + '<div class="hh-status">' + nm + ': QPP at age ' + A.q + ', OAS at age ' + A.o + '</div><div class="hh-status">' + ns + ': QPP at age ' + B.q + ', OAS at age ' + B.o + '</div>'
+            + hhPisBlock(fmt) + hhRollBlock(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Tax and OAS clawback over the plan</small><b>' + fmt(taxTot) + '</b><span>both of you</span></div>'
+            + '<div class="hh-card"><small>Savings left at the end</small><b>' + fmt(endTot) + '</b><span>both of you</span></div></div>'
+@@@ REPLACE
+            + '<button type="button" class="secondary" onclick="hhSetSplit()"' + (byExp ? ' disabled' : '') + '>Update split</button>'
+            + '<span class="note-text">' + (byExp ? 'The split comes from who pays each expense in your expense list.' : 'Automatic: in proportion to each person\'s expected retirement income (government benefits, pensions and 4% of savings). If one of you runs short while the other has money left over, change the split.') + '</span></div>'
+            + stat(A, nm, 'me') + stat(B, ns, 'sp')
+            + hhPisBlock(fmt) + hhRollBlock(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Tax and OAS clawback over the plan</small><b>' + fmt(taxTot) + '</b><span>both of you</span></div>'
+            + '<div class="hh-card"><small>Savings left at the end</small><b>' + fmt(endTot) + '</b><span>both of you</span></div></div>'
+@@@ END
+@@@ FIND
+</script>
+
+<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
+<script id="autoAgeJs">
+(function(){
+@@@ REPLACE
+</script>
+
+<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
+<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
+<script id="autoAgeJs">
+(function(){
+@@@ END
+
+@@@ NEW FILE: scripts/test_household_advice.py
+#!/usr/bin/env python3
+"""Household recommendations (2026-12-30).
+
+The household view now opens with "What to do, in order": the pension split the optimiser kept (with its dollars),
+each person's QPP and OAS start age, what happens at the first death, a fix line when someone runs short, and the
+spending split, which the planner never changes on its own. Every line is read from the plans the household view
+already ran; this test checks the lines match those numbers and that a shortfall produces a fix line.
+
+Synthetic figures only (public repo). Run: python3 scripts/test_household_advice.py
+WHEN THIS GOES RED: grep "hhAdviceHtml" in index.html.
+"""
+import os, re, json
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+bad, notes = [], []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+SETUP = """(c)=>{
+  const m=document.getElementById('calcMode'); m.value='couple'; m.dispatchEvent(new Event('change',{bubbles:true}));
+  showStep(2);
+  const p=Object.assign(getProfileData(),{id:'synthetic-household',name:'Synthetic only',calcMode:'couple',alreadyRetired:false,
+    currentAge:61,targetAge:65,lifeExpectancy:90,spendAmount:6000,spendFrequency:'monthly',currentRrsp:600000,currentTfsa:150000,
+    currentNonReg:50000,ftqBalance:0,qppMonthlyAmt:0,oasMonthlyAmt:0,gisOn:'off',bellDcBalance:0,contribBellDc:0,liraBalance:0,
+    returnModel:'deterministic',rlifUnlockEnabled:false}, c||{});
+  populateForm(p);
+  hhEnsureSpouse();
+  HH.spouse = Object.assign({}, HH.spouse, {currentAge:59,targetAge:64,lifeExpectancy:92,currentRrsp:200000,currentTfsa:300000,
+    currentNonReg:0,spendAmount:0});
+  HH.visited = true;
+  hhCalculate('house');
+}"""
+
+
+def money(v):
+    return '${:,}'.format(int(round(v)))
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(viewport={'width':420,'height':1000}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+
+    pg.evaluate(SETUP); pg.wait_for_timeout(600)
+    res = pg.evaluate("""()=>{
+        const el=document.querySelector('.hh-advice');
+        return {present:!!el, text: el? el.innerText.replace(/\\s+/g,' ') : '',
+                items: el? [...el.querySelectorAll('li')].map(li=>li.innerText.replace(/\\s+/g,' ')) : [],
+                pis: HH.pisInfo, roll: HH.rollInfo ? {year:HH.rollInfo.year, amount:HH.rollInfo.amount, pct:HH.rollInfo.pct, age:HH.rollInfo.age} : null,
+                q:{me:HH.plans.me.q, o:HH.plans.me.o, sq:HH.plans.sp.q, so:HH.plans.sp.o}, share:Math.round(HH.shareMe)};}""")
+    chk(res['present'], 'the household view must open with the recommendation card')
+    txt = res['text']
+    chk(len(res['items']) >= 4, 'the card should list the household steps, got %d' % len(res['items']))
+    chk(not re.search(r'NaN|undefined|Infinity', txt), 'the card: no NaN/undefined')
+
+    # Pension splitting: the line must carry the optimiser's own numbers, or say it is not worth it.
+    pis = res['pis'] or {}
+    if pis.get('saved', 0) > 50:
+        chk('pension income' in txt.lower(), 'a pension split worth doing must be recommended')
+        chk(money(pis['saved']) in txt, 'the split line must carry the tax saved (%s): %r' % (money(pis['saved']), txt[:300]))
+        chk(str(pis['years']) in txt, 'the split line must say for how many years')
+    else:
+        chk('would not lower your tax' in txt, 'when splitting does not help, the card must say so')
+
+    # Start ages: both people, with the ages their plans actually chose.
+    q = res['q']
+    chk('start QPP at %d and OAS at %d' % (q['me'], q['o']) in txt, 'the card must state your QPP and OAS start ages: %r' % txt[:400])
+    chk('start QPP at %d and OAS at %d' % (q['sq'], q['so']) in txt, 'the card must state your spouse\'s QPP and OAS start ages: %r' % txt[:400])
+
+    # First death: the year and the amount the rollover run produced.
+    roll = res['roll']
+    chk(roll, 'the rollover should be modelled by default')
+    if roll:
+        chk(str(roll['year']) in txt, 'the first-death line must name the year')
+        chk(money(roll['amount']) in txt, 'the first-death line must carry the amount that passes (%s)' % money(roll['amount']))
+        chk(str(roll['pct']) + '%' in txt, 'the first-death line must say the survivor\'s share of spending')
+
+    # The spending split is named and explicitly left to them.
+    chk(str(res['share']) + '%' in txt, 'the card must state the current spending split')
+    chk('never changes that on its own' in txt, 'the card must say the split is theirs to set')
+
+    # A shortfall must produce a fix line naming the person and the age.
+    pg.evaluate(SETUP, {'currentRrsp': 60000, 'currentTfsa': 20000, 'currentNonReg': 0, 'spendAmount': 9000}); pg.wait_for_timeout(600)
+    res2 = pg.evaluate("""()=>{const el=document.querySelector('.hh-advice'); return {text: el? el.innerText.replace(/\\s+/g,' ') : '', items: el? [...el.querySelectorAll('li')].map(li=>li.innerText.replace(/\\s+/g,' ')) : []};}""")
+    fix = [x for x in res2['items'] if x.upper().startswith('FIX')]
+    chk(fix, 'a household that runs short must get a fix line: %r' % res2['text'][:300])
+    if fix:
+        chk(re.search(r'from age \d+', fix[0]), 'the fix line must say from which age: %r' % fix[0])
+        chk('smaller share' in fix[0], 'the fix line must name the levers: %r' % fix[0])
+    notes.append('fix: %s' % (fix[0][:120] if fix else 'none'))
+
+    chk(not errs, 'no page errors: %s' % errs[:3])
+    br.close()
+
+for n in notes:
+    print('NOTE:', n)
+if bad:
+    print('FAILED (%d):' % len(bad))
+    for b in bad:
+        print(' -', b)
+    raise SystemExit(1)
+print('all household advice checks passed')
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+
+- 2026-12-30 [Instinct]: v41, household recommendations (change file household-recommendations-v41). The household view now opens with "What to do, in order", built by `hhAdviceHtml` from the plans the view already ran: a fix line for each person who cannot fully fund spending, naming the two levers (a smaller share of the spending, or different QPP and OAS start ages); the pension income split the optimiser kept, with the yearly amount, the number of years and the tax and clawback it saves, or a line saying splitting would not lower their tax; each person's QPP and OAS start ages, described as the planner's choice for that plan; the first death, with the year, the amount that passes to the survivor tax-free and the survivor's share of spending; and the spending split, which the planner never changes on its own. Every line is read from numbers already computed - no new simulation, no heuristic - and the card says so. Test: scripts/test_household_advice.py (the lines match HH.pisInfo, the chosen start ages, HH.rollInfo and the split; a household that runs short gets a fix line). test_household.py, test_expenses.py, test_tax.py, test_bell_confirmed.py and test_year_action_plan.py still pass. Limits: the card reports the choices, it does not rank alternative strategies; the spending split recommendation stays in the expense list; survivor pensions beyond the modelled QPP survivor pension are not added.
+@@@ END
