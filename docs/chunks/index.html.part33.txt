@@ -1,4 +1,76 @@
-[index.html lines 9424-9714; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9402-9702; generated piece: copy FIND text from here; the change file names index.html]
+    function leanUi() {
+        const box = document.getElementById('leanBox'), f = document.getElementById('leanFields'), on = document.getElementById('leanOn');
+        if (!box || !f || !on) return;
+        const couple = hhIsCouple();
+        box.style.display = couple ? 'none' : '';
+        document.querySelectorAll('.lean-skip').forEach(l => { l.style.display = (couple || !on.checked) ? 'none' : 'flex'; });
+        f.hidden = !on.checked || couple;
+        if (!f.hidden) {
+            const st = expState(), unit = st.on ? st.freq : (document.getElementById('spendFrequency').value || 'monthly');
+            const spend = parseFloat(document.getElementById('spendAmount').value) || 0, lean = Math.round(spend * (1 - leanPctNow() / 100) * 100) / 100;
+            document.getElementById('leanLine').innerHTML = '<span>In a lean year, everyday spending drops to</span> <b>' + expMoney(lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span> <span>instead of</span> <b>' + expMoney(spend) + '</b>';
+            const fl = document.getElementById('leanFlag');
+            if (st.on && st.items.length) { fl.hidden = false; fl.innerHTML = leanFlagHtml(leanCheck(st.items, st.freq), st.freq, 'leanFillSaved', true); }
+            else { fl.hidden = true; fl.innerHTML = ''; }
+        }
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanFillSaved() {
+        const st = expState(), k = 1 - leanPctNow() / 100;
+        st.items.forEach(i => { i.lean = Math.round((parseFloat(i.amount) || 0) * k * 100) / 100; });
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        leanUi();
+    }
+    function leanFillDraft() {
+        const k = 1 - leanPctNow() / 100;
+        expDraft.items.forEach(i => { const a = parseFloat(i.amount) || 0; if (a > 0) i.lean = String(Math.round(a * k * 100) / 100); });
+        expRender();
+    }
+    function leanSheetUpdate() {
+        const n = document.getElementById('expLeanNote');
+        if (!n || !expDraft) return;
+        if (!leanOnNow()) { n.hidden = true; return; }
+        n.hidden = false; n.innerHTML = leanFlagHtml(leanCheck(expDraft.items, expDraft.freq), expDraft.freq, 'leanFillDraft', false);
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanLoad(p) {
+        const on = document.getElementById('leanOn'), pc = document.getElementById('leanPct');
+        if (!on || !pc) return;
+        on.checked = !!p && p.leanOn === 'on'; pc.value = (p && p.leanPct > 0) ? p.leanPct : 10;
+        leanUi();
+    }
+    // Life events can be skipped in a lean year: a checkbox added to each event card (ids eventNSkipLean / recurNSkipLean), saved as skipLean.
+    function leanSkipBox(kind, n) {
+        const id = kind + n + 'SkipLean';
+        let cb = document.getElementById(id);
+        if (cb) return cb;
+        const card = document.getElementById((kind === 'event' ? 'eventCard' : 'recurCard') + n);
+        cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.style.cssText = 'width:auto;margin:0;';
+        if (!card) return cb;
+        const lb = document.createElement('label'); lb.className = 'lean-skip'; lb.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:8px;font-weight:600;';
+        const sp = document.createElement('span'); sp.textContent = 'Skip it if that year is a lean year';
+        lb.appendChild(cb); lb.appendChild(sp);
+        const clear = card.querySelector('button[onclick^="clear"]');
+        if (clear) card.insertBefore(lb, clear); else card.appendChild(lb);
+        return cb;
+    }
+    for (let n = 1; n <= 10; n++) { leanSkipBox('event', n); leanSkipBox('recur', n); }   // shown only while 'Lower spending after a losing year' is ticked (leanUi)
+    function leanResultHtml(p, run) {
+        const f = leanFrac(p);
+        if (!run) return '';
+        const rows = run.scheduleRows.filter(r => r.age <= p.lifeExpectancy), n = rows.filter(r => r.leanCut > 0).length;
+        const skipped = []; rows.forEach(r => (r.leanSkipped || []).forEach(e => skipped.push({ age: r.age, name: e.name, amount: e.amount })));
+        if (!rows.length || !f) return '';
+        let h = '<div style="font-size:13px;margin:8px 0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">';
+        h += '<div><strong><span>Lower-spending rule:</span></strong> <span>' + (n ? 'spending was cut by up to ' + Math.round(f * 100) + '% in ' + n + ' of ' + rows.length + ' years (the year after each losing year)' : (skipped.length ? 'skipped events covered the cut, so everyday spending was never lowered' : 'no losing year in this run, so spending was never cut')) + '</span></div>';
+        if (skipped.length) {
+            h += '<div style="margin-top:6px;"><strong><span>Events skipped in lean years (money not spent):</span></strong></div><ul style="margin:4px 0 0 18px;padding:0;">';
+            skipped.forEach(e => { h += '<li><span>' + escHtml(e.name) + '</span> <span>' + 'age ' + e.age + '</span> <b>' + fmtNum(e.amount) + '</b></li>'; });
+            h += '</ul>';
+        }
+        return h + '</div>';
+    }
     function leanRender(p, run) {
         const b = document.getElementById('leanResultBox');
         if (b) { b.innerHTML = leanResultHtml(p, run); if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh(); }
@@ -223,70 +295,8 @@
 </script>
 
 <style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="taxByTypeCss">.tax-by-type{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.tax-by-type th{text-align:left;color:#475569;font-weight:700;border-bottom:1px solid #cbd5e1;padding:6px 4px}.tax-by-type td{padding:6px 4px;border-bottom:1px solid #e2e8f0;color:#1e293b}.tax-by-type th:nth-child(n+2),.tax-by-type td:nth-child(n+2){text-align:right;white-space:nowrap}.tax-by-type tr.tot td{font-weight:800;border-top:2px solid #94a3b8;border-bottom:none}.tax-by-type tr.claw td{color:#b45309;font-size:12px;border-bottom:none}</style>
 <style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
 <style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
 <script id="autoAgeJs">
 (function(){
-  function sync(){
-    var m=document.getElementById('optimizerMode'); if(!m) return;
-    var auto=m.value==='auto';
-    ['qppStartAge','oasStartAge'].forEach(function(id){
-      var i=document.getElementById(id); if(!i) return;
-      i.disabled=auto;
-      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
-    });
-    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
-  }
-  window.syncStartAgeFields=sync;
-  var m=document.getElementById('optimizerMode');
-  if(m) m.addEventListener('change',sync);
-  sync();
-})();
-// ============================================================
-// COMPARE AND STRESS-TEST TOOLS (v1.4)
-// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
-// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
-// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
-// ============================================================
-(function () {
-    'use strict';
-    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
-    const $ = id => document.getElementById(id);
-    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
-    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
-
-    function ctx(box) {
-        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
-        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
-    }
-    function sim(c, over, q, o) {
-        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
-    }
-    // Same test the results page uses to say "money runs out at age X".
-    function shortAge(r, p) {
-        const need = getAnnualNetNeed(p);
-        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
-        return s ? s.age : null;
-    }
-    function metrics(r, p) {
-        const t = r.taxAtDeath;
-        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
-    }
-    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
-    function bestIdx(ms) {
-        let b = -1;
-        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
-        return b;
-    }
-    function table(head, rows, best) {
-        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
-        rows.forEach((r, i) => {
-            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
-        });
-        return h + '</table></div>';
-    }
-    function finish(box, html) {
-        box.innerHTML = html;
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
