@@ -1,7 +1,7 @@
-# Step 2 accounts: picker, one card per account type, optional choices (work in progress)
+# Step 2 accounts: picker, one card per account type, optional choices (live since v44)
 
-Written 2026-12-30 by Instinct, for whoever builds next (free Claude or Instinct). This is the working note for a redesign
-of Step 2's accounts, not a description of what is live. Nothing here goes on main until Robert says "approved".
+Written 2026-12-30 by Instinct, for whoever builds next (free Claude or Instinct). This describes what is live in Step 2
+after v44, v45, v52 and v53, and what is still open. A change still reaches main only as ONE change file he approves.
 
 ## Robert's requirements (his words, 2026-12-30)
 1. Step 2 must start with the account types he has today, all of them listed. He ticks the ones he holds; a type he does
@@ -22,8 +22,8 @@ of Step 2's accounts, not a description of what is live. Nothing here goes on ma
 
 ## Account list to show in the picker (Quebec), with modelling status
 Fully modelled today: RRSP; TFSA; RRIF (already held, with its opening year); LIRA (federal or Quebec); non-registered
-savings (capital gains % or tracked, plus interest and dividends); FTQ; employer DC pension (Bell, with the labelled
-assumptions already in the Bell card); QPP and OAS.
+savings (capital gains % or tracked, plus interest and dividends); FTQ; the employer DC pension (with the labelled
+assumptions already in its card); QPP and OAS.
 No per-account "Not applicable": removed at Robert's request (2026-12-30). Two switches for one thing could disagree, so the
 picker is now the only way to remove an account. Unticking keeps the typed number aside (not counted, saved as 0, the same
 empty state as before) and re-ticking brings it back; a plan saved before v44 has no accountsOwned, so an account marked
@@ -63,8 +63,10 @@ $40,000 lifetime, used within 15 years or by the end of the year he turns 71. Wh
 no working-year deduction is modelled for any account, so the deduction adds nothing here; the money is counted with the RRSP
 because by retirement the 15-year window has closed and a transfer into the RRSP is the usual outcome; and a first-home
 withdrawal is not modelled, so the money is not spent on a house.
-Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
-RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
+Left out on purpose: RESP (education money), RDSP (disability-specific), spousal RRSP as its own type (attribution not
+modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
+GIS is not left out: the planner models it (`gisAnnual`, the GIS column on the year cards, the low-income reminder) and
+`scripts/test_gis.py` checks it against canada.ca's cut-offs.
 
 ### FHSA correction (important)
 Revenu Québec line 215 lets an FHSA contribution be deducted in Quebec: the provincial deduction equals the amount deducted
@@ -74,13 +76,14 @@ withdrawals tax-free; $8,000 a year to a $40,000 lifetime cap; must be used with
 as its own account, not as a TFSA.
 
 ## Build state (2026-12-30, end of day)
-- Verified and delivered as a change file (`step2-account-picker-v44.txt`): the picker with the six balance types, one
-  section per ticked type holding balance + yearly contribution, per-account optional panels (RRIF choices in RRSP, TFSA
-  top-up in TFSA, locked-in/RLIF choices in Bell, profit tracking in non-registered), the collapsed line always reading
-  both numbers, the moves card moved after the last account card, no RESP. Applied cleanly to a copy of main and the whole
-  suite passed. Robert has seen screenshots only; the file is NOT live and NOT merged.
-- NOT done: removing the shared Guardrails box (with the one whole-plan panel), separate LIRA/LIF, RRSP/RRIF and RLIF
-  cards, the FHSA row, and the extra types (VRSP, PRPP, DB pension, annuity, Fondaction, CRCD, DPSP).
+- Live: the picker with 17 account types (`pick*` boxes), one card per ticked type holding today's balance and the yearly
+  addition, per-account optional choices, the collapsed line reading both numbers, the moves card after the last account
+  card, and no RESP. The old shared "Guardrails" box is now the one "Whole-plan choices" panel (element id `guardrails`,
+  `guardCount` in its summary). v52 gave every type on his list its own box and card; v53 put the five optional choices
+  that change a number on `auto` first ("Let the planner decide").
+- Done since the first draft: the shared Guardrails box became the one whole-plan panel, LIRA and LIF are separate boxes,
+  RRSP and RRIF are separate boxes, RLIF has its own box, the FHSA row is live, and every extra type (VRSP, PRPP, DB
+  pension, annuity, Fondaction, CRCD, DPSP) has its own box and card. Checked against the live page on 2026-12-30.
 - What broke: step 2's markup is one long hand-written block of nested cards. Moving groups in and out of it with string
   patches twice broke the structure - once by closing the step early so four cards fell outside it, and once by leaving an
   account card nested inside another. Both times the page still "worked", which is exactly why the layout must be checked,
@@ -89,21 +92,17 @@ as its own account, not as a TFSA.
   `</div>` and cut at depth 0), and slice each optional panel as a balanced `<details>` block, then re-emit them in the new
   order. Balanced slicing cannot unbalance the page; ad-hoc find/replace can.
 
-## What remains, in order
-1. Rebuild step 2's accounts block from balanced slices: picker, import card, RRSP, RRIF, TFSA, LIRA, LIF, Bell/employer
-   pension, RLIF, FTQ, non-registered, then the one whole-plan panel, then the moves card.
-2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
-   optional panel and showing in the picker card.
-3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
-   CRCD - each its own box, per requirements 4 and 7). Fondaction and DPSP are done (both counted with the FTQ pool), and so
-   is the VRSP, with its locked part in the LIRA and its unlocked part in the RRSP, the PRPP, counted with the LIRA, the DB pension and annuity as
-   pointers to the income fields, and the CRCD shares counted with non-registered savings. A DPSP is an employer profit-sharing plan: payments are taxed as
-   income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
-   capital gains, with their own Quebec credit - do not fold it into FTQ.
-4. DONE: the FHSA is modelled and its picker row is a working box.
-5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with
-   every balance type ticked, exactly as today.
-6. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
+## What is still open
+1. The account cards have no layout test. The structure broke twice during the rebuild (a step closed early, a card nested
+   inside another) and both times the page still "worked". `scripts/check_planner.py` needs a nesting check on the
+   accounts block: every top-level `.asset-row` and `<details>` balanced, no card inside another. It belongs there because
+   a change file cannot add a workflow step.
+2. The employer's name sits in the picker (`pickBell`), in card text, in `scripts/test_bell_illustration.py` and in the
+   recipes in `docs/common-edits.md`. That is a privacy question, not a bug, and renaming an element id is against the
+   rules, so it waits for Robert's decision.
+3. Saved plans keep loading: the picker choice is saved as `accountsOwned`, and a plan saved before v44 opens with every
+   balance type ticked.
+4. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
    test suite green, and no personal figures, names or account numbers in this public repo.
 
 ## Sources checked
