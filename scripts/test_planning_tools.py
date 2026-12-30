@@ -171,6 +171,59 @@ with sync_playwright() as pw:
     check(len(rc) == 2 and rc[0]['startAge'] == 85 and rc[0]['endAge'] == 92 and rc[1]['startAge'] == 62 and rc[1]['endAge'] == 71, 'presets: yearly cost ages wrong: %s' % rc)
     pg.evaluate("calculateRetirementPlan()")
     check(pg.evaluate("lastFinalRun.scheduleRows.some(r => (r.eventTotalThisYear || 0) > 0)"), 'presets: a preset event did not reach the plan')
+
+    # 9. "Let the planner decide" (auto) on the five optional choices, 2026-12-30
+    KEYS = ['tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'taxFundingOrder', 'homeSaleDest']
+    for o in pg.evaluate("(keys) => keys.map(k => { const s = document.getElementById(k); return { k: k, first: s && s.options[0] && s.options[0].value, text: s && s.options[0] && s.options[0].textContent }; })", KEYS):
+        check(o['first'] == 'auto' and 'Let the planner decide' in (o['text'] or ''), 'auto: %s does not offer "Let the planner decide" first (%r)' % (o['k'], o['first']))
+    # a plan that fully funds its spending, so a pick can be judged
+    pg.evaluate("""() => {
+        document.getElementById('currentAge').value = 58; document.getElementById('targetAge').value = 62; document.getElementById('lifeExpectancy').value = 92;
+        document.getElementById('currentRrsp').value = 1200000; document.getElementById('currentTfsa').value = 200000; document.getElementById('currentNonReg').value = 350000;
+        document.getElementById('spendAmount').value = 4500; document.getElementById('returnPre').value = 6.0; document.getElementById('returnPost').value = 4.5;
+        document.getElementById('optimizerMode').value = 'manual'; document.getElementById('qppStartAge').value = 65; document.getElementById('oasStartAge').value = 65;
+    }""")
+    pg.evaluate("(keys) => keys.forEach(k => { document.getElementById(k).value = 'auto'; })", KEYS)
+    pg.evaluate("calculateRetirementPlan()")
+    au = pg.evaluate("""() => { const a = lastAutoChoices || { picks: [], runs: 0 };
+        return { picks: a.picks.map(k => ({ key: k.key, value: k.value, gain: k.gain, funded: k.funded, compared: k.compared })), runs: a.runs,
+                 profile: { tfsaMaxMode: lastExportProfile.tfsaMaxMode, tfsaSkipLossYears: lastExportProfile.tfsaSkipLossYears, tfsaClawbackGuard: lastExportProfile.tfsaClawbackGuard, taxFundingOrder: lastExportProfile.taxFundingOrder },
+                 card: (document.getElementById('autoChoicesCard').textContent || '') }; }""")
+    check('Choices the planner made for you' in au['card'] and 'Chose ' in au['card'], 'auto: the results card is missing or says nothing about what it chose')
+    check(len(au['picks']) >= 4, 'auto: expected at least 4 choices decided, got %d' % len(au['picks']))
+    for k in au['picks']:
+        check(au['profile'].get(k['key']) == k['value'] and k['value'] != 'auto', 'auto: %s ran with %r but the card says %r' % (k['key'], au['profile'].get(k['key']), k['value']))
+        check(k['compared'] >= 2 and k['funded'] and k['gain'] >= 0, 'auto: %s compared %s options, funded=%s, gain=%s' % (k['key'], k['compared'], k['funded'], k['gain']))
+    check(au['runs'] <= 40, 'auto: too many comparison runs (%d)' % au['runs'])
+    # the pick is the best of its options in the same context the planner compared them in
+    deep = pg.evaluate("""() => {
+        const p0 = getProfileData(), rules = getTaxRules(), q = lastAuditMeta.chosenQppAge, o = lastAuditMeta.chosenOasAge;
+        const resolved = autoResolveChoices(p0, q, o, rules);       // same context, cached: cheap
+        const need = getAnnualNetNeed(resolved);
+        const score = over => { const r = runSimulation(Object.assign({}, resolved, over), q, o, rules);
+            const short = (r.scheduleRows || []).find(x => x.age <= resolved.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+            return { e: Math.round(r.taxAtDeath.afterTaxEstateToday), funded: !short }; };
+        const ch = { tfsaMaxMode: ['off','nonreg','registered','both'], tfsaSkipLossYears: ['on','off'], tfsaClawbackGuard: ['on','off'], taxFundingOrder: ['nonreg','tfsa'] };
+        const out = { picks: ((lastAutoChoices || {}).picks || []).map(k => ({ key: k.key, value: k.value })), options: {} };
+        Object.keys(ch).forEach(k => { out.options[k] = ch[k].map(v => Object.assign({ v: v }, score({ [k]: v }))); });
+        return out; }""")
+    for k in deep['picks']:
+        if k['key'] not in deep['options']: continue
+        funded = [x for x in deep['options'][k['key']] if x['funded']]
+        if not funded: continue
+        best = max(x['e'] for x in funded)
+        got = [x['e'] for x in funded if x['v'] == k['value']]
+        check(got and got[0] == best, 'auto: %s picked %r worth %s, best funded option is %s' % (k['key'], k['value'], got[0] if got else '?', best))
+    # a choice set by hand is respected and not listed
+    pg.evaluate("(keys) => keys.forEach(k => { document.getElementById(k).value = 'auto'; })", KEYS)
+    pg.evaluate("document.getElementById('tfsaMaxMode').value = 'off'")
+    pg.evaluate("calculateRetirementPlan()")
+    hand = pg.evaluate("() => ({ used: lastExportProfile.tfsaMaxMode, keys: ((lastAutoChoices || {}).picks || []).map(k => k.key) })")
+    check(hand['used'] == 'off', 'auto: a hand-set choice was overridden (%r)' % hand['used'])
+    check('tfsaMaxMode' not in hand['keys'], 'auto: a hand-set choice is still listed as decided by the planner')
+    # bounded time
+    ms = pg.evaluate("() => { const t0 = performance.now(); calculateRetirementPlan(); return Math.round(performance.now() - t0); }")
+    check(ms < 5000, 'auto: the calculation with the planner deciding took %d ms' % ms)
     check(not errors, 'page errors: %s' % errors[:3])
     br.close()
 
@@ -178,4 +231,4 @@ if fails:
     print('FAIL: planning tools')
     for f in fails: print(' -', f)
     sys.exit(1)
-print('OK: planning tools (start ages, strategies, stress test, estate, saved compare, one page, text size, presets).')
+print('OK: planning tools (start ages, strategies, stress test, estate, saved compare, one page, text size, presets, planner decides).')

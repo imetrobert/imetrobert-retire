@@ -37,6 +37,7 @@ If something breaks (red check, wrong result, no access): `docs/if-something-bre
 - Hard-coded: `TFSA_ANNUAL_LIMIT`, 50% capital-gains inclusion, RRIF 1/(90-age) before 71, QPP/OAS factors.
 - Version string: `APP_VERSION` and the `<title>`.
 - Step 2 accounts redesign (in progress, 2026-12-30): `docs/step2-account-picker.md` - read it before touching Step 2's account cards or the picker.
+- "Let the planner decide" (v53): five optional choices accept `auto` (tfsaMaxMode, tfsaSkipLossYears, tfsaClawbackGuard, taxFundingOrder, homeSaleDest). `autoResolveChoices` (just before `calculateRetirementPlanCore`) tries each option on the person's own numbers and keeps the most left after tax among the options that still fund the spending; `autoChoicesHtml` writes the results card. A hand-set value is never overridden, and `guardCount` treats `auto` and the old default as unset. Test: the "Let the planner decide" section of `scripts/test_planning_tools.py`.
 
 ## Before and after any edit
 1. Make the change in one place (see recipes). 2. `python3 scripts/check_planner.py` must say OK.

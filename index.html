@@ -858,6 +858,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 </div>
                 <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> TFSA top-up choices</summary><div class="guard-body" style="margin-top:6px;"><label for="tfsaMaxMode" style="margin-top:8px;">Top up my TFSA every year using</label>
                 <select id="tfsaMaxMode">
+                <option value="auto">Let the planner decide (recommended)</option>
                     <option value="off">Don't — only add leftover cash</option>
                     <option value="nonreg">Non-registered savings (may trigger tax on profit)</option>
                     <option value="registered">Extra RRSP / LIF withdrawals (taxed)</option>
@@ -865,11 +866,13 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 </select>
                 <label for="tfsaSkipLossYears" style="margin-top:8px;">Skip the TFSA top-up in down years</label>
                 <select id="tfsaSkipLossYears">
+                <option value="auto">Let the planner decide (recommended)</option>
                     <option value="on">Yes — only contribute in years with a gain (unused room carries forward)</option>
                     <option value="off">No — contribute every year</option>
                 </select>
                 <label for="tfsaClawbackGuard" style="margin-top:8px;">Avoid an OAS pay-back when topping up the TFSA</label>
                 <select id="tfsaClawbackGuard">
+                <option value="auto">Let the planner decide (recommended)</option>
                     <option value="on">Yes (recommended) — extra room carries to the next year</option>
                     <option value="off">No — fill as much as the room allows</option>
                 </select>
@@ -1278,6 +1281,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <div class="guard-h">Smart withdrawal choices</div>
                 <label for="taxFundingOrder" style="margin-top:8px;">If you need extra cash, take it first from</label>
                 <select id="taxFundingOrder">
+                <option value="auto">Let the planner decide (recommended)</option>
                     <option value="nonreg">Non-registered savings (TFSA keeps growing)</option>
                     <option value="tfsa">TFSA (non-registered keeps growing)</option>
                 </select>
@@ -1374,6 +1378,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <span class="note-text">Rent for a rental, or property tax and upkeep of the smaller home.</span>
                 <label for="homeSaleDest">Where the money goes</label>
                 <select id="homeSaleDest" onchange="hsUi()">
+                <option value="auto">Let the planner decide (recommended)</option>
                     <option value="tfsa">TFSA first (up to your unused room), the rest in non-registered</option>
                     <option value="nonreg">All in my non-registered account</option>
                 </select>
@@ -1602,6 +1607,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
 
             <details class="fold"><summary>Technical details and assumptions</summary><div class="fold-body">
                 <div id="optimizerReportBanner"></div>
+                <div id="autoChoicesCard"></div>
                 <div class="results-box" id="summaryOutput"></div>
             </div></details>
 
@@ -2592,7 +2598,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v52 (step 2 accounts: every type listed and modelled, the FHSA included)';
+    const APP_VERSION = 'v53 (the planner decides the five optional choices when they are left on auto)';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -6816,13 +6822,141 @@ The numbers in that example are placeholders from a prior year — replace every
             routeSkipped: run.routeSkipped ? run.routeSkipped.reason : '', illus: run.bellIllus || null, rlifEndBalance: last.rlifAcctBal || 0, rlifDrawTotal: rows.reduce((t, r) => t + (r.rlifAcctDraw || 0), 0)
         };
     }
+    // ---- Let the planner decide (2026-12-30) ------------------------------------------------------------------
+    // Five optional choices can be set to 'auto': the three TFSA top-up choices, where extra cash is taken from, and
+    // where the home-sale money goes. In auto the planner tries each option on the person's own numbers, keeps the one
+    // that leaves the most money after tax among the options that still fund the spending, and says which and why.
+    // Rules: spending is never cut to win, a hand-set choice is never overridden, and the comparison runs on the plain
+    // single-market plan only (never per Monte Carlo trial). Test: scripts/test_auto_choices.py.
+    const AUTO_CHOICES = [
+        { key: 'tfsaMaxMode', label: 'Top up my TFSA every year using', options: [
+            ['off', "Don't — only add leftover cash"], ['nonreg', 'Non-registered savings'],
+            ['registered', 'Extra RRSP / LIF withdrawals'], ['both', 'Non-registered first, then extra RRSP / LIF']] },
+        { key: 'tfsaSkipLossYears', label: 'Skip the TFSA top-up in down years', options: [
+            ['on', 'Yes — only contribute in years with a gain'], ['off', 'No — contribute every year']] },
+        { key: 'tfsaClawbackGuard', label: 'Avoid an OAS pay-back when topping up the TFSA', options: [
+            ['on', 'Yes — extra room carries to the next year'], ['off', 'No — fill as much as the room allows']] },
+        { key: 'taxFundingOrder', label: 'If you need extra cash, take it first from', options: [
+            ['nonreg', 'Non-registered savings'], ['tfsa', 'TFSA']] },
+        { key: 'homeSaleDest', label: 'Where the home-sale money goes', options: [
+            ['tfsa', 'TFSA first, then non-registered'], ['nonreg', 'All in my non-registered account']] },
+    ];
+    const AUTO_RUN_CAP = 12;           // a hard ceiling on comparison runs per calculation
+    const autoCache = new Map();       // plan signature + choice set -> score, so a re-render costs nothing
+
+    // Same "money lasts" test the results page uses, and the same after-tax estate the comparison tools rank by.
+    function autoScore(run, p) {
+        const t = (run && run.taxAtDeath) || {};
+        const estate = (t.afterTaxEstateToday !== undefined ? t.afterTaxEstateToday : t.afterTaxEstate) || 0;
+        const need = getAnnualNetNeed(p);
+        const short = (run.scheduleRows || []).find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return { estate: estate, tax: (run && run.totalTaxesPaidToday) || 0, short: short ? short.age : null };
+    }
+
+    function autoResolveChoices(p0, q, o, rules) {
+        // The three TFSA choices are compared together (they interact), then the two money-source choices on top of the
+        // winner. Every option is scored on a complete plan, never against the word "auto".
+        const applies = c => p0[c.key] === 'auto' && (c.key !== 'homeSaleDest' || (p0.homeSaleMode && p0.homeSaleMode !== 'no'));
+        const onAutoKeys = AUTO_CHOICES.filter(applies).map(c => c.key);
+        lastAutoChoices = null;
+        if (!onAutoKeys.length) return p0;
+        const p = Object.assign({}, p0);
+        AUTO_CHOICES.forEach(c => { if (p[c.key] === 'auto') p[c.key] = c.options[0][0]; });
+        const sig = JSON.stringify([p.currentAge, p.targetAge, p.lifeExpectancy, p.currentRrsp, p.currentTfsa, p.currentNonReg,
+            p.spendAmount, p.returnPost, p.inflationMode, p.homeSaleMode, p.homeSalePrice, p.optimizerMode, q, o]);
+        const run = over => {
+            const key = sig + JSON.stringify(over);
+            if (autoCache.has(key)) return autoCache.get(key);
+            const r = runSimulation(Object.assign({}, p, over), q, o, rules);
+            const m = autoScore(r, Object.assign({}, p, over));
+            autoCache.set(key, m);
+            return m;
+        };
+        let used = 0;
+        const products = fields => {
+            let combos = [{}];
+            fields.forEach(c => {
+                const next = [];
+                combos.forEach(base => c.options.forEach(op => { const o2 = Object.assign({}, base); o2[c.key] = op[0]; next.push(o2); }));
+                combos = next;
+            });
+            return combos;
+        };
+        // Only options that still fund the spending can win; among them the most left after tax, then the least tax.
+        const bestOf = scored => {
+            const funded = scored.filter(x => x.m.short === null);
+            const pool = funded.length ? funded : scored.slice().sort((a, b) => (b.m.short || 999) - (a.m.short || 999)).slice(0, 1);
+            pool.sort((a, b) => (b.m.estate - a.m.estate) || (a.m.tax - b.m.tax));
+            return pool[0];
+        };
+        const picks = [];
+        const live = AUTO_CHOICES.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+        // 1. The three TFSA choices interact, so they are compared together; the two money-source choices next.
+        [[AUTO_CHOICES[0], AUTO_CHOICES[1], AUTO_CHOICES[2]], [AUTO_CHOICES[3], AUTO_CHOICES[4]]].forEach(group => {
+            const g = group.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+            if (!g.length) return;
+            const scored = [];
+            products(g).forEach(over => { if (used < 32) { scored.push({ over: over, m: run(over) }); used++; } });
+            if (!scored.length) return;
+            const win = bestOf(scored);
+            g.forEach(c => { p[c.key] = win.over[c.key]; });
+        });
+        // 2. Polish: no single choice can be improved with everything else as chosen. This is what makes the pick
+        //    honest when one choice changes what another is worth.
+        for (let pass = 0; pass < 2; pass++) {
+            let moved = false;
+            live.forEach(c => {
+                const scored = c.options.map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+                used += scored.length;
+                const best = bestOf(scored);
+                if (best.value !== p[c.key]) { p[c.key] = best.value; moved = true; }
+            });
+            if (!moved) break;
+        }
+        // 3. The card, read from the plan that will actually run.
+        const finalM = run({});
+        live.forEach(c => {
+            const alts = c.options.filter(op => op[0] !== p[c.key]).map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+            const bestAlt = alts.length ? alts.slice().sort((a, b) => ((a.m.short === null ? 1 : 0) - (b.m.short === null ? 1 : 0)) || (b.m.estate - a.m.estate))[0] : null;
+            const text = (c.options.find(op => op[0] === p[c.key]) || [null, p[c.key]])[1];
+            picks.push({ key: c.key, label: c.label, value: p[c.key], text: text,
+                gain: bestAlt ? Math.round((finalM.estate - bestAlt.m.estate) * 100) / 100 : 0,
+                funded: finalM.short === null, estate: finalM.estate, short: finalM.short,
+                compared: c.options.length, tied: !!(bestAlt && Math.abs(bestAlt.m.estate - finalM.estate) < 1) });
+        });
+        lastAutoChoices = { picks: picks, runs: used };
+        return p;
+    }
+    let lastAutoChoices = null;
+
+    function autoChoicesHtml(p) {
+        const a = lastAutoChoices;
+        if (!a || !a.picks.length) return '';
+        const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const rows = a.picks.map(k => {
+            const money = v => '$' + Math.round(v).toLocaleString();
+            const why = k.funded
+                ? (k.gain > 0 ? money(k.gain) + ' more left after tax than the next best' : 'the best of the options on your numbers')
+                : 'the option that funds your spending the longest (none of them fully does)';
+            return '<div style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--border);padding:7px 0;">'
+                + '<div><div>' + esc(k.label) + '</div><div class="note-text" style="margin:0;">Chose ' + esc(k.text) + ' — ' + why + '</div></div>'
+                + '<div style="text-align:right;white-space:nowrap;">' + (k.funded && k.gain > 0 ? '<strong>+' + money(k.gain) + '</strong><div class="note-text" style="margin:0;">vs next best</div>' : '<span class="note-text">best available</span>') + '</div></div>';
+        }).join('');
+        return '<div class="results-box" style="margin-bottom:14px;"><div style="font-weight:700;margin-bottom:4px;">Choices the planner made for you</div>'
+            + '<div class="note-text" style="margin:0 0 6px;">You left these on "Let the planner decide", so it tried each option on your own numbers and kept the one that leaves you the most after tax without cutting your yearly spending. Change any of them in Step 2 and the planner will follow your choice.</div>'
+            + rows + '</div>';
+    }
+    window.autoChoicesHtml = autoChoicesHtml;
+
     function calculateRetirementPlanCore() {
-        const p0 = hhActiveProfile || getProfileData();
+        const p0raw = hhActiveProfile || getProfileData();
         const taxRules = getTaxRules();
         saveProfileProgress();
 
-        const __ch = hhChooseAges(p0, taxRules);
+        const __ch = hhChooseAges(p0raw, taxRules);
         let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
+        // "Let the planner decide" choices are settled first, on the ages just chosen, so everything below reads one profile.
+        const p0 = autoResolveChoices(p0raw, chosenQppAge, chosenOasAge, taxRules);
         // v39: the planner tests the RRIF conversion strategies itself, then runs the recommended one (or the one the person picked) as the forecast.
         const rrifRec = rrifRecommendCompute(p0, chosenQppAge, chosenOasAge, taxRules);
         lastRrifRec = rrifRec;
@@ -6868,6 +7002,7 @@ The numbers in that example are placeholders from a prior year — replace every
         lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
         showStep(4);
 
+        { const __ac = document.getElementById('autoChoicesCard'); if (__ac) __ac.innerHTML = autoChoicesHtml(p); }
         document.getElementById('optimizerReportBanner').innerHTML = `
             <div class="optimizer-badge">
                 ${optimizationMessage}
@@ -7945,7 +8080,14 @@ The numbers in that example are placeholders from a prior year — replace every
             if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
             let differs;
             if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
-            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
+            else if (el.tagName === 'SELECT') {
+                // "Let the planner decide" is not a choice someone made, and neither is the plain default it replaces:
+                // a plan saved before those options existed must keep showing no badge.
+                const AUTO_DEFAULTS = { tfsaMaxMode: 'off', tfsaSkipLossYears: 'on', tfsaClawbackGuard: 'on', taxFundingOrder: 'nonreg', homeSaleDest: 'tfsa' };
+                const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0];
+                const base = AUTO_DEFAULTS[el.id] || (d && d.value);
+                differs = !!base && el.value !== base && el.value !== 'auto';
+            }
             else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
             if (differs) n++;
         });
@@ -8910,7 +9052,7 @@ The numbers in that example are placeholders from a prior year — replace every
         if (!g('homeSaleDecl')) return {};
         return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
             homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
-            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa' };
+            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'auto' ? 'auto' : (g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa') };
     }
     function hsLoad(p) {   // called by populateFormRaw
         const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
