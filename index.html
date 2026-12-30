@@ -5,7 +5,7 @@ Plain-language helpers: planSummaryHtml (results box), ACCT_HELP + cardSummary (
 RETIREMENT PLANNER - PERSONAL (private, sign-in only; Bell-style DC pension + Manulife/Wealthsimple features) v33
 Single static file: HTML form (steps 1-3 inputs, step 4 results) + one <script>. No build step, no network calls. Runs offline; data saved in localStorage.
 LINE NUMBERS: not kept in this comment (they go stale). Use docs/code-map.md (rebuilt by CI on every push) or grep -n NAME index.html.
-FUNCTIONS (names only; find lines in docs/code-map.md): getDefaultTaxRules getTaxRules validateTaxRulesShape calculateTax qcSeniorCredits federalLifMaxPct rrifMinFactor calcWithholdingTax pensionAmt oasAmt attributeWithdrawalPurposes runSimulation runMonteCarlo calculateRetirementPlan getProfileData populateForm yearCardsHtml renderResultsUi balanceChartSvg showInfo initInfoNotes initUi updateSpendFrequencyLabel goStep scaleRowsForDisplay compareExtraWithdrawals findMaxSpending exportScheduleCsv
+FUNCTIONS (names only; find lines in docs/code-map.md): getDefaultTaxRules getTaxRules validateTaxRulesShape calculateTax qcSeniorCredits federalLifMaxPct rrifMinFactor calcWithholdingTax pensionAmt oasAmt attributeWithdrawalPurposes runSimulation runMonteCarlo calculateRetirementPlan getProfileData populateForm yearCardsHtml planContext yearPlanItems yearPlanHtml nextActionsHtml renderResultsUi balanceChartSvg showInfo initInfoNotes initUi updateSpendFrequencyLabel goStep scaleRowsForDisplay compareExtraWithdrawals findMaxSpending exportScheduleCsv
 FLOW: Show my plan -> calculateRetirementPlan -> runSimulation(p,qppAge,oasAge,taxRules,wantPurposes) per year -> renderResultsUi -> yearCardsHtml (yearly 'what to do' cards) + detailed table.
 TAX RULES: all 2026 numbers live in getDefaultTaxRules() (editable on screen under Tax & benefit rules via ruleXxx ids; stored in localStorage csl_tax_rules_custom_v1). Hard-coded in code: TFSA limit 7000, 50% capital-gains inclusion, RRIF minimum 1/(90-age) before 71, QPP -0.6%/+0.7% and OAS +0.6% per month.
 TAX ENGINE: calculateTax = federal tax less credits x (1-16.5% Quebec abatement) + Quebec tax less credits (qcSeniorCredits). Legacy couple mode splits income 50/50 and each spouse carries half the Quebec senior-credit reduction (famShare 0.5).
@@ -813,6 +813,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
 
             <div class="asset-row" data-bal="bellDcBalance">
                 <h4>Bell pension (DC)</h4>
+                <div class="note-text" id="bellCallNote" style="display:block; border-left:4px solid #166534; background:#f0fdf4; padding:8px 10px; border-radius:6px; margin:6px 0;"><b>Bell, by phone, December 30, 2026</b> (verbal, not a written ruling)<div style="font-weight:700; margin-top:6px;">Confirmed by Bell</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Nothing in the DC pension can move until you leave or retire. Your other savings can move any time.</li><li>The 50% unlocking is not available inside Bell, only after the money is moved out.</li><li>Locked-in money can stay with Bell or go to a locked-in vehicle or a life income fund; the non-locked-in part can also be taken as cash.</li><li>Bell Retirement Income: you choose the investments and the payments, take lump sums, and can move the money out later.</li><li>Your spouse signs a marital status form, and the receiving institution signs too, likely on paper.</li></ul><div style="font-weight:700; margin-top:6px;">Federal rule (public, not this plan's written confirmation)</div><ul style="margin:2px 0 0 18px; padding:0;"><li>A federal pension can be transferred directly to a locked-in RRSP, a LIF or an RLIF (OSFI Pension Members' Guide).</li><li>The one-time 50% unlocking is only from an RLIF, within 60 days of creating it, at 55 or older.</li></ul><div style="font-weight:700; margin-top:6px;">Still unconfirmed</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Direct-to-RLIF for this plan, by Bell or Desjardins.</li><li>Retirement Income fees, yearly limits and tax slips.</li><li>Deadlines after leaving.</li><li>The age floor: Bell's 2025 document says 55, the representative said there is no limit, so 55 stands.</li></ul><div style="font-weight:700; margin-top:6px;">Next</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Desjardins takes over administration on January 14, 2027.</li><li>The statement of options is issued only when you leave or retire.</li></ul></div>
                 <div class="row">
                     <div>
                         <label>Added to Bell pension each year (you + Bell)</label>
@@ -834,7 +835,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                     </select>
                     <label for="bellIllusAge">Assumed Bell Retirement Income start age (editable assumption)</label>
                     <input type="number" id="bellIllusAge" value="65" min="50" max="90" step="1">
-                    <div style="font-size:0.85em; color:#555;" id="bellIllusNote">Assumed, pending Bell confirmation: in-plan variable-benefit withdrawals start at this age. Optional draws are limited by the current federal LIF maximum used as a conservative modelling proxy, not a Bell rule. The CRA minimum for an in-plan variable benefit is nil before the year turning 72 (Registered Plans technical manual, section 14.8); from 72 the planner reuses the standard prescribed annual factor as a labelled estimate. Unknown: Bell eligibility, limits, floor, fees and tax treatment. Withdrawals are taxed once as ordinary pension withdrawals, with no pension credit or splitting assumed. Both forecasts stay visible side by side in Results.</div>
+                    <div style="font-size:0.85em; color:#555;" id="bellIllusNote">Assumed, pending Bell confirmation: in-plan variable-benefit withdrawals start at this age. Optional draws are limited by the current federal LIF maximum used as a conservative modelling proxy, not a Bell rule. The CRA minimum for an in-plan variable benefit is nil before the year turning 72 (Registered Plans technical manual, section 14.8); from 72 the planner reuses the standard prescribed annual factor as a labelled estimate. Unknown: Bell eligibility, limits, floor, fees and tax treatment. What Bell did and did not confirm is in the Bell card's December 30, 2026 note. Withdrawals are taxed once as ordinary pension withdrawals, with no pension credit or splitting assumed. Both forecasts stay visible side by side in Results.</div>
                 </div>
                 <div class="guard-note"><b>Forcing it:</b> Models Bell income starting at the age you type, as an assumption pending Bell's confirmation, instead of the cautious default where Bell stays deferred and pays nothing.</div>
                 <span class="note-text">Kept apart from your LIRA so the two never overwrite each other — fill it in yourself, or import it from your ETF tracker's Pension tab. The model treats it as its own <strong>federal</strong> locked-in pool (OSFI maximum withdrawal, and it is the money eligible for the RLIF unlock below) while the LIRA above follows the jurisdiction you chose — so a Quebec LIRA plus a federal Bell pension are each handled under their own rules.</span>
@@ -979,8 +980,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
 
                     <span class="note-text">Federally-regulated LIRA/LIF holders get a one-time right to transfer up to 50% of the account's value into a Restricted Life Income Fund (RLIF) and then out into a regular unlocked RRIF/RRSP — permanently freeing that portion from the federal LIF maximum withdrawal limit (it still follows the standard CRA RRIF minimum once you start drawing on it, same as the rest of your RRSP). The transfer itself is not taxable when it happens and does not use up any personal RRSP contribution room.</span>
                     <div id="bellProvBox" style="border:1px dashed #b45309; border-radius:6px; padding:8px 10px; margin:8px 0; background:#fffbeb;">
-                        <strong>Provisional Bell unlock scenario</strong> <b style="color:#b45309;">Assumed, pending Bell confirmation.</b> <span style="font-size:0.85em;" id="bellProvAvail"></span>
-                        <div style="font-size:0.85em; color:#555;">Assumed, pending Bell confirmation: Bell DC moves into its own federal RLIF and then up to the share above (50% at most of the projected RLIF at initial funding) goes directly into the account you name. Assumed: direct Bell eligibility; first funding and the unlock in the same modelled year; the real 60-day window between them (not modelled), unused unlock right, and your spouse's signed consent (required) are not verified. The retained RLIF follows its own limits, treated like a LIF's (a proxy, not verified); nothing is paid again from Bell on money that moved to the RLIF. The unlock is a transfer, not spendable cash; only later withdrawals fund spending. This is an alternative, shown apart from the Bell income estimate and never ranked. It is never used to get around a known block, and it never invents dates.</div>
+                        <strong>Provisional Bell unlock scenario</strong> <b style="color:#b45309;">Assumed, pending Bell confirmation.</b> Bell confirmed by phone (December 30, 2026) that the unlock can only happen after the money leaves Bell, which is the order this scenario follows; the federal rule allows a direct RLIF transfer (Bell card note). <span style="font-size:0.85em;" id="bellProvAvail"></span>
+                        <div style="font-size:0.85em; color:#555;">Assumed, pending Bell confirmation: Bell DC moves into its own federal RLIF and then up to the share above (50% at most of the projected RLIF at initial funding) goes directly into the account you name. Assumed: direct Bell eligibility for this plan (the federal rules allow a federal pension to move straight to an RLIF, OSFI Pension Members' Guide, but Bell and Desjardins have not confirmed it for this account); first funding and the unlock in the same modelled year; the real 60-day window between them (not modelled), unused unlock right, and your spouse's signed consent (required) are not verified. The retained RLIF follows its own limits, treated like a LIF's (a proxy, not verified); nothing is paid again from Bell on money that moved to the RLIF. The unlock is a transfer, not spendable cash; only later withdrawals fund spending. This is an alternative, shown apart from the Bell income estimate and never ranked. It is never used to get around a known block, and it never invents dates.</div>
                         <label style="display:flex; align-items:center; gap:8px; margin-top:6px;"><input type="checkbox" id="bellProvOptIn" style="width:auto; margin:0;" onchange="bellIllusUi()"><span>Show provisional Bell unlock scenario</span></label>
 <div class="guard-note"><b>Forcing it:</b> Adds a clearly labelled alternative scenario (assumed, pending Bell confirmation) next to your baseline; it never replaces the main forecast.</div>
 
@@ -1423,6 +1424,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <button type="button" class="seg-btn active" id="segCards" onclick="setScheduleView('cards')">Year plan</button>
                 <button type="button" class="seg-btn" id="segTable" onclick="setScheduleView('table')">Detailed table</button>
             </div>
+            <div id="nextActions"></div>
             <div id="yearCards" class="year-cards"></div>
             <div id="tableView" class="table-view" hidden>
                 <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
@@ -2422,7 +2424,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v39-fix1 (RRIF conversion recommendations: the planner tests four strategies itself and runs the best; Bell: an invalid loaded route date survives the profile-to-form handoff so the engine validates it; Bell: full calendar-date validation and ordering in the provisional route, honest headings for a blocked dated route, spouse attestation gates the real dated route; Bell: provisional route honours entered dates, confirmed dated route runs only in its own forecast, hero and Deficit Warning follow the dollars switch, Monte Carlo label matches Repeatable; Bell estimate: the display switch sets the dollars shown, Bell proxy cap ignores the LIF override, own markets per Monte Carlo run; Bell income assumptions: planning estimate beside the conservative case, provisional Bell unlock opt-in, Spendable income falls short wording, legacy $0 unlock is Not modelled; builds on v37 account routes';
+    const APP_VERSION = 'v40 (year-by-year action plan: every year card lists the whole plan for that year in order, tagged Government, Money, Tax and Watch - the government applications and deadlines that fall in that calendar year, the money moves, what to set aside for tax and when instalments start, and the OAS recovery warning - plus a "Next on your list" strip above the cards and a plain "Nothing to do this year" for a quiet year; builds on v39-fix1)';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -6573,6 +6575,7 @@ The numbers in that example are placeholders from a prior year — replace every
         // routes
         h += '<table class="bell-ways" style="width:100%; border-collapse:collapse; font-size:0.92em; margin-top:6px;"><thead><tr><th style="text-align:left;">Way Bell money can become spendable</th><th style="text-align:left;">Status here</th></tr></thead><tbody>' +
             '<tr><td>Deferral (stay in the Bell pension)</td><td>Modelled: this is the No Bell income modelled case.</td></tr>' +
+            '<tr><td>Bell rules, by phone (December 30, 2026)</td><td colspan="3" style="font-size:0.92em;">Nothing moves while you are working; the 50% unlocking only after the money leaves Bell; locked-in money to a locked-in vehicle or a life income fund, the non-locked-in part can also be cash. A direct RLIF transfer is allowed by the federal rules but not confirmed for this plan; fees, limits, tax slips, deadlines and the age floor are still unconfirmed. Desjardins takes over on January 14, 2027; the statement of options comes only when you leave or retire. Full list in the Bell card in Step 2.</td></tr>' +
             '<tr><td>Bell Retirement Income (the plan\'s own variable benefit)</td><td>' + (estOn ? 'Modelled provisionally in the planning estimate (' + lab + '). Bell\'s own terms are unconfirmed.' : 'Not modelled in this forecast.') + '</td></tr>' +
             '<tr><td>Eligible transfer outside a LIRA/LIF, or into a federal RLIF</td><td>' + (P ? 'Provisional scenario below (' + lab + ').' : 'Unconfirmed. Provisional only if you opt in; a real, dated route is checked separately. Other outside transfers are Not modelled.') + '</td></tr>' +
             '<tr><td>Annuity</td><td>Not modelled.</td></tr></tbody></table>';
@@ -6582,7 +6585,7 @@ The numbers in that example are placeholders from a prior year — replace every
             h += '<div id="bellProvResults" style="margin-top:8px; border-top:1px dashed #b45309; padding-top:6px;"><b>Provisional Bell unlock scenario (alternative only, not ranked, not mixed with the estimate above)</b>';
             if (!av.ok) h += '<p class="note-text" style="display:block;">' + bellEsc(av.why) + '</p>';
             else if (!P) {
-                h += '<p class="note-text" style="display:block;">Assumptions (' + lab + '): Bell DC moves into its own federal RLIF, then up to ' + Math.min(50, p.rlifUnlockPct || 0) + '% of the projected RLIF at initial funding goes directly to the named RRSP or RRIF at age ' + (p.rlifUnlockAgeEntered || p.rlifUnlockAge) + '. Assumed: direct Bell eligibility; first funding and unlock in the same modelled year; the 60-day window, an unused unlock right and your spouse\'s signed consent are not verified. The retained RLIF follows its own limits, treated like a LIF\'s (a proxy). The unlock is a transfer, not spendable cash.</p>' +
+                h += '<p class="note-text" style="display:block;">Assumptions (' + lab + '): Bell DC moves into its own federal RLIF, then up to ' + Math.min(50, p.rlifUnlockPct || 0) + '% of the projected RLIF at initial funding goes directly to the named RRSP or RRIF at age ' + (p.rlifUnlockAgeEntered || p.rlifUnlockAge) + '. Assumed: direct Bell eligibility for this plan (the federal rules allow it; Bell and Desjardins have not confirmed it for this account, see the Bell card note); first funding and unlock in the same modelled year; the 60-day window, an unused unlock right and your spouse\'s signed consent are not verified. The retained RLIF follows its own limits, treated like a LIF\'s (a proxy). The unlock is a transfer, not spendable cash.</p>' +
                     '<button type="button" class="btn-secondary" onclick="bellOptInProvisional()">Show provisional Bell unlock scenario</button>';
             } else {
                 if (cmp.provDestMissing || (P.routeSkipped && !P.bellMovedToRlif)) h += '<p><b>No move shown.</b> ' + bellEsc(cmp.provDestMissing ? 'Choose the named RRSP or RRIF that receives the money (Step 2), and the scenario will show the move.' : P.routeSkipped) + '</p>';
@@ -7791,7 +7794,98 @@ The numbers in that example are placeholders from a prior year — replace every
         return out;
     }
 
+    // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
+    // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
+    // two never disagree; the money moves are yearActionList's; tax and the OAS recovery come from the row itself.
+    // GIS income cut-off for a single pensioner, from canada.ca (Guaranteed Income Supplement - Do you qualify:
+    // "I am single, divorced, or widowed - less than $23,208"). The test is income without OAS; later years are
+    // indexed by the plan's own price level. Hard-coded like the TFSA limit, and the only government reminder whose
+    // relevance depends on the money in the plan rather than on the calendar.
+    const GIS_SINGLE_MAX_INCOME = 23208;
+    function planContext(p, rows) {
+        const la = lastResultsArgs || [];
+        const rules = la[2] || ((typeof getTaxRules === 'function') ? getTaxRules() : {});
+        const govAge = +la[3] || 65, oasAge = +la[4] || 65;
+        return {
+            rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
+            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
+            cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
+        };
+    }
+    const PLAN_GROUP = { gov: 'Government', money: 'Money', tax: 'Tax', watch: 'Watch' };
+    function yearPlanItems(r, p, ctx) {
+        const out = [];
+        const push = (g, t) => { if (t) out.push({ g: g, t: t }); };
+        const has = v => Math.round(v || 0) !== 0;
+        const M = v => fmtNum(v);
+        // 1. Government: the applications, letters and deadlines that fall in this calendar year. A deadline the
+        //    plan is already acting on this year (the conversion, the LIF opening) is not repeated as a reminder.
+        const calYear = ctx.born + Math.round(r.age);
+        const moves = yearActionList(r, p);
+        const done = t => moves.some(m => new RegExp(t).test(m));
+        // The GIS test is done on the engine's own row, never on the display copy: the cards can be shown in
+        // today's dollars, and comparing a deflated income with an indexed cut-off would let the line through.
+        const eng = (((lastResultsArgs || [])[0] || {}).scheduleRows || []).find(x => x.age === r.age) || r;
+        const gisCap = GIS_SINGLE_MAX_INCOME * (eng.inflationIndex || 1);
+        // Same measure the engine uses for GIS itself: income without OAS, less the $5,000 of other income the
+        // federal test leaves out. A year where the plan already pays GIS always gets the reminder.
+        const gisIncome = Math.max(0, (eng.splitBase || 0) - (eng.oasIncGross || 0) - 5000);
+        const gisQualifies = (eng.gisInc || 0) > 0 || gisIncome <= gisCap;
+        const lockedIn = Math.max(0, (r.simLira || 0) - (r.oBell || 0));
+        (ctx.cal || []).filter(i => i.year === calYear).forEach(i => {
+            // A reminder only goes in when this plan's own figures could make it apply.
+            if (/Guaranteed Income Supplement/.test(i.title) && !gisQualifies) return;
+            if (/RRSP maturity deadline/.test(i.title) && done('^Open your RRIF')) return;
+            if (/RRSP maturity deadline/.test(i.title) && !has(r.simRrspOnly) && !has(r.rrifConvThisYear)) return;
+            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && done('^Open your LIF')) return;
+            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && lockedIn <= 0) return;
+            push('gov', i.title + '. ' + i.text);
+        });
+        // 2. Money moves: conversions, unlocks, take-outs, money going back in.
+        moves.forEach(t => push('money', t));
+        // 3. Tax and what to watch. Only once the plan is paying him: in a working year the tax is taken at the
+        //    payroll and this tool does not model it, so it must not claim a bill to set aside.
+        const retired = !!p.alreadyRetired || r.age >= (+p.targetAge || 0);
+        if (retired) {
+            const taxBill = (r.taxPaid || 0) + (r.clawback || 0), wh = r.withholdingTax || 0;
+            const owing = Math.max(0, taxBill - wh);
+            if (owing > 200) push('tax', 'Set aside ' + M(owing) + ' of the money you receive for income tax: this year\'s tax is ' + M(taxBill) + ' and ' + (wh > 0 ? 'the bank withholds ' + M(wh) : 'nothing is withheld on these withdrawals') + '.');
+            const inst = ctx.qc ? 1800 : 3000;
+            const all = ctx.rows || [], rowAt = a => all.find(x => Math.round(x.age) === Math.round(a));
+            const owedOf = x => x ? Math.max(0, (x.taxPaid || 0) + (x.clawback || 0) - (x.withholdingTax || 0)) : 0;
+            // The rule: instalments are required for a year whose net tax owing is over the threshold when either of
+            // the two years before it was over the threshold too. Say it once, in the first year it actually applies.
+            const reqAt = a => owedOf(rowAt(a)) > inst && (owedOf(rowAt(a - 1)) > inst || owedOf(rowAt(a - 2)) > inst);
+            if (reqAt(r.age) && !reqAt(r.age - 1)) push('tax', 'Instalments start this year: your net tax owing was over ' + M(inst) + ' last year too, so pay four times (March 15, June 15, September 15 and December 15) instead of one bill in April.');
+            else if (!reqAt(r.age) && owing > inst) push('tax', 'Your net tax owing this year is about ' + M(owing) + ', over the ' + M(inst) + ' instalment threshold: if next year looks the same, instalments start next year (March 15, June 15, September 15 and December 15).');
+            if ((r.pensionCredMissed || 0) > 20) push('tax', 'An RRSP withdrawal does not count as pension income: with this money in a RRIF the federal pension credit would be about ' + M(r.pensionCredMissed) + ' higher this year.');
+            if ((r.clawback || 0) >= 50) push('watch', 'You pay back ' + M(r.clawback) + ' of OAS this year because your income is over the recovery threshold (about ' + M(Math.round((ctx.rules.oasClawbackThreshold || 0) * (r.inflationIndex || 1))) + ' this year). Taking less from registered accounts this year, and more in a lower-income year, keeps more of it.');
+        }
+        return out;
+    }
+    function yearPlanHtml(items, r, p) {
+        const working = r && p && !p.alreadyRetired && r.age < (+p.targetAge || 0);
+        if (!items.length) return '<div class="yp-do yp-plan"><h5>This year, in order</h5><p class="yp-none">' + (working
+            ? 'Nothing to do this year: you are still working, so no withdrawal is needed and no government step falls in this year.'
+            : ((r && ((r.taxPaid || 0) + (r.clawback || 0)) > 200)
+                ? 'Nothing to do this year: no move is needed, no government step falls in this year, and this year\'s tax is already withheld.'
+                : 'Nothing to do this year: no move is needed and no government step falls in this year.')) + '</p></div>';
+        return '<div class="yp-do yp-plan"><h5>This year, in order</h5><ol class="yp-ol">' +
+            items.map(it => '<li><span class="yp-tag ' + it.g + '">' + (PLAN_GROUP[it.g] || it.g) + '</span> ' + it.t + '</li>').join('') + '</ol></div>';
+    }
+    // The next year that actually asks something of him, above the cards, so the plan has a headline.
+    function nextActionsHtml(rows, p, ctx) {
+        let first = null, items = [];
+        for (let i = 0; i < rows.length; i++) { const it = yearPlanItems(rows[i], p, ctx); if (it.length) { first = rows[i]; items = it; break; } }
+        if (!first) return '';
+        const yr = ctx.born + Math.round(first.age);
+        return '<div class="next-actions"><b>Next on your list: ' + yr + ' (age ' + first.age + ')</b><ul>' +
+            items.slice(0, 4).map(it => '<li><span class="yp-tag ' + it.g + '">' + (PLAN_GROUP[it.g] || it.g) + '</span> ' + it.t + '</li>').join('') + '</ul>' +
+            (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
+    }
+
     function yearCardsHtml(rows, p, annualTarget) {
+        const planCtx = planContext(p, rows);
         const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
         const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
                      ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
@@ -8022,8 +8116,8 @@ The numbers in that example are placeholders from a prior year — replace every
             if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
             acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
             const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
-            const acts = yearActionList(r, p);
-            const actsHtml = acts.length ? ('<div class="yp-do"><h5>This year, in order</h5><ol style="margin:6px 0 0 18px; padding:0;">' + acts.map(a => '<li style="margin:2px 0;">' + a + '</li>').join('') + '</ol></div>') : '';
+            const planItems = yearPlanItems(r, p, planCtx);
+            const actsHtml = yearPlanHtml(planItems, r, p);
             const body = actsHtml +
                 '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
                 (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
@@ -8483,6 +8577,8 @@ The numbers in that example are placeholders from a prior year — replace every
 
         const cards = document.getElementById('yearCards');
         if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        const na = document.getElementById('nextActions');
+        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
         if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
         setScheduleView(scheduleView);
     }
@@ -9515,6 +9611,7 @@ The numbers in that example are placeholders from a prior year — replace every
 </script>
 
 <style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
 <script id="autoAgeJs">
 (function(){
   function sync(){
