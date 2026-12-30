@@ -112,3 +112,4 @@ as its own account, not as a TFSA.
 - Revenu Québec, tax credits for Capital régional et coopératif Desjardins shares: https://www.revenuquebec.ca/en/citizens/tax-credits/tax-credits-for-the-acquisition-of-capital-regional-et-cooperatif-desjardins-shares/
 - OSFI, unlocking from a pension plan or a locked-in retirement savings plan: https://www.osfi-bsif.gc.ca/en/supervision/pensions/administering-pension-plans/guidance-topic/unlocking-funds-pension-plan-or-locked-in-retirement-savings-plan
 - CRA, deferred profit sharing plans: https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/deferred-profit-sharing-plans/contributions.html
+- 2026-12-30: end-to-end tandem test between free Claude and Instinct, documentation only, no code changed.
