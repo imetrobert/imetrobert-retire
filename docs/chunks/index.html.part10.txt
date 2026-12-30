@@ -1,4 +1,30 @@
-[index.html lines 2877-3221; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2955-3278; generated piece: copy FIND text from here; the change file names index.html]
+    function rulesUpdateWindow(d) { const m = d.getMonth(); return (m === 11 && d.getDate() >= 12) || m <= 2; }
+    function oneTapRulesState(today) {
+        const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
+        const newer = saved && String(def.verifiedDate || '') > String(cur.verifiedDate || '');
+        return { saved: saved, newer: newer, inWindow: rulesUpdateWindow(today || new Date()), def: def.verifiedDate, cur: cur.verifiedDate,
+                 active: newer && rulesUpdateWindow(today || new Date()) };
+    }
+    function oneTapRulesRender() {
+        const box = document.getElementById('oneTapRules');
+        if (!box) return;
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, st = oneTapRulesState();
+        let msg;
+        if (!st.saved) msg = fr ? 'Vous utilisez déjà les règles officielles intégrées au planificateur (datées du <span style="white-space:nowrap">' + st.def + '</span>). Rien à faire.'
+                                : 'You already use the official rules built into the planner (dated <span style="white-space:nowrap">' + st.def + '</span>). Nothing to do.';
+        else if (st.active) msg = fr ? 'De nouvelles règles officielles sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Vos règles sur cet appareil datent du <span style="white-space:nowrap">' + st.cur + '</span>. Touchez le bouton pour passer aux nouvelles.'
+                                     : 'Newer official rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The rules on this device are dated <span style="white-space:nowrap">' + st.cur + '</span>. Tap the button to switch to the new ones.';
+        else if (st.newer) msg = fr ? 'Des règles plus récentes sont intégrées (datées du <span style="white-space:nowrap">' + st.def + '</span>). Le bouton s’active du 12 décembre au 31 mars; vous pouvez aussi utiliser « Rétablir les valeurs par défaut » plus bas.'
+                                    : 'Newer rules are built in (dated <span style="white-space:nowrap">' + st.def + '</span>). The button is active from December 12 to March 31; you can also use the reset to defaults further down.';
+        else msg = fr ? 'Vos règles sur cet appareil (datées du <span style="white-space:nowrap">' + st.cur + '</span>) sont aussi récentes que celles intégrées (<span style="white-space:nowrap">' + st.def + '</span>). Les règles de la nouvelle année sont ajoutées après leur publication par les gouvernements (vérification le 12 décembre et le 12 janvier).'
+                      : 'The rules on this device (dated <span style="white-space:nowrap">' + st.cur + '</span>) are as new as the built-in ones (<span style="white-space:nowrap">' + st.def + '</span>). The new year\'s rules are added after the governments publish them (checked December 12 and January 12).';
+        box.innerHTML = '<h4>' + (fr ? 'Mettre à jour en une touche' : 'Update in one tap') + '</h4>' +
+            '<p class="note-text" id="oneTapMsg" style="margin:0 0 10px">' + msg + '</p>' +
+            '<button type="button" class="save-btn" id="oneTapBtn" onclick="oneTapRulesApply()"' + (st.active ? '' : ' disabled style="opacity:.5;cursor:default"') + '>' +
+            (fr ? 'Utiliser les règles officielles les plus récentes' : 'Use the newest official rules') + '</button>' +
+            '<p class="note-text" style="margin:10px 0 0;font-size:12px">' + (fr ? 'Ou, en tout temps, utilisez le copier-coller avec une IA ci-dessous.' : 'Or, at any time, use the copy and paste with an AI below.') + '</p>';
+    }
     function oneTapRulesApply() {
         if (!oneTapRulesState().active) return;
         resetTaxRulesToDefault();
@@ -297,50 +323,3 @@
     // One strategy run, summarised on one dollar basis (real = today's dollars, every row scaled like the year-by-year figures).
     // End balance and estate come from the engine's own end-of-plan figures (run.taxAtDeath), never from re-adding account columns.
     function rrifYearOf(p, age) { return new Date().getFullYear() + Math.round(age - p.currentAge); }
-    function rrifStratSummary(run, p, real) {
-        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
-        const annualT = getAnnualNetNeed(p);
-        const need = r => ((r.targetSpend ?? annualT) + (r.eventTotalThisYear || 0));
-        const sh = rows.find(r => r.actualNetTakeHome < need(r) * 0.98) || null;
-        const te = run.taxAtDeath || {};
-        const moves = rows.filter(r => (r.rrifConvThisYear || 0) > 0.5);
-        const firstAge = moves.length ? moves[0].age : null;
-        const spend = rows.reduce((t, r) => t + (r.actualNetTakeHome || 0), 0);
-        return {
-            tax: rows.reduce((t, r) => t + (r.taxPaid || 0) + (r.clawback || 0), 0), spend: spend, avgSpend: rows.length ? spend / rows.length : 0,
-            shortAge: sh ? sh.age : null, shortGot: sh ? sh.actualNetTakeHome : null, shortNeed: sh ? need(sh) : null,
-            endBalance: (real ? te.portfolioAtEndToday : te.portfolioAtEnd) || 0, estate: (real ? te.afterTaxEstateToday : te.afterTaxEstate) || 0, deathTax: (real ? te.taxAtDeathToday : te.taxAtDeath) || 0,
-            endAge: te.age || (rows.length ? rows[rows.length - 1].age : null), real: !!real,
-            moveCount: moves.length, moveTotal: moves.reduce((t, r) => t + r.rrifConvThisYear, 0), firstMoveAge: firstAge, firstMoveYear: moves.length ? rrifYearOf(p, firstAge) : null,
-            years: rows.filter(r => firstAge !== null && r.age >= firstAge).map(r => ({ age: r.age, year: rrifYearOf(p, r.age), conv: r.rrifConvThisYear || 0, opened: !!r.rrifOpenedThisYear, bal: r.simRrifPart || 0, min: r.rrifMin || 0, out: r.rrspDraw || 0 }))
-        };
-    }
-    // The melt-down plan: from the no-early-conversion run, the room left in the bracket the person is already in (lower brackets only, and never past the OAS clawback line).
-    // A year in which the no-early-conversion run is already at or over the OAS line (or already pays clawback) gets no staging: more income there only makes the clawback worse.
-    function rrifMeltPlan(run, rules) {
-        const plan = {}, ceilOf = {};
-        const tops = (rules.fedBrackets || []).concat(rules.qcBrackets || []).map(b => b.upTo).filter(v => isFinite(v) && v > 0).sort((a, b) => a - b);
-        const lowLimit = (rules.fedBrackets && rules.fedBrackets[1]) ? rules.fedBrackets[1].upTo : 0;
-        run.scheduleRows.forEach(r => {
-            const idx = r.inflationIndex || 1, t = r.splitBase || 0;
-            let ceil = tops.map(v => v * idx).find(v => v > t + 1);
-            if (ceil === undefined || ceil > lowLimit * idx + 1) { plan[r.age] = 0; return; }
-            const claw = (rules.oasClawbackThreshold || 0) * idx;
-            if ((r.clawback || 0) > 0.005 || (claw > 0 && t >= claw)) { plan[r.age] = 0; return; }
-            if (claw > t && claw < ceil) ceil = claw;
-            plan[r.age] = Math.max(0, ceil - t) * 0.95; ceilOf[r.age] = ceil;
-        });
-        return { plan: plan, room: Object.assign({}, plan), ceil: ceilOf };
-    }
-    // ONE ranking policy, in real (today's) dollars. A strategy qualifies only if, against no early conversion, it keeps spendable income going longer, or (same shortfall age)
-    // saves at least RRIF_MIN_SAVE of lifetime tax. Among qualifiers the later shortfall age wins, then lower tax; strategies within RRIF_MIN_SAVE of the leader (same shortfall age) go to the fewest moves.
-    const RRIF_MIN_SAVE = 500;
-    function rrifRank(sum, keys) {
-        const sOf = x => x.shortAge === null ? 1e9 : x.shortAge;
-        const A = sum.a, qual = keys.filter(k => k !== 'a' && (sOf(sum[k]) > sOf(A) || (sOf(sum[k]) === sOf(A) && A.tax - sum[k].tax >= RRIF_MIN_SAVE)));
-        if (!qual.length) return 'a';
-        qual.sort((x, y) => sOf(sum[y]) - sOf(sum[x]) || sum[x].tax - sum[y].tax);
-        const lead = sum[qual[0]], tied = qual.filter(k => sOf(sum[k]) === sOf(lead) && sum[k].tax - lead.tax <= RRIF_MIN_SAVE);
-        tied.sort((x, y) => sum[x].moveCount - sum[y].moveCount || sum[x].tax - sum[y].tax);
-        return tied[0];
-    }

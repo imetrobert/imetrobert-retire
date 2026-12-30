@@ -1,4 +1,49 @@
-[index.html lines 3454-3778; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3513-3737; generated piece: copy FIND text from here; the change file names index.html]
+        function bellExitCheck(s) {
+            if (!(s.balance > 0 || s.funded)) return { status: 'blocked', reasons: ['No Bell DC balance.'] };
+            const c = [];
+            if (s.dest === 'rrsp' || s.dest === 'rrif') c.push({ status: 'blocked', reason: 'There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.' });
+            if (s.confirmed !== 'on') c.push({ status: 'confirm', reason: 'Ask the plan administrator whether you can leave the pension, from what date, and into what (LIRA/LIF or an annuity).' });
+            else if (!s.exitDate) c.push({ status: 'confirm', reason: 'Enter the date the administrator confirmed.' });
+            return join(c);
+        }
+        // ---- Federal unlock as an exact route: source account -> its own RLIF -> a NAMED regular RRSP or RRIF of the same owner ----
+        // Destination values: 'rrsp:existing', 'rrsp:new', 'rrif:existing', 'rrif:new'. Anything else is a legacy or blank setting.
+        const ROUTE_DESTS = { 'rrsp:existing': { type: 'rrsp', isNew: false, label: 'your existing RRSP' }, 'rrsp:new': { type: 'rrsp', isNew: true, label: 'a new RRSP' },
+            'rrif:existing': { type: 'rrif', isNew: false, label: 'your existing RRIF' }, 'rrif:new': { type: 'rrif', isNew: true, label: 'a new RRIF' } };
+        const LEGACY_DESTS = { pool: 1, rrsp: 1, rrif: 1 };
+        function routeDest(v) { return ROUTE_DESTS[v] || null; }
+        function isLegacyDest(v) { return v === undefined || v === null || !!LEGACY_DESTS[v]; }
+        const SRC_LABEL = { bell: 'Bell DC pension', lira: 'Federal LIRA / locked-in RRSP' };
+        // Checks the whole route. s: {src:'bell'|'lira'|'', dest, hasBell, hasFedLira, hasQuebecLira, bellConfirmed, bellExitDate, ageReached,
+        // pct, hasSpouse, spouseAttest, depositDate, unlockDate, priorUnlock, rlifBal, rrspExists, rrifExists, ownerAgeAtYearEnd}.
+        // Returns {status: 'blocked' | 'notmodelled' | 'confirm', label, reasons}. There is deliberately NO "ok": the planner does not verify the RLIF's own
+        // withdrawal limits (it treats them like a LIF's, an assumption), so a route is at best "Scenario only: needs confirmation" and is never ranked.
+        const STATUS_LABEL = { blocked: 'Blocked', notmodelled: 'Not modelled', confirm: 'Scenario only: needs confirmation' };
+        function rlifRouteCheck(s) {
+            const c = [], blk = r => c.push({ status: 'blocked', reason: r }), nm = r => c.push({ status: 'notmodelled', reason: r }), cf = r => c.push({ status: 'confirm', reason: r });
+            const d = routeDest(s.dest);
+            if (!d) nm(isLegacyDest(s.dest) && s.dest !== undefined && s.dest !== null ? 'An older plan did not name the account that receives the money, and this planner will not guess it. Choose the destination account.' : 'Choose the account that receives the money (your existing or a new RRSP or RRIF).');
+            if (s.src !== 'bell' && s.src !== 'lira') nm('Choose which account is unlocked (' + SRC_LABEL.bell + ' or ' + SRC_LABEL.lira + '). The planner will not guess.');
+            if (s.src === 'bell') {
+                if (!s.hasBell) blk('No Bell DC balance to unlock.');
+                else if (s.bellConfirmed !== 'on' || !s.bellExitDate) cf('The Bell exit route, the eligible date and the destination are not confirmed by the plan administrator (Step 2).');
+                else {
+                    if (s.depositDate && daysBetween(s.bellExitDate, s.depositDate) !== null && daysBetween(s.bellExitDate, s.depositDate) < 0) blk('The first deposit into the RLIF (' + s.depositDate + ') is before the confirmed Bell eligible date (' + s.bellExitDate + '). Neither the move into the RLIF nor the unlock is made, even if the unlock date is later.');
+                    if (s.unlockDate && daysBetween(s.bellExitDate, s.unlockDate) !== null && daysBetween(s.bellExitDate, s.unlockDate) < 0) blk('The unlock date is before the confirmed Bell eligible date.');
+                    if (!s.depositDate) cf('Enter the date the Bell money is first deposited into the RLIF: without it no Bell transfer is shown.');
+                }
+            }
+            if (s.src === 'lira') {
+                if (s.hasQuebecLira && !s.hasFedLira) blk('A Quebec LIRA stays separate: the federal RLIF route does not apply to it.');
+                else if (!s.hasFedLira) blk('No federal LIRA / locked-in RRSP balance to unlock.');
+            }
+            if (s.rlifBal > 0) nm('You already hold an RLIF. This route would pay into a new RLIF and cannot merge balances, so it is not modelled.');
+            if (s.priorUnlock) blk('The one-time unlocking was already used for this RLIF.');
+            if (!(s.ageReached >= 55)) blk('Available only from the calendar year you turn 55.');
+            if (!(s.pct > 0)) blk('No share chosen.'); else if (s.pct > 50) blk('Over the 50% cap (of the RLIF value on the transfer date).');
+            if (s.hasSpouse !== 'yes' && s.hasSpouse !== 'no') cf('Confirm whether you have a spouse or common-law partner (their signed attestation is needed).');
+            else if (s.hasSpouse === 'yes' && s.spouseAttest !== 'yes') cf('Your spouse or partner must sign the consent attestation: tick it once you have it.');
             const dd = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
             if (dd === null) cf('Enter the date money first goes into the RLIF and the date you unlock (must be within 60 days).');
             else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
@@ -179,148 +224,3 @@
         const accounts = KINDS.filter(k => acc[k].seen).map(k => acc[k]);
         return { accounts: accounts, rows: yrRows.filter(x => acc[x.kind].seen), problems: problems, ok: problems.length === 0 && accounts.every(a => Math.abs(a.diff) < 1) };
     }
-
-    // Withholding tax: what your financial institution deducts IMMEDIATELY
-    // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
-    // withdrawal (RRSP/RRIF/LIF above its minimum, or FTQ). It's a
-    // prepayment credited against the year's real tax bill (already in
-    // "Est. Tax" below) — it doesn't add to what you owe, but it does mean
-    // less cash lands in your account the moment you withdraw. Combined
-    // Quebec rates (reduced federal + flat 14% Quebec provincial, per
-    // Revenu Québec): 19% up to $5,000, 24% from $5,001–$15,000, 29% above
-    // $15,000, applied to the WHOLE payment (not marginally). Applied per
-    // account/institution, since different accounts (LIRA, personal RRSP,
-    // FTQ) are usually held separately and each institution withholds based
-    // only on what IT is paying out.
-    function calcWithholdingTax(amount, rules) {
-        if (amount <= 0) return 0;
-        const r = rules || getDefaultTaxRules();
-        const fed = amount <= r.withholdingTier1Max ? r.withholdingFedRate1
-                  : amount <= r.withholdingTier2Max ? r.withholdingFedRate2
-                  : r.withholdingFedRate3;
-        return amount * (fed + r.withholdingQcRate);
-    }
-
-    function randomNormal(mean, stdDev) {
-        let u = 0, v = 0;
-        while (u === 0) u = Math.random();
-        while (v === 0) v = Math.random();
-        return mean + Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v) * stdDev;
-    }
-
-    window.onload = function() {
-        toggleRlifBlock();
-        updateSpendFrequencyLabel();
-        updateMainRulesDateLabel();
-        // Always start a genuinely fresh session: clear the pointer to
-        // whatever was last calculated so a new scenario gets its own id
-        // instead of silently overwriting last session's save when it's
-        // eventually calculated. Archived scenarios in "Manage Saved
-        // Profiles" are untouched — this only clears the "what am I
-        // currently editing" pointer.
-        localStorage.removeItem('csl_retire_profile_v2026');
-    };
-
-    // The one-time unlock cannot come before retirement: keep the field at or above the retirement age.
-    function syncUnlockMin(fromChange) {
-        const u = document.getElementById('rlifUnlockAge'); if (!u) return;
-        const ar = document.getElementById('alreadyRetired');
-        const ra = (ar && ar.checked) ? parseFloat(document.getElementById('currentAge').value) : parseFloat(document.getElementById('targetAge').value);
-        const min = Math.max(55, ra || 0);
-        u.min = min;
-        let note = document.getElementById('rlifUnlockMinNote');
-        if (!note) { note = document.createElement('span'); note.id = 'rlifUnlockMinNote'; note.className = 'note-text'; u.insertAdjacentElement('afterend', note); }
-        const v = parseFloat(u.value);
-        if (v < min) { u.value = min; note.textContent = 'Moved up to ' + min + ': unlocking cannot happen before you retire.'; }
-        else if (fromChange !== true) { note.textContent = ''; }
-        else note.textContent = '';
-    }
-    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
-    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
-    function populateFormRaw(p) {
-        setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
-        document.getElementById('profileName').value = p.name || '';
-        document.getElementById('calcMode').value = p.calcMode || 'single';
-        document.getElementById('currentAge').value = p.currentAge ?? 55;
-        document.getElementById('targetAge').value = p.targetAge ?? 65;
-        document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
-        toggleAlreadyRetired();
-        document.getElementById('spouseAge').value = p.spouseAge ?? 55;
-        document.getElementById('spendFrequency').value = p.spendFrequency ?? 'monthly';
-        document.getElementById('spendAmount').value = p.spendAmount ?? 4000;
-        updateSpendFrequencyLabel();
-        expLoad(p);
-        balLoad(p);
-        leanLoad(p);
-        document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
-        oiLoad(p);
-        hsLoad(p);
-
-        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
-        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
-        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
-        rrifRowsLoad(p);
-        { const rc = document.getElementById('rrifRecommend'); if (rc) rc.checked = p.rrifRecommend !== 'off'; const rp = document.getElementById('rrifStrategyPick'); if (rp) rp.value = p.rrifStrategyPick || ''; }
-        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
-        document.getElementById('rrifOpenBal').value = (p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? '' : p.rrifOpenBal;
-        document.getElementById('rrifOpenYear').value = p.rrifOpenYear || '';
-        document.getElementById('workIncomeAmt').value = (p.workIncomeAmt === null || p.workIncomeAmt === undefined) ? '' : p.workIncomeAmt;
-        document.getElementById('lifOpenAge').value = p.lifOpenAge || '';
-        { const dsel = document.getElementById('rlifDest'); dsel.value = (p.rlifDest === undefined || p.rlifDest === null) ? 'pool' : p.rlifDest; if (dsel.value !== ((p.rlifDest === undefined || p.rlifDest === null) ? 'pool' : p.rlifDest)) dsel.value = ''; }
-        document.getElementById('rlifSrc').value = p.rlifSrc || '';
-        document.getElementById('rlifOpenBal').value = (p.rlifOpenBal === null || p.rlifOpenBal === undefined) ? '' : p.rlifOpenBal;
-        document.getElementById('rlifOpenYear').value = (p.rlifOpenYear === null || p.rlifOpenYear === undefined) ? '' : p.rlifOpenYear;
-        document.getElementById('rlifPriorUnlock').checked = p.rlifPriorUnlock === 'on';
-        document.getElementById('rlifHasSpouse').value = p.rlifHasSpouse || '';
-        document.getElementById('rlifSpouseAttest').checked = p.rlifSpouseAttest === 'yes';
-        setDateField('rlifDepositDate', p.rlifDepositDate);
-        setDateField('rlifUnlockDate', p.rlifUnlockDate);
-        document.getElementById('bellExitConfirmed').checked = p.bellExitConfirmed === 'on';
-        setDateField('bellExitDate', p.bellExitDate);
-        ['Rrif', 'Lif', 'Rlif', 'Extra'].forEach(k => { document.getElementById('cmpOpt' + k).checked = p['cmpOpt' + k] === 'on'; });
-        rrifUi();
-        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
-        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
-        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
-        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
-        document.getElementById('lifHeldBal').value = (p.lifHeldBal === null || p.lifHeldBal === undefined || p.lifHeldBal === 0) ? '' : p.lifHeldBal;
-        document.getElementById('lifHeldYear').value = (p.lifHeldYear === null || p.lifHeldYear === undefined) ? '' : p.lifHeldYear;
-        document.getElementById('bellIncomeElection').checked = p.bellIncomeElection === 'on';
-        // The illustration setting is its own saved choice. A plan saved before it existed stays on the conservative case (No Bell income modelled).
-        document.getElementById('bellIllusMode').value = (p.bellIllusMode === 'income') ? 'income' : 'none';
-        document.getElementById('bellIllusAge').value = (p.bellIllusAge > 0) ? p.bellIllusAge : 65;
-        document.getElementById('bellProvOptIn').checked = p.bellProvOptIn === 'on';
-        document.getElementById('bellProvDest').value = p.bellProvDest || '';
-        bellIllusUi();
-        document.getElementById('contribLira').value = p.contribLira ?? 0;
-        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
-        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
-        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
-        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
-        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
-        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
-        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
-        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
-        document.getElementById('fondBalance').value = p.fondBalance ?? 0;
-        document.getElementById('contribFond').value = p.contribFond ?? 0;
-        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
-        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
-        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
-        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
-        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
-        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
-        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
-        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
-        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
-        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
-        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
-        document.getElementById('inflationMode').value = p.inflationMode || 'none';
-        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
-        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
-        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
-        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
-        toggleInflationFields();
-        setTimeout(updateEventFutureHints, 0);
-        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
-        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
-        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';

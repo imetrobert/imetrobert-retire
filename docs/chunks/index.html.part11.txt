@@ -1,4 +1,51 @@
-[index.html lines 3222-3453; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3279-3512; generated piece: copy FIND text from here; the change file names index.html]
+    function rrifStratSummary(run, p, real) {
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const annualT = getAnnualNetNeed(p);
+        const need = r => ((r.targetSpend ?? annualT) + (r.eventTotalThisYear || 0));
+        const sh = rows.find(r => r.actualNetTakeHome < need(r) * 0.98) || null;
+        const te = run.taxAtDeath || {};
+        const moves = rows.filter(r => (r.rrifConvThisYear || 0) > 0.5);
+        const firstAge = moves.length ? moves[0].age : null;
+        const spend = rows.reduce((t, r) => t + (r.actualNetTakeHome || 0), 0);
+        return {
+            tax: rows.reduce((t, r) => t + (r.taxPaid || 0) + (r.clawback || 0), 0), spend: spend, avgSpend: rows.length ? spend / rows.length : 0,
+            shortAge: sh ? sh.age : null, shortGot: sh ? sh.actualNetTakeHome : null, shortNeed: sh ? need(sh) : null,
+            endBalance: (real ? te.portfolioAtEndToday : te.portfolioAtEnd) || 0, estate: (real ? te.afterTaxEstateToday : te.afterTaxEstate) || 0, deathTax: (real ? te.taxAtDeathToday : te.taxAtDeath) || 0,
+            endAge: te.age || (rows.length ? rows[rows.length - 1].age : null), real: !!real,
+            moveCount: moves.length, moveTotal: moves.reduce((t, r) => t + r.rrifConvThisYear, 0), firstMoveAge: firstAge, firstMoveYear: moves.length ? rrifYearOf(p, firstAge) : null,
+            years: rows.filter(r => firstAge !== null && r.age >= firstAge).map(r => ({ age: r.age, year: rrifYearOf(p, r.age), conv: r.rrifConvThisYear || 0, opened: !!r.rrifOpenedThisYear, bal: r.simRrifPart || 0, min: r.rrifMin || 0, out: r.rrspDraw || 0 }))
+        };
+    }
+    // The melt-down plan: from the no-early-conversion run, the room left in the bracket the person is already in (lower brackets only, and never past the OAS clawback line).
+    // A year in which the no-early-conversion run is already at or over the OAS line (or already pays clawback) gets no staging: more income there only makes the clawback worse.
+    function rrifMeltPlan(run, rules) {
+        const plan = {}, ceilOf = {};
+        const tops = (rules.fedBrackets || []).concat(rules.qcBrackets || []).map(b => b.upTo).filter(v => isFinite(v) && v > 0).sort((a, b) => a - b);
+        const lowLimit = (rules.fedBrackets && rules.fedBrackets[1]) ? rules.fedBrackets[1].upTo : 0;
+        run.scheduleRows.forEach(r => {
+            const idx = r.inflationIndex || 1, t = r.splitBase || 0;
+            let ceil = tops.map(v => v * idx).find(v => v > t + 1);
+            if (ceil === undefined || ceil > lowLimit * idx + 1) { plan[r.age] = 0; return; }
+            const claw = (rules.oasClawbackThreshold || 0) * idx;
+            if ((r.clawback || 0) > 0.005 || (claw > 0 && t >= claw)) { plan[r.age] = 0; return; }
+            if (claw > t && claw < ceil) ceil = claw;
+            plan[r.age] = Math.max(0, ceil - t) * 0.95; ceilOf[r.age] = ceil;
+        });
+        return { plan: plan, room: Object.assign({}, plan), ceil: ceilOf };
+    }
+    // ONE ranking policy, in real (today's) dollars. A strategy qualifies only if, against no early conversion, it keeps spendable income going longer, or (same shortfall age)
+    // saves at least RRIF_MIN_SAVE of lifetime tax. Among qualifiers the later shortfall age wins, then lower tax; strategies within RRIF_MIN_SAVE of the leader (same shortfall age) go to the fewest moves.
+    const RRIF_MIN_SAVE = 500;
+    function rrifRank(sum, keys) {
+        const sOf = x => x.shortAge === null ? 1e9 : x.shortAge;
+        const A = sum.a, qual = keys.filter(k => k !== 'a' && (sOf(sum[k]) > sOf(A) || (sOf(sum[k]) === sOf(A) && A.tax - sum[k].tax >= RRIF_MIN_SAVE)));
+        if (!qual.length) return 'a';
+        qual.sort((x, y) => sOf(sum[y]) - sOf(sum[x]) || sum[x].tax - sum[y].tax);
+        const lead = sum[qual[0]], tied = qual.filter(k => sOf(sum[k]) === sOf(lead) && sum[k].tax - lead.tax <= RRIF_MIN_SAVE);
+        tied.sort((x, y) => sum[x].moveCount - sum[y].moveCount || sum[x].tax - sum[y].tax);
+        return tied[0];
+    }
     function rrifBellRealRoute(p) {
         return !!(p.rlifUnlockEnabled && p.rlifSrc === 'bell' && p.rlifUnlockPct > 0 && ACCT_RULES.routeDest(p.rlifDest) && p.bellExitConfirmed === 'on' && String(p.bellExitDate || '').trim() !== '');
     }
@@ -186,48 +233,3 @@
             return join(c);
         }
         // Bell DC pension. s: {balance, funded (true when contributions will build a balance), confirmed:'on'|'', exitDate, dest:'lif'|'annuity'|'cash'|'rrsp'|'rrif'|''}
-        function bellExitCheck(s) {
-            if (!(s.balance > 0 || s.funded)) return { status: 'blocked', reasons: ['No Bell DC balance.'] };
-            const c = [];
-            if (s.dest === 'rrsp' || s.dest === 'rrif') c.push({ status: 'blocked', reason: 'There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.' });
-            if (s.confirmed !== 'on') c.push({ status: 'confirm', reason: 'Ask the plan administrator whether you can leave the pension, from what date, and into what (LIRA/LIF or an annuity).' });
-            else if (!s.exitDate) c.push({ status: 'confirm', reason: 'Enter the date the administrator confirmed.' });
-            return join(c);
-        }
-        // ---- Federal unlock as an exact route: source account -> its own RLIF -> a NAMED regular RRSP or RRIF of the same owner ----
-        // Destination values: 'rrsp:existing', 'rrsp:new', 'rrif:existing', 'rrif:new'. Anything else is a legacy or blank setting.
-        const ROUTE_DESTS = { 'rrsp:existing': { type: 'rrsp', isNew: false, label: 'your existing RRSP' }, 'rrsp:new': { type: 'rrsp', isNew: true, label: 'a new RRSP' },
-            'rrif:existing': { type: 'rrif', isNew: false, label: 'your existing RRIF' }, 'rrif:new': { type: 'rrif', isNew: true, label: 'a new RRIF' } };
-        const LEGACY_DESTS = { pool: 1, rrsp: 1, rrif: 1 };
-        function routeDest(v) { return ROUTE_DESTS[v] || null; }
-        function isLegacyDest(v) { return v === undefined || v === null || !!LEGACY_DESTS[v]; }
-        const SRC_LABEL = { bell: 'Bell DC pension', lira: 'Federal LIRA / locked-in RRSP' };
-        // Checks the whole route. s: {src:'bell'|'lira'|'', dest, hasBell, hasFedLira, hasQuebecLira, bellConfirmed, bellExitDate, ageReached,
-        // pct, hasSpouse, spouseAttest, depositDate, unlockDate, priorUnlock, rlifBal, rrspExists, rrifExists, ownerAgeAtYearEnd}.
-        // Returns {status: 'blocked' | 'notmodelled' | 'confirm', label, reasons}. There is deliberately NO "ok": the planner does not verify the RLIF's own
-        // withdrawal limits (it treats them like a LIF's, an assumption), so a route is at best "Scenario only: needs confirmation" and is never ranked.
-        const STATUS_LABEL = { blocked: 'Blocked', notmodelled: 'Not modelled', confirm: 'Scenario only: needs confirmation' };
-        function rlifRouteCheck(s) {
-            const c = [], blk = r => c.push({ status: 'blocked', reason: r }), nm = r => c.push({ status: 'notmodelled', reason: r }), cf = r => c.push({ status: 'confirm', reason: r });
-            const d = routeDest(s.dest);
-            if (!d) nm(isLegacyDest(s.dest) && s.dest !== undefined && s.dest !== null ? 'An older plan did not name the account that receives the money, and this planner will not guess it. Choose the destination account.' : 'Choose the account that receives the money (your existing or a new RRSP or RRIF).');
-            if (s.src !== 'bell' && s.src !== 'lira') nm('Choose which account is unlocked (' + SRC_LABEL.bell + ' or ' + SRC_LABEL.lira + '). The planner will not guess.');
-            if (s.src === 'bell') {
-                if (!s.hasBell) blk('No Bell DC balance to unlock.');
-                else if (s.bellConfirmed !== 'on' || !s.bellExitDate) cf('The Bell exit route, the eligible date and the destination are not confirmed by the plan administrator (Step 2).');
-                else {
-                    if (s.depositDate && daysBetween(s.bellExitDate, s.depositDate) !== null && daysBetween(s.bellExitDate, s.depositDate) < 0) blk('The first deposit into the RLIF (' + s.depositDate + ') is before the confirmed Bell eligible date (' + s.bellExitDate + '). Neither the move into the RLIF nor the unlock is made, even if the unlock date is later.');
-                    if (s.unlockDate && daysBetween(s.bellExitDate, s.unlockDate) !== null && daysBetween(s.bellExitDate, s.unlockDate) < 0) blk('The unlock date is before the confirmed Bell eligible date.');
-                    if (!s.depositDate) cf('Enter the date the Bell money is first deposited into the RLIF: without it no Bell transfer is shown.');
-                }
-            }
-            if (s.src === 'lira') {
-                if (s.hasQuebecLira && !s.hasFedLira) blk('A Quebec LIRA stays separate: the federal RLIF route does not apply to it.');
-                else if (!s.hasFedLira) blk('No federal LIRA / locked-in RRSP balance to unlock.');
-            }
-            if (s.rlifBal > 0) nm('You already hold an RLIF. This route would pay into a new RLIF and cannot merge balances, so it is not modelled.');
-            if (s.priorUnlock) blk('The one-time unlocking was already used for this RLIF.');
-            if (!(s.ageReached >= 55)) blk('Available only from the calendar year you turn 55.');
-            if (!(s.pct > 0)) blk('No share chosen.'); else if (s.pct > 50) blk('Over the 50% cap (of the RLIF value on the transfer date).');
-            if (s.hasSpouse !== 'yes' && s.hasSpouse !== 'no') cf('Confirm whether you have a spouse or common-law partner (their signed attestation is needed).');
-            else if (s.hasSpouse === 'yes' && s.spouseAttest !== 'yes') cf('Your spouse or partner must sign the consent attestation: tick it once you have it.');
