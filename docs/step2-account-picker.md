@@ -24,6 +24,14 @@ of Step 2's accounts, not a description of what is live. Nothing here goes on ma
 Fully modelled today: RRSP; TFSA; RRIF (already held, with its opening year); LIRA (federal or Quebec); non-registered
 savings (capital gains % or tracked, plus interest and dividends); FTQ; employer DC pension (Bell, with the labelled
 assumptions already in the Bell card); QPP and OAS.
+No per-account "Not applicable": removed at Robert's request (2026-12-30). Two switches for one thing could disagree, so the
+picker is now the only way to remove an account. Unticking keeps the typed number aside (not counted, saved as 0, the same
+empty state as before) and re-ticking brings it back; a plan saved before v44 has no accountsOwned, so an account marked
+"Not applicable" then shows ticked at $0 until it is unticked and saved once. Neither form stops the action plan from
+suggesting a contribution to that type; a refused-types list would be a separate feature and was not asked for.
+Fondaction: modelled, counted with the FTQ money (both are labour-sponsored funds, taxed as income on withdrawal and not
+locked in, so the plan carries the two in one pool and the card keeps its own balance and yearly addition). Its box starts
+unticked because it is a rare type. The 15% Quebec and 15% federal credits on new shares are not modelled.
 Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's one-time 50% unlock rules); DB pension
 (a flat pension with an indexing percentage, no early-retirement bridge); VRSP/RVER and the federal PRPP (treated like an
 RRSP); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
@@ -60,7 +68,7 @@ as its own account, not as a TFSA.
 2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
    optional panel and showing in the picker card.
 3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
-   Fondaction, CRCD, DPSP - each its own box, per requirements 4 and 7). A DPSP is an employer profit-sharing plan: payments are taxed as
+   CRCD, DPSP - each its own box, per requirements 4 and 7). Fondaction is done (counted with the FTQ pool). A DPSP is an employer profit-sharing plan: payments are taxed as
    income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
    capital gains, with their own Quebec credit - do not fold it into FTQ.
 4. FHSA as its own pass, then the picker row ungreys.

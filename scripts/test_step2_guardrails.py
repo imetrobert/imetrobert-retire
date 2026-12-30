@@ -10,7 +10,7 @@ import os
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
-BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg']
+BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'currentNonReg']
 MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
          'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifDest', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
          'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
@@ -25,13 +25,13 @@ with sync_playwright() as pw:
     pg.route('**/*.js', lambda r: r.abort())
     pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
-    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif','pickFond'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
     pg.wait_for_timeout(60)
     # --- layout ---
     inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)
-    chk(all(inHave), 'all six balances must sit inside their own account section: %s' % inHave)
+    chk(all(inHave), 'every balance must sit inside its own account section: %s' % inHave)
     chk(pg.evaluate("document.getElementById('acctPick').querySelector('h4').textContent.indexOf('Which accounts do you have today')>=0 && !!document.querySelector('#acctPick .req-tag')"), 'the picker is headed Which accounts do you have today with a Required tag')
-    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 6, 'one Not applicable choice per balance')
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 0, 'no Not applicable choice: the picker is the only way to remove an account')
     chk(pg.evaluate("Array.from(document.querySelectorAll('.question-step[data-step=\"2\"] .req-tag')).length") == 1, 'Required is marked in one place only')
     chk(pg.evaluate("(document.querySelector('.question-step[data-step=\"2\"]').textContent.match(/Required/g)||[]).length") == 1, 'the word Required appears once in Step 2')
     g = pg.evaluate("""()=>{const d=document.getElementById('guardrails'); return {tag:d.tagName, open:d.open, tag2:!!d.querySelector('summary .guard-tag'), sum:d.querySelector('summary').textContent, lead:d.querySelector('.guard-lead').textContent,
@@ -46,20 +46,19 @@ with sync_playwright() as pw:
     inG = pg.evaluate("ids=>ids.filter(i=>!document.getElementById(i))", MOVED)
     chk(pg.evaluate("!document.querySelector('#guardrails #currentRrsp')"), 'balances stay out of Guardrails')
     chk(pg.evaluate("['Opens the RRIF at the age you type instead of letting the planner choose'].every(t=>document.querySelector('.question-step[data-step=\"2\"]').textContent.indexOf(t)>=0)"), 'the conversion note says what forcing it does')
-    # --- Not applicable ---
-    base = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,currentTfsa:22000,liraBalance:33000,bellDcBalance:44000,ftqBalance:5500,currentNonReg:66000})); const p=getProfileData(); return BAL_ALL=['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].map(k=>p[k])}""")
+    # --- no per-account "Not applicable": the picker is the only way to remove an account ---
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt, .question-step[data-step=\"2\"] input[id^=\"na\"]').length") == 0,
+        'no Not applicable checkbox may be left in an account section')
+    base = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,currentTfsa:22000,liraBalance:33000,bellDcBalance:44000,ftqBalance:5500,fondBalance:0,currentNonReg:66000})); const p=getProfileData(); return ['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].map(k=>p[k])}""")
     chk(base == [111000, 22000, 33000, 44000, 5500, 66000], 'filled balances reach the saved plan unchanged: %s' % base)
+    # unticking an account empties its box (saved as 0, the same empty state as before), and re-ticking brings the number back
     for k in BAL:
-        na = 'na' + k[0].upper() + k[1:]
-        r = pg.evaluate("""([k,na])=>{const c=document.getElementById(na), e=document.getElementById(k); c.click(); const a={val:e.value, dis:e.disabled, saved:getProfileData()[k]};
-              e.disabled=false; const v0=e.value; e.value=''; const empty=getProfileData()[k]; e.disabled=true; c.click(); return {a:a, empty:empty, off:{dis:e.disabled}}}""", [k, na])
-        chk(r['a']['val'] == '' and r['a']['dis'] is True, '%s: Not applicable empties and locks the box %s' % (k, r['a']))
-        chk(r['a']['saved'] == 0 and r['empty'] == 0, '%s: Not applicable saves exactly what an empty box saves (0)' % k)
-    # unlock, then load a number: the choice clears
-    r = pg.evaluate("()=>{const c=document.getElementById('naCurrentRrsp'); c.checked=true; naToggle('currentRrsp'); populateForm(Object.assign(getProfileData(),{currentRrsp:77000})); const e=document.getElementById('currentRrsp'); return [c.checked, e.disabled, e.value]}")
-    chk(r == [False, False, '77000'], 'loading a number clears Not applicable and unlocks the box: %s' % r)
-    r = pg.evaluate("()=>{const c=document.getElementById('naBellDcBalance'); c.checked=true; naToggle('bellDcBalance'); calculateRetirementPlan(); return [getProfileData().bellDcBalance, document.getElementById('rlifUnlockBlock').style.display]}")
-    chk(r[0] == 0, 'a plan with Not applicable on Bell still calculates: %s' % (r,))
+        r = pg.evaluate("""k=>{const a=ACCT_PICK.find(x=>x.bal===k); const cb=document.getElementById('pick'+a.key.charAt(0).toUpperCase()+a.key.slice(1));
+            const e=document.getElementById(k); const keep=e.value; cb.checked=false; cb.dispatchEvent(new Event('change',{bubbles:true}));
+            const off={val:e.value, saved:getProfileData()[k]}; cb.checked=true; cb.dispatchEvent(new Event('change',{bubbles:true}));
+            return {off:off, back:{val:e.value, saved:getProfileData()[k]}, keep:keep};}""", k)
+        chk(r['off']['val'] == '' and r['off']['saved'] == 0, '%s: unticking must empty the box and save 0 %s' % (k, r['off']))
+        chk(str(r['back']['val']) == str(r['keep']) and r['back']['saved'] == int(float(r['keep'] or 0)), '%s: re-ticking must bring the number back %s' % (k, r['back']))
     # --- moved fields still work when filled in ---
     pg.evaluate("document.getElementById('guardrails').open=true")
     F = dict(currentAge=60, targetAge=60, currentRrsp=400000, liraBalance=150000, liraJurisdiction='federal', bellDcBalance=300000, rrifAlready=True)
