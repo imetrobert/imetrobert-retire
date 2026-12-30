@@ -2424,7 +2424,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
     let lastFinalRun = null;
     let lastExportProfile = null;
     let lastAuditMeta = null;
-    const APP_VERSION = 'v41 (household recommendations: the household view opens with "What to do, in order" - the pension split the optimiser kept with its dollars, each person\'s QPP and OAS start ages, the first death and what passes to the survivor, a fix line when one of you runs short, and the spending split, which the planner never changes on its own; every line is read from the plans the view already ran, with no new simulation; builds on v40)';
+    const APP_VERSION = 'v42 (tax by type of payment: a "Where your income tax comes from" card splits the plan\'s income tax across the kinds of money that brought it - QPP/CPP, OAS, pension, RRSP/RRIF, LIF/LIRA, FTQ, non-registered - in proportion to each one\'s taxable income, with its share of the tax and the plan\'s average rate, and shows the OAS payback apart because it is a benefit recovery, not income tax; TFSA money is left out; no new simulation; builds on v41)';
 
     // ============================================================
     // TAX & BENEFIT RULES — editable, versioned, stored separately
@@ -8150,6 +8150,55 @@ The numbers in that example are placeholders from a prior year — replace every
         }).join('');
     }
 
+    // ---- Where the tax comes from, by type of payment (2026-12-30) ----
+    // Tax is charged on a person's total income, never on one kind of payment, so no line here is a tax the government
+    // levies on that money alone. This splits the tax the plan already paid in proportion to the taxable income each kind
+    // of money brought that year, using that year's own tax and taxable income. Nothing is re-simulated and nothing is
+    // reordered: a dollar from any of these sources carries the same share of the year's tax. TFSA money is left out
+    // because it brings no taxable income, and the OAS payback is kept apart because it is a benefit recovery.
+    function taxByPaymentParts(r, rules) {
+        const src = [
+            ['QPP / CPP', r.qppInc || r.cppInc || 0],
+            ['OAS', r.oasIncGross || 0],
+            ['Pension income', r.pensionInc || 0],
+            ['Other income', r.otherInc || 0],
+            ['RRSP and RRIF withdrawals', (r.rrspDraw || 0) + (r.rrifDraw || 0) + (r.rlifUnlockedDraw || 0)],
+            ['LIF / LIRA withdrawals', r.liraDraw || 0],
+            ['FTQ fund', r.ftqDraw || 0]
+        ];
+        const known = src.reduce((s, x) => s + x[1], 0);
+        const base = r.splitBase || 0;
+        if (base - known > 1) src.push(['Non-registered savings and other taxable income', base - known]);
+        // The rate comes from the income the lines actually cover, so a deduction that pulls taxable income below the
+        // sources listed (the age amount, for one) cannot make the lines add up to more tax than was paid.
+        const covered = Math.max(base, known);
+        const rate = covered > 0 ? (r.taxPaid || 0) / covered : 0;
+        return src.filter(x => x[1] > 1).map(x => ({ label: x[0], amount: x[1], tax: x[1] * rate }));
+    }
+    function taxByPaymentHtml(rows, p, rules) {
+        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
+        if (!rs.length) return '';
+        const acc = {};
+        rs.forEach(r => taxByPaymentParts(r, rules).forEach(o => {
+            const a = acc[o.label] = acc[o.label] || { amount: 0, tax: 0 };
+            a.amount += o.amount; a.tax += o.tax;
+        }));
+        const items = Object.keys(acc).map(k => ({ label: k, amount: acc[k].amount, tax: acc[k].tax })).sort((a, b) => b.tax - a.tax);
+        const totTax = items.reduce((s, x) => s + x.tax, 0);
+        const totAmt = items.reduce((s, x) => s + x.amount, 0);
+        const claw = rs.reduce((s, r) => s + (r.clawback || 0), 0);
+        if (!items.length) return '';
+        const pc = v => totTax > 0 ? Math.round(v / totTax * 100) : 0;
+        const rateTxt = v => totAmt > 0 ? (v / totAmt * 100).toFixed(1) + '%' : '-';
+        return '<div class="chart-card" id="taxByPayment"><h3>Where your income tax comes from</h3>' +
+            '<p class="chart-note">Each kind of money you receive over the plan, and the share of your income tax it carries. Your tax is charged on your total income, not on one kind of payment, so this splits the tax you actually pay in proportion to the taxable income each kind brings: a dollar from any of them carries the same share. Over the whole plan that is ' + rateTxt(totTax) + ' of taxable income. TFSA withdrawals are left out because they bring none.</p>' +
+            '<table class="tax-by-type"><thead><tr><th>Type of payment</th><th>Received (taxable)</th><th>Income tax</th><th>Share of tax</th></tr></thead><tbody>' +
+            items.map(x => '<tr><td>' + x.label + '</td><td>' + fmtNum(x.amount) + '</td><td>' + fmtNum(x.tax) + '</td><td>' + pc(x.tax) + '%</td></tr>').join('') +
+            '<tr class="tot"><td>All income tax</td><td>' + fmtNum(totAmt) + '</td><td>' + fmtNum(totTax) + '</td><td>100%</td></tr>' +
+            (claw > 0.5 ? '<tr class="claw"><td>OAS paid back (a benefit recovery, not income tax)</td><td></td><td>' + fmtNum(claw) + '</td><td></td></tr>' : '') +
+            '</tbody></table>' +
+            '<p class="chart-note">In a couple, each person\'s own return is counted on its own.</p></div>';
+    }
     // Bar chart for the results top: one stacked bar per year, one colour per account you withdraw from that year,
     // the year's total above the bar. Wider than the screen on purpose: it scrolls sideways (bars keep a readable width).
     const WD_COLORS = { rrsp: '#2563eb', rrif: '#1e3a8a', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
@@ -8568,6 +8617,7 @@ The numbers in that example are placeholders from a prior year — replace every
             '<p class="chart-note">All accounts together, each year end (' + dollars + ').</p></div>' +
             retCalendarHtml(p, qppAge, oasAge) +
             incomeMixHtml(rows, p) +
+            taxByPaymentHtml(rows, p, taxRules) +
             askAiHtml(rows, p, qppAge, oasAge, { mc: mc, shortAge: short ? shortfall.age : 0, estate: estate, endBal: endBal, dollars: dollars }) +
             estateCardHtml(te, estate, dollars) +
             careCardHtml(rows, p);
@@ -9645,6 +9695,7 @@ The numbers in that example are placeholders from a prior year — replace every
 </script>
 
 <style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="taxByTypeCss">.tax-by-type{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.tax-by-type th{text-align:left;color:#475569;font-weight:700;border-bottom:1px solid #cbd5e1;padding:6px 4px}.tax-by-type td{padding:6px 4px;border-bottom:1px solid #e2e8f0;color:#1e293b}.tax-by-type th:nth-child(n+2),.tax-by-type td:nth-child(n+2){text-align:right;white-space:nowrap}.tax-by-type tr.tot td{font-weight:800;border-top:2px solid #94a3b8;border-bottom:none}.tax-by-type tr.claw td{color:#b45309;font-size:12px;border-bottom:none}</style>
 <style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
 <style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
 <script id="autoAgeJs">
