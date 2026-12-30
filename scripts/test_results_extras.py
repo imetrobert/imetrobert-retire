@@ -18,6 +18,8 @@ with sync_playwright() as pw:
                 "s('currentAge', 58); s('targetAge', 62); s('lifeExpectancy', 92); s('currentRrsp', 612345); s('currentTfsa', 90000);"
                 "s('spendAmount', 5000); s('optimizerMode', 'manual'); s(g, 65); s('oasStartAge', 67); }", gov)
     pg.evaluate("calculateRetirementPlan()")
+    na = pg.evaluate("() => { const el = document.querySelector('.next-actions .na-detail'); return el ? el.textContent : ''; }")
+    if 'not extra actions' not in na: fails.append('the Next on your list card does not say it is the detail of that year\'s row')
     for cid in ('retCalendar', 'incomeMix', 'askAi', 'estateCard'):
         if not pg.evaluate("(i) => !!document.getElementById(i)", cid): fails.append('card #%s is missing from the results' % cid)
     txt = pg.evaluate("window._askAiText || ''")

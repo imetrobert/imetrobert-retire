@@ -107,6 +107,9 @@ def step2_layout(markup, min_cards=15):
         out.append(f'only {len(cards)} account cards inside Step 2 (expected at least {min_cards}): a card fell out of the step')
     if not nav:
         out.append('the step nav is not inside Step 2: the step closes before its cards do')
+    card_ids = [c['id'] or '' for c in cards]
+    if 'movesCard' in card_ids and card_ids[-1] != 'movesCard':
+        out.append('the information-only "Moves between accounts" card is not the last card in Step 2')
     return out
 
 if raw.find('Step 2 of 3') < 0 or raw.find('Step 3 of 3') < raw.find('Step 2 of 3'):
