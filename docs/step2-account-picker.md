@@ -16,7 +16,8 @@ of Step 2's accounts, not a description of what is live. Nothing here goes on ma
 5. RESP is not listed at all: it is the children's school money, not retirement money.
 6. LIRA and LIF are separate boxes and cards, and so are RRSP and RRIF, and RLIF is on its own. A LIRA is parked and cannot
    be drawn; a LIF pays a yearly minimum and maximum. The planner still tells him when to convert one into the other.
-7. A group RRSP or a DPSP goes in the RRSP card: both are taxed as income when withdrawn and neither is locked in.
+7. A DPSP gets its own box and card, like every other type. A group RRSP is not a separate type: it is an RRSP, so it is entered in
+   the RRSP card, and the picker says so.
 8. Nothing goes live without his "approved" on a before/after, and every change arrives as ONE change file.
 
 ## Account list to show in the picker (Quebec), with modelling status
@@ -28,7 +29,7 @@ Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's 
 RRSP); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
 Listed but not modelled yet: FHSA - see the correction below.
 Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
-RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA).
+RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
 
 ### FHSA correction (important)
 Revenu Québec line 215 lets an FHSA contribution be deducted in Quebec: the provincial deduction equals the amount deducted
@@ -59,7 +60,8 @@ as its own account, not as a TFSA.
 2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
    optional panel and showing in the picker card.
 3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
-   Fondaction, CRCD, DPSP). CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
+   Fondaction, CRCD, DPSP - each its own box, per requirements 4 and 7). A DPSP is an employer profit-sharing plan: payments are taxed as
+   income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
    capital gains, with their own Quebec credit - do not fold it into FTQ.
 4. FHSA as its own pass, then the picker row ungreys.
 5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with

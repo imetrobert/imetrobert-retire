@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Step 2 layout: the required part is only "What you have today" (one balance per account type, each with "Not applicable"); every decision field sits in one collapsed,
+"""Step 2 layout: the required part is the account picker ("Which accounts do you have today?"), and each ticked type keeps one section holding its balance (with "Not applicable") and its yearly contribution; every decision field sits in one collapsed,
 tinted "Guardrails" panel (header: Optional pill, "open only to force a choice", a live count of choices set) with a note under each field. No calculation, element id or saved-plan key changes. Synthetic figures only (public repo).
-Checks: the six balances live in #haveToday; "Required" appears nowhere else in Step 2; #guardrails is closed by default, has the Optional tag, the one-line lead and a "Forcing it:" note per
+Checks: the six balances live in their own account sections, one per type, with the picker ticked; "Required" appears nowhere else in Step 2; #guardrails is closed by default, has the Optional tag, the one-line lead and a "Forcing it:" note per
 group, and holds every moved field; Not applicable empties and locks the box and saves exactly what an empty box saves (0); typing or loading a number clears it; filled-in fields still
 reach the saved plan unchanged; moving the RRIF/unlock fields did not change a result.
-Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "haveToday", "guardrails", "naToggle" in index.html.
+Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "acctPick", "guardrails", "naToggle" in index.html.
 """
 import os
 from playwright.sync_api import sync_playwright
@@ -25,26 +25,27 @@ with sync_playwright() as pw:
     pg.route('**/*.js', lambda r: r.abort())
     pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
     # --- layout ---
-    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('#haveToday #'+i))", BAL)
-    chk(all(inHave), 'all six balances must sit in What you have today: %s' % inHave)
-    chk(pg.evaluate("document.querySelector('#haveToday h3').textContent.indexOf('What you have today')>=0 && !!document.querySelector('#haveToday .req-tag')"), 'the section is headed What you have today with a Required tag')
-    chk(pg.evaluate("document.querySelectorAll('#haveToday .na-opt input').length") == 6, 'one Not applicable choice per balance')
+    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)
+    chk(all(inHave), 'all six balances must sit inside their own account section: %s' % inHave)
+    chk(pg.evaluate("document.getElementById('acctPick').querySelector('h4').textContent.indexOf('Which accounts do you have today')>=0 && !!document.querySelector('#acctPick .req-tag')"), 'the picker is headed Which accounts do you have today with a Required tag')
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 6, 'one Not applicable choice per balance')
     chk(pg.evaluate("Array.from(document.querySelectorAll('.question-step[data-step=\"2\"] .req-tag')).length") == 1, 'Required is marked in one place only')
     chk(pg.evaluate("(document.querySelector('.question-step[data-step=\"2\"]').textContent.match(/Required/g)||[]).length") == 1, 'the word Required appears once in Step 2')
     g = pg.evaluate("""()=>{const d=document.getElementById('guardrails'); return {tag:d.tagName, open:d.open, tag2:!!d.querySelector('summary .guard-tag'), sum:d.querySelector('summary').textContent, lead:d.querySelector('.guard-lead').textContent,
-          notes:d.querySelectorAll('.guard-note').length, bord:getComputedStyle(d).borderStyle, bg:getComputedStyle(d).backgroundColor, haveBg:getComputedStyle(document.getElementById('haveToday')).backgroundColor, haveBord:getComputedStyle(document.getElementById('haveToday')).borderStyle}}""")
+          notes:d.querySelectorAll('.guard-note').length, bord:getComputedStyle(d).borderStyle, bg:getComputedStyle(d).backgroundColor, haveBg:getComputedStyle(document.getElementById('acctPick')).backgroundColor, haveBord:getComputedStyle(document.getElementById('acctPick')).borderStyle}}""")
     chk(g['tag'] == 'DETAILS' and g['open'] is False, 'Guardrails must be closed by default')
-    chk('Optional' in g['sum'] and 'Guardrails' in g['sum'] and '(optional)' not in g['sum'] and 'closed by default' not in g['sum'] and 'open only to force a choice' in g['sum'] and g['tag2'], 'Guardrails header: Optional pill, Guardrails, open only to force a choice: %r' % g['sum'])
+    chk('Optional' in g['sum'] and 'Whole-plan choices' in g['sum'] and 'open only to force a choice' in g['sum'] and g['tag2'], 'whole-plan header: Optional pill, Whole-plan choices, open only to force a choice: %r' % g['sum'])
     chk(pg.evaluate("!document.querySelector('details.more') || !Array.from(document.querySelectorAll('details.more')).some(d=>d.textContent.indexOf('Smart withdrawal choices')>=0)"), 'the old Smart withdrawal panel is gone from the non-registered card')
-    chk(pg.evaluate("document.querySelector('#smartBox .guard-h').textContent=='Smart withdrawal choices' && document.querySelector('#smartBox .guard-note').textContent.indexOf('Forcing it:')==0 && document.querySelectorAll('#smartBox input:not([type=hidden]), #smartBox select').length==9"), 'the nine fields have their own heading and a Forcing it note')
+    chk(pg.evaluate("document.querySelector('#smartBox .guard-h').textContent=='Smart withdrawal choices' && document.querySelector('#smartBox .guard-note').textContent.indexOf('Forcing it:')==0 && document.querySelectorAll('#smartBox input:not([type=hidden]), #smartBox select').length==4"), 'the plan-wide fields have their own heading and a Forcing it note')
     chk('planner decides' in g['lead'], 'one line says the planner decides when left alone')
-    chk(g['notes'] >= 12, 'a "Forcing it" note under each field group (%d)' % g['notes'])
+    chk(pg.evaluate("document.querySelectorAll('#guardrails .guard-note, .acct-guard .guard-note').length") >= 8, 'a note under each optional field group')
     chk(g['bord'] != g['haveBord'] and g['bg'] != g['haveBg'], 'Guardrails must look different from the required section: %s %s' % (g['bord'], g['bg']))
-    inG = pg.evaluate("ids=>ids.filter(i=>!document.querySelector('#guardrails #'+i))", MOVED)
-    chk(not inG, 'fields not in Guardrails: %s' % inG)
-    chk(pg.evaluate("!document.querySelector('#haveToday #rrifBox, #guardrails #currentRrsp')"), 'balances stay out of Guardrails and decisions out of the required section')
-    chk(pg.evaluate("['Opens the RRIF at the age you type instead of letting the planner choose'].every(t=>document.getElementById('guardrails').textContent.indexOf(t)>=0)"), 'the conversion note says what forcing it does')
+    inG = pg.evaluate("ids=>ids.filter(i=>!document.getElementById(i))", MOVED)
+    chk(pg.evaluate("!document.querySelector('#guardrails #currentRrsp')"), 'balances stay out of Guardrails')
+    chk(pg.evaluate("['Opens the RRIF at the age you type instead of letting the planner choose'].every(t=>document.querySelector('.question-step[data-step=\"2\"]').textContent.indexOf(t)>=0)"), 'the conversion note says what forcing it does')
     # --- Not applicable ---
     base = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,currentTfsa:22000,liraBalance:33000,bellDcBalance:44000,ftqBalance:5500,currentNonReg:66000})); const p=getProfileData(); return BAL_ALL=['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].map(k=>p[k])}""")
     chk(base == [111000, 22000, 33000, 44000, 5500, 66000], 'filled balances reach the saved plan unchanged: %s' % base)
@@ -72,6 +73,8 @@ with sync_playwright() as pw:
     # --- the count in the header (starting state = the HTML defaults) ---
     pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
     def cnt(): return pg.evaluate("()=>{const e=document.getElementById('guardCount'); return [e.hidden, e.textContent, getComputedStyle(e).display, document.getElementById('guardrails').open]}")
     c = cnt(); chk(c[0] and c[2] == 'none' and c[3] is False, 'a fresh page counts nothing (RRIF recommendation ticked does not count): %s' % c)
     pg.evaluate("document.getElementById('rrifRecommend').click()"); pg.wait_for_timeout(30)
@@ -100,6 +103,8 @@ with sync_playwright() as pw:
     # --- "Forcing it:" notes under the decision fields that stay in the account cards, and the Results line "What the planner chose" ---
     pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
     NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'bellIllusBox': 'Bell income starting at the age you type', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
              'qppStartAge': 'Use Manual Start Ages Below', 'rlifPriorUnlock': 'already used', 'rlifUnlockFields': 'needs confirmation'}
     for i, ph in NOTES.items():

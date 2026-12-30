@@ -252,7 +252,7 @@ def main():
             chk(b['ok'] and b['bri']['hasBell'] and not b['bri']['elected'] and b['saved'][2] == 300000, 'Bell (%s): ledger/flags/saved %s %s' % (tag, b['problems'], b['saved']))
         be = jm(dict(BD, bellExitDate='2020-01-01', bellIncomeElection='on'))
         chk(be['bri']['elected'] and 'Not modelled' in be['bri']['reason'] and '14.8' in be['bri']['reason'] and 'still need confirmation' in be['bri']['reason'] and 'not for an external LIF or RLIF' in be['bri']['reason'] and 'Registered Plans technical manual' in be['bri']['reason'] and 'as you cited' not in be['bri']['reason'] and all(x['dB'] == 0 for x in be['rows']), 'Bell Retirement Income election: not flagged Not modelled or paid out')
-        chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('details.guardrails').textContent"), 'Bell Retirement Income is not visible as a named option')
+        chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('.asset-row').textContent"), 'Bell Retirement Income is not visible as a named option')
         # a valid conditional external transfer still works and is labelled Scenario only, never confirmed available
         cx = run(dict(ROUTE, rlifDest='rrif:new', currentAge=64, targetAge=64, rlifUnlockAge=64, rlifUnlockAgeEntered=64, bellExitDate='%d-01-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y, spendAmount=100))
         chk(len(moved(cx)) == 2 and cx['status'] == 'confirm' and 'Scenario only' in cx['label'] and cx['ok'], 'conditional external transfer %s %s' % (moved(cx), cx['label']))
