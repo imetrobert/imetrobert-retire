@@ -12,7 +12,7 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
 - part 2: lines 300-432 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/account.js.part2.txt
   showChecking, devState, closePanel, say, openPanel, render, name, openPlan, signOutDialog, finish, welcome, refreshMenu, hookMenu, unlocked, boot
 
-## index.html (844 KB, 10004 lines)
+## index.html (847 KB, 10039 lines)
 
 - part 1: lines 1-258 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part1.txt
 - part 2: lines 259-555 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part2.txt
@@ -67,14 +67,16 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   flip, careCredit, careCardHtml, inc70, money, careResultHtml, oasPartial, oasFromYears, planSummaryHtml, has, hsActive, hsAgeEff, hsNum, hsNetProceeds, hsCostDelta, hsMode, hsProfile, hsLoad, set, hsMoney, hsSummary, hsUi, hsCardNote, mcSetJudge, plannerChoseLine, row, locked, renderResultsUi, infl, sumRows (+7 more)
 - part 30: lines 8618-8904 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part30.txt
   hhShareEvents, hhIsCouple, hhEsc, hhLabel, hhClone, hhPick, hhStrip, hhBlank, hhFromLegacy, hhEnsureSpouse, getProfileData, populateForm, hhOnMode, hhNameInput, hhUi, hhSwitch, hhCap, sav, hhShares, hhExpenseShare, hhMk, hhPlanProfiles, hhPlanFor, hhNeedSpouse, calculateRetirementPlan, hhCalculate, hhRunFixed, hhTaxSum, hhSplitPensions, seed (+9 more)
-- part 31: lines 8905-9143 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part31.txt
-  hhSetRoll, hhRollBlock, hhSiblings, hhShowView, hhSetSplit, hhBal, hhRenderHouse, fmt, take, acc, gov, cell, need, net, tax, stat, endTot, hhOptimizeSplit, hhRecommendSplit, hhPctClamp, hhOptimizeEvents, hhRecommendEvents, hhExpPctInput, fill, hhOpenSharedExp, hhChooseAges, expState, expMult, expFreqOf, expTotal (+1 more)
-- part 32: lines 9144-9414 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part32.txt
-  expShareMode, expSpend, expDefFreq, expSetAllFreq, expSetAll, expMoney, expLoad, expSync, expStop, buildExpSheet, openExpenses, closeExp, expCancel, expToEvents, expPasteRows, expAddRow, expRender, expUpdateTotal, expCommit, leanFrac, leanOnNow, leanPctNow, leanHasNum, leanExpTotal, leanCheck, leanFlagHtml, leanUi, leanFillSaved, leanFillDraft, leanSheetUpdate (+4 more)
-- part 33: lines 9415-9739 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part33.txt
-  oiRange, oiClean, oiMoney, oiDeclared, oiTotal, oiSummary, oiLoad, oiUi, oiStop, buildOiSheet, openOtherIncome, closeOi, oiCancel, oiFill, oiRender, oiUpdateTotal, oiCommit, showInfo, closeInfo, initInfoNotes, txt, initUi, sync, money, flatOf, ctx, sim, shortAge, metrics, lastsTxt (+5 more)
-- part 34: lines 9740-10004 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part34.txt
-  lockedBal, routeWhy, legacyBlock, usesUnlock, usesBell, bellXfers, mvTxt, savedList, sideOf, lasts, est, spend, onePageHtml, infl, cleanup, applySize, set
+- part 31: lines 8905-9167 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part31.txt
+  hhSetRoll, hhRollBlock, hhSiblings, hhShowView, hhSetSplit, hhBal, hhAdviceHtml, shortOf, hhRenderHouse, fmt, take, acc, gov, cell, need, net, tax, stat, endTot, hhOptimizeSplit, hhRecommendSplit, hhPctClamp, hhOptimizeEvents, hhRecommendEvents, hhExpPctInput, fill, hhOpenSharedExp, hhChooseAges
+- part 32: lines 9168-9423 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part32.txt
+  expState, expMult, expFreqOf, expTotal, expClean, expShareMode, expSpend, expDefFreq, expSetAllFreq, expSetAll, expMoney, expLoad, expSync, expStop, buildExpSheet, openExpenses, closeExp, expCancel, expToEvents, expPasteRows, expAddRow, expRender, expUpdateTotal, expCommit, leanFrac, leanOnNow, leanPctNow, leanHasNum, leanExpTotal, leanCheck (+8 more)
+- part 33: lines 9424-9714 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part33.txt
+  leanRender, oiRange, oiClean, oiMoney, oiDeclared, oiTotal, oiSummary, oiLoad, oiUi, oiStop, buildOiSheet, openOtherIncome, closeOi, oiCancel, oiFill, oiRender, oiUpdateTotal, oiCommit, showInfo, closeInfo, initInfoNotes, txt, initUi, sync, money, flatOf, ctx, sim, shortAge, metrics (+5 more)
+- part 34: lines 9715-9968 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part34.txt
+  unit, lockedBal, routeWhy, legacyBlock, usesUnlock, usesBell, bellXfers, mvTxt, savedList, sideOf, lasts, est, spend, onePageHtml, infl
+- part 35: lines 9969-10039 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part35.txt
+  cleanup, applySize, set
 
 ## scripts/test_bell_illustration.py (42 KB, 326 lines)
 
