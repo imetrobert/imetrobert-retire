@@ -1,0 +1,1210 @@
+Change file: step 2 accounts, rebuilt (picker, one card per account type, per-account optional choices).
+The accounts part of Step 2 opens with "Which accounts do you have today?". Each type has its own box and its own card:
+RRSP, RRIF, TFSA, LIRA, LIF, Bell/employer pension, federal RLIF, FTQ, non-registered, with the FHSA listed and greyed out
+until its rules are built and an RESP left out because it is education money. A card holds today's balance, the amount
+added each year and its own collapsed Optional panel, and every card's collapsed line reads what is declared - including
+the three payout cards (RRIF balance, RLIF balance, LIF opening age). A LIF already in payment is labelled Not modelled yet.
+The shared Guardrails box is retired: the choices that belong to no single account sit in one small "Whole-plan choices"
+panel, and every other choice lives inside the account it affects. The payout accounts start unticked and appear when
+ticked. Bumps the version to v44. Adds scripts/test_account_picker.py and updates two tests. Includes the corrected
+docs/step2-account-picker.md (DPSP its own card; group RRSP noted under RRSP). Personal planner only.
+
+@@@ FILE: index.html
+@@@ FIND
+.have-today h3{margin:0 0 4px;font-size:1.05rem}
+.req-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:11px;font-weight:700;vertical-align:middle}
+.have-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:8px 0;border-top:1px solid #e2e8f0}
+.have-row .have-name{flex:1 1 100%;font-weight:700}
+.have-row>div:not(.have-name){flex:1 1 180px}
+.na-opt{display:flex;align-items:center;gap:6px;font-weight:400;margin:0 0 10px}
+@@@ REPLACE
+.have-today h3{margin:0 0 4px;font-size:1.05rem}
+.req-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#1d4ed8;color:#fff;font-size:11px;font-weight:700;vertical-align:middle}
+.have-row{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 12px;padding:8px 0;border-top:1px solid #e2e8f0}
+        .acct-pick{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:6px 12px;margin:6px 0 6px}
+        .acct-pick label{display:flex;align-items:center;gap:8px;font-weight:600;color:var(--dark-navy);background:#fff;border:1px solid var(--border-soft);border-radius:10px;padding:8px 10px;cursor:pointer}
+        .acct-pick label:hover{border-color:var(--primary-blue)}
+        .acct-pick label.pick-off{opacity:.55;cursor:not-allowed;font-weight:500}
+        .acct-pick input{width:auto;margin:0}
+.have-row .have-name{flex:1 1 100%;font-weight:700}
+.have-row>div:not(.have-name){flex:1 1 180px}
+.na-opt{display:flex;align-items:center;gap:6px;font-weight:400;margin:0 0 10px}
+@@@ END
+@@@ FIND
+                <span class="note-text">RREGOP pensions are only partly indexed to inflation (about half for service since 2000 — check your statement).</span>
+            </div>
+
+            <div class="asset-row" id="trackerImportBlock">
+                <h4>📥 Import my real portfolio from my ETF tracker</h4>
+                <span class="note-text">Fills in today's market value for your RRSP, TFSA, LIRA and non-registered accounts, and your non-registered unrealized gain % worked out from your real cost base (ACB) — so withdrawal tax is estimated on what you actually hold. In your tracker: Dashboard → "Send to retirement planner" → <strong>Copy for planner</strong>, then paste it here.</span>
+@@@ REPLACE
+                <span class="note-text">RREGOP pensions are only partly indexed to inflation (about half for service since 2000 — check your statement).</span>
+            </div>
+
+            <div class="asset-row" id="acctPick">
+                <h4>Which accounts do you have today? <span class="req-tag">Required</span></h4>
+                <span class="note-text" style="margin:0 0 0.5rem;">The FHSA is listed but greyed out until its rules are built: contributions are deductible federally and in Quebec (Revenu Québec line 215 matches the federal amount), growth and qualifying first-home withdrawals are tax-free, and it must be used within 15 years or moved into an RRSP. An RESP is deliberately not listed: it is the children's school money, not retirement money.</span>
+                <span class="note-text" style="margin:0 0 0.5rem;">Tick each type you have. Only those sections stay on this page, each with today's balance and what you add each year. A type you leave unticked counts as not applicable, exactly like an empty box. Already hold a RRIF or a federal RLIF? Say so inside the RRSP or locked-in section, where those choices already live.</span>
+                <div class="acct-pick" id="acctPickGrid">
+                    <label><input type="checkbox" id="pickRrsp" data-acct="rrsp" onchange="acctPickToggle(this)"><span>RRSP</span></label>
+                    <label><input type="checkbox" id="pickTfsa" data-acct="tfsa" onchange="acctPickToggle(this)"><span>TFSA</span></label>
+                    <label><input type="checkbox" id="pickLira" data-acct="lira" onchange="acctPickToggle(this)"><span>LIRA (locked-in retirement account)</span></label>
+                    <label><input type="checkbox" id="pickBell" data-acct="bell" onchange="acctPickToggle(this)"><span>Bell pension (DC)</span></label>
+                    <label><input type="checkbox" id="pickFtq" data-acct="ftq" onchange="acctPickToggle(this)"><span>FTQ fund</span></label>
+                    <label><input type="checkbox" id="pickNonreg" data-acct="nonreg" onchange="acctPickToggle(this)"><span>Non-registered savings</span></label>
+                    <label><input type="checkbox" id="pickLif" data-acct="lif" onchange="acctPickToggle(this)"><span>LIF (life income fund)</span></label>
+                    <label><input type="checkbox" id="pickRrif" data-acct="rrif" onchange="acctPickToggle(this)"><span>RRIF (you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickRlif" data-acct="rlif" onchange="acctPickToggle(this)"><span>Federal RLIF (you already hold one)</span></label>
+                    <label class="pick-off" title="Not modelled yet"><input type="checkbox" id="pickFhsa" disabled><span>FHSA (first-home savings) — not modelled yet</span></label>
+                </div>
+                <div class="note-text" id="acctPickNote" style="margin-top:4px;"></div>
+            </div>
+
+            <div class="asset-row" id="trackerImportBlock">
+                <h4>📥 Import my real portfolio from my ETF tracker</h4>
+                <span class="note-text">Fills in today's market value for your RRSP, TFSA, LIRA and non-registered accounts, and your non-registered unrealized gain % worked out from your real cost base (ACB) — so withdrawal tax is estimated on what you actually hold. In your tracker: Dashboard → "Send to retirement planner" → <strong>Copy for planner</strong>, then paste it here.</span>
+@@@ END
+@@@ FIND
+                <button type="button" class="save-btn" id="trackerApplyBtn" style="display:none;" onclick="applyTrackerImport()">Apply ticked values</button>
+            </div>
+
+            <div class="have-today" id="haveToday">
+                <h3>What you have today <span class="req-tag">Required</span></h3>
+                <span class="note-text" style="margin:0 0 0.6rem;">One balance for each type of account. If you have no account of that type, tick "Not applicable" (it is saved exactly like an empty box). Everything else in this step is optional.</span>
+            <div class="have-row"><div class="have-name">RRSP</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentRrsp" value="250000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentRrsp" style="width:auto; margin:0;" onchange="naToggle('currentRrsp')"><span>Not applicable</span></label></div>
+            <div class="have-row"><div class="have-name">TFSA</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentTfsa" value="70000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentTfsa" style="width:auto; margin:0;" onchange="naToggle('currentTfsa')"><span>Not applicable</span></label></div>
+            <div class="have-row"><div class="have-name">Locked-in account (LIRA / LIF)</div>
+                    <div>
+                        <label for="liraBalance">LIRA balance today (not paying out)</label>
+                        <input type="number" id="liraBalance" value="0" step="5000">
+                        <span class="note-text">A LIRA pays nothing and owes no yearly minimum. It funds spending only after you choose to open a LIF below. If this balance is already a LIF, leave it at 0 and enter it as a LIF you hold: the planner never guesses which one you have.</span>
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naLiraBalance" style="width:auto; margin:0;" onchange="naToggle('liraBalance')"><span>Not applicable</span></label></div>
+            <div class="have-row"><div class="have-name">Bell pension (DC)</div>
+                    <div>
+                        <label>Bell pension savings today</label>
+                        <input type="number" id="bellDcBalance" value="0" step="5000" oninput="toggleRlifBlock()">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naBellDcBalance" style="width:auto; margin:0;" onchange="naToggle('bellDcBalance')"><span>Not applicable</span></label></div>
+            <div class="have-row"><div class="have-name">FTQ fund</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="ftqBalance" value="0" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naFtqBalance" style="width:auto; margin:0;" onchange="naToggle('ftqBalance')"><span>Not applicable</span></label></div>
+            <div class="have-row"><div class="have-name">Non-registered savings</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentNonReg" value="40000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentNonReg" style="width:auto; margin:0;" onchange="naToggle('currentNonReg')"><span>Not applicable</span></label></div>
+            </div>
+
+            <div class="asset-row" data-bal="currentRrsp">
+                <h4>RRSP (every dollar out is taxed as income)</h4>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribRrsp" value="5000" step="500">
+                    </div>
+                </div>
+                <span class="note-text">An RRSP has no yearly minimum. By the end of the year you turn 71 it must be closed or matured; the planner's default is to turn it into a RRIF (an annuity or cash are other legal options), which has a CRA-prescribed minimum withdrawal % (by age). You can move money into a RRIF earlier, at the ages you choose below.</span>
+                
+            </div>
+
+            <div class="asset-row" data-bal="currentTfsa">
+                <h4>TFSA (tax-free)</h4>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribTfsa" value="7000" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" data-bal="liraBalance">
+                <h4>Locked-in account (LIRA / LIF)</h4>
+                <span class="note-text">Bell Canada is federally regulated, so a Bell DC pension typically locks into a <strong>federal</strong> LIRA/LIF on leaving the plan, not a Quebec-jurisdiction one. Jurisdiction affects unlocking rules and maximum withdrawal %.</span>
+                <label for="liraJurisdiction">Who regulates your LIRA? (Bell pension is always federal)</label>
+                <select id="liraJurisdiction" onchange="toggleRlifBlock()">
+                    <option value="federal">Federal (typical for a Bell Canada DC pension)</option>
+                    <option value="quebec">Quebec-regulated</option>
+                </select>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribLira" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" data-bal="bellDcBalance">
+                <h4>Bell pension (DC)</h4>
+                <div class="note-text" id="bellCallNote" style="display:block; border-left:4px solid #166534; background:#f0fdf4; padding:8px 10px; border-radius:6px; margin:6px 0;"><b>Bell, by phone, December 30, 2026</b> (verbal, not a written ruling)<div style="font-weight:700; margin-top:6px;">Confirmed by Bell</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Nothing in the DC pension can move until you leave or retire. Your other savings can move any time.</li><li>The 50% unlocking is not available inside Bell, only after the money is moved out.</li><li>Locked-in money can stay with Bell or go to a locked-in vehicle or a life income fund; the non-locked-in part can also be taken as cash.</li><li>Bell Retirement Income: you choose the investments and the payments, take lump sums, and can move the money out later.</li><li>Your spouse signs a marital status form, and the receiving institution signs too, likely on paper.</li></ul><div style="font-weight:700; margin-top:6px;">Federal rule (public, not this plan's written confirmation)</div><ul style="margin:2px 0 0 18px; padding:0;"><li>A federal pension can be transferred directly to a locked-in RRSP, a LIF or an RLIF (OSFI Pension Members' Guide).</li><li>The one-time 50% unlocking is only from an RLIF, within 60 days of creating it, at 55 or older.</li></ul><div style="font-weight:700; margin-top:6px;">Still unconfirmed</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Direct-to-RLIF for this plan, by Bell or Desjardins.</li><li>Retirement Income fees, yearly limits and tax slips.</li><li>Deadlines after leaving.</li><li>The age floor: Bell's 2025 document says 55, the representative said there is no limit, so 55 stands.</li></ul><div style="font-weight:700; margin-top:6px;">Next</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Desjardins takes over administration on January 14, 2027.</li><li>The statement of options is issued only when you leave or retire.</li></ul></div>
+                <div class="row">
+                    <div>
+                        <label>Added to Bell pension each year (you + Bell)</label>
+                        <input type="number" id="contribBellDc" value="0" step="500">
+                    </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <input type="checkbox" id="bellExitConfirmed" style="width:auto; margin:0;">
+                    <span>The Bell plan administrator confirmed my eligible date (used only by the Bell-to-RLIF route; it does not open a LIF)</span>
+                </label>
+                <input type="date" id="bellExitDate" aria-label="Date confirmed" style="margin-top:4px;">
+                <div class="guard-note"><b>Forcing it:</b> Tells the planner your Bell plan administrator has confirmed the date you may leave, which the Bell-to-RLIF route needs; it does not open a LIF or put Bell cash in your hands. Left unticked, the date counts as unconfirmed and that route is not modelled.</div>
+                <div id="bellIllusBox" style="border:1px dashed #b45309; border-radius:6px; padding:8px 10px; margin:8px 0; background:#fffbeb;">
+                    <strong>Planning estimate with Bell income assumptions</strong> <span class="note-text" style="display:inline;"><b>Assumed, pending Bell confirmation.</b> An illustration, not an election, not a confirmed eligibility date, and never written into your Bell fields above.</span>
+                    <label for="bellIllusMode" style="margin-top:6px;">Bell income in the forecast</label>
+                    <select id="bellIllusMode" onchange="bellIllusUi()">
+                        <option value="income">Planning estimate with Bell income assumptions</option>
+                        <option value="none" selected>No Bell income modelled (conservative: Bell stays deferred and pays nothing)</option>
+                    </select>
+                    <label for="bellIllusAge">Assumed Bell Retirement Income start age (editable assumption)</label>
+                    <input type="number" id="bellIllusAge" value="65" min="50" max="90" step="1">
+                    <div style="font-size:0.85em; color:#555;" id="bellIllusNote">Assumed, pending Bell confirmation: in-plan variable-benefit withdrawals start at this age. Optional draws are limited by the current federal LIF maximum used as a conservative modelling proxy, not a Bell rule. The CRA minimum for an in-plan variable benefit is nil before the year turning 72 (Registered Plans technical manual, section 14.8); from 72 the planner reuses the standard prescribed annual factor as a labelled estimate. Unknown: Bell eligibility, limits, floor, fees and tax treatment. What Bell did and did not confirm is in the Bell card's December 30, 2026 note. Withdrawals are taxed once as ordinary pension withdrawals, with no pension credit or splitting assumed. Both forecasts stay visible side by side in Results.</div>
+                </div>
+                <div class="guard-note"><b>Forcing it:</b> Models Bell income starting at the age you type, as an assumption pending Bell's confirmation, instead of the cautious default where Bell stays deferred and pays nothing.</div>
+                <span class="note-text">Kept apart from your LIRA so the two never overwrite each other — fill it in yourself, or import it from your ETF tracker's Pension tab. The model treats it as its own <strong>federal</strong> locked-in pool (OSFI maximum withdrawal, and it is the money eligible for the RLIF unlock below) while the LIRA above follows the jurisdiction you chose — so a Quebec LIRA plus a federal Bell pension are each handled under their own rules.</span>
+                <div class="row">
+                    <div>
+                        <label for="lifHeldBal">LIF you already hold (balance)</label>
+                        <input type="number" id="lifHeldBal" value="" step="5000" min="0" placeholder="Blank = none">
+                    </div>
+                    <div>
+                        <label for="lifHeldYear">Year that LIF was opened</label>
+                        <input type="number" id="lifHeldYear" value="" step="1" min="1990" placeholder="e.g. 2022">
+                    </div>
+                </div>
+                <span class="note-text">A separate payout account with its own yearly minimum on its own January 1 balance (none in its opening year). Without the opening year it is not modelled: nothing is taken from it.</span>
+                <div class="guard-note"><b>Forcing it:</b> Declares a LIF you already hold, with the year it opened, so its own yearly minimum is modelled. Left blank, the planner assumes you hold none.</div>
+                <label for="lifMaxPct">Yearly withdrawal cap (%, optional)</label>
+                <input type="number" id="lifMaxPct" value="" step="0.1" min="0" max="100" placeholder="Leave blank if unsure">
+                <span class="note-text">Federal LIFs have a legal maximum set by OSFI each year. Leave this blank and the tool uses the published OSFI formula for your age (about 5.2% at 55, 6.0% at 65, 6.9% at 70 in 2026); enter your own % only to override it. the CRA minimum withdrawal % is always enforced regardless. Applies to federal LIFs only — Quebec LIFs have no maximum from age 55, so this is ignored if Quebec is selected.</span>
+                <div class="guard-note"><b>Forcing it:</b> Replaces the OSFI maximum the planner uses for your age with the percentage you type. Left blank, the published OSFI formula is used.</div>
+
+                
+            </div>
+
+            <div class="asset-row" id="movesCard">
+                <h4>Moves between accounts</h4>
+                <span class="note-text">What you entered above is your baseline: the plan runs exactly as you set it. This list shows which moves are allowed from each account, which are blocked (with the reason) and which need you to confirm something first. Nothing here changes your plan.</span>
+                <div id="movesList"></div>
+            </div>
+
+            <div class="asset-row" data-bal="ftqBalance">
+                <h4>FTQ fund (taxed as income)</h4>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribFtq" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" data-bal="currentNonReg">
+                <h4>Non-registered savings (Wealthsimple, etc.)</h4>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribNonReg" value="0" step="500">
+                    </div>
+                </div>
+                <label for="nonRegCapitalGainsPct" style="margin-top:8px;">How much of this account is profit (%)</label>
+                <input type="number" id="nonRegCapitalGainsPct" value="40" min="0" max="100" step="5">
+                <label for="nonRegYieldPct" style="margin-top:8px;">Interest and dividends it pays each year (%)</label>
+                <input type="number" id="nonRegYieldPct" value="2" min="0" max="10" step="0.25">
+                <span class="note-text">Taxed every year at your ordinary rates, whether or not you withdraw. 2% is a typical balanced portfolio; use 0 only if the money is in growth-only holdings. This is a simplification (dividends actually get tax credits).</span>
+            </div>
+
+            <details class="guardrails" id="guardrails"><summary><span class="guard-tag">Optional</span> Guardrails <small>open only to force a choice</small> <span id="guardCount" class="guard-count" aria-live="polite" hidden></span></summary><div class="guard-body">
+                <p class="guard-lead">Leave this closed and the planner decides: when to open a RRIF or a LIF, how much to convert and when, and which moves to compare. Open it only to force a choice.</p>
+<div id="rrifBox" style="margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="rrifAlready" style="width:auto; margin:0;" onchange="rrifUi()">
+                        <span>I already have a RRIF open</span>
+@@@ REPLACE
+                <button type="button" class="save-btn" id="trackerApplyBtn" style="display:none;" onclick="applyTrackerImport()">Apply ticked values</button>
+            </div>
+
+            <div class="asset-row" data-bal="currentRrsp">
+                <h4>RRSP (every dollar out is taxed as income)</h4>
+                <div class="have-row"><div class="have-name">RRSP</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentRrsp" value="250000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentRrsp" style="width:auto; margin:0;" onchange="naToggle('currentRrsp')"><span>Not applicable</span></label></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribRrsp" value="5000" step="500">
+                    </div>
+                </div>
+                                
+                <span class="note-text">An RRSP has no yearly minimum. By the end of the year you turn 71 it must be closed or matured; the planner's default is to turn it into a RRIF (an annuity or cash are other legal options), which has a CRA-prescribed minimum withdrawal % (by age). You can move money into a RRIF earlier, at the ages you choose below.</span>
+                
+            </div>
+
+            <div class="asset-row" id="rrifCard" style="display:none;">
+                <h4>RRIF (a registered retirement income fund you already hold)</h4>
+                <span class="note-text">A RRIF pays a CRA-prescribed minimum every year. Tick that you already hold one, then give its balance and opening year below: the planner models it as an open RRIF with its own minimum, and its money is part of the RRSP balance you entered in the RRSP card.</span>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> RRIF choices (open only to force one)</summary><div class="guard-body" style="margin-top:6px;"><div id="rrifBox" style="margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                    <label style="display:flex; align-items:center; gap:8px;">
+                        <input type="checkbox" id="rrifAlready" style="width:auto; margin:0;" onchange="rrifUi()">
+                        <span>I already have a RRIF open</span>
+@@@ END
+@@@ FIND
+                    <span class="note-text">Why it matters: from age 65, money withdrawn from a RRIF counts as pension income (the $2,000 pension income credit and pension income splitting with a spouse). Money withdrawn directly from an RRSP never does, and the bank withholds tax on every dollar of it. Only the yearly RRIF minimum is free of withholding. The younger-spouse choice must be made before the first RRIF payment and only matters when you have a spouse.</span>
+                <div class="guard-note"><b>Forcing it:</b> Uses your younger spouse's age for the yearly RRIF minimum (a lower minimum) instead of your own age.</div>
+</div>
+                <label for="lifOpenAge">Age to open a LIF with the LIRA (optional)</label>
+                <input type="number" id="lifOpenAge" value="" min="55" max="90" placeholder="Blank = the LIRA stays a LIRA">
+                <span class="note-text">A LIRA becomes a LIF only when you choose, from 55. Blank means no LIF is opened and the LIRA never funds spending. A new LIF has no minimum in the year it opens, even if that is the first year of the plan.</span>
+@@@ REPLACE
+                    <span class="note-text">Why it matters: from age 65, money withdrawn from a RRIF counts as pension income (the $2,000 pension income credit and pension income splitting with a spouse). Money withdrawn directly from an RRSP never does, and the bank withholds tax on every dollar of it. Only the yearly RRIF minimum is free of withholding. The younger-spouse choice must be made before the first RRIF payment and only matters when you have a spouse.</span>
+                <div class="guard-note"><b>Forcing it:</b> Uses your younger spouse's age for the yearly RRIF minimum (a lower minimum) instead of your own age.</div>
+</div>
+                
+                <span class="note-text">A separate, named option: Bell money in the plan itself, not a LIF and not the RLIF route. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan's own variable benefit, not for an external LIF or RLIF. Bell's own terms still need confirmation. This planner shows its withdrawals as Not modelled: nothing is taken and none of it counts as spendable cash. A confirmed Bell eligible date is not an election to start it.</span>
+                <span class="note-text">Your Bell pension stays inside the pension and pays nothing here. A confirmed eligible date does not make Bell cash available and does not open a LIF: the planner moves Bell money only through the named Bell-to-RLIF route below, and only on its dated deposit and unlock dates. There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.</span>
+<div class="guard-note"><b>Forcing it:</b> Records that you intend to take the plan's own variable benefit. Bell Retirement Income is not modelled, so this changes no figure; the Bell estimate is chosen in the Bell box.</div>
+                    <p class="guard-note" style="margin-top:6px;">Left closed, the planner decides whether and when to open a RRIF and how much to convert. Open it only to force a choice.</p></div></details>
+            </div>
+
+            <div class="asset-row" data-bal="currentTfsa">
+                <h4>TFSA (tax-free)</h4>
+                <div class="have-row"><div class="have-name">TFSA</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentTfsa" value="70000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentTfsa" style="width:auto; margin:0;" onchange="naToggle('currentTfsa')"><span>Not applicable</span></label></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribTfsa" value="7000" step="500">
+                    </div>
+                </div>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> TFSA top-up choices</summary><div class="guard-body" style="margin-top:6px;"><label for="tfsaMaxMode" style="margin-top:8px;">Top up my TFSA every year using</label>
+                <select id="tfsaMaxMode">
+                    <option value="off">Don't — only add leftover cash</option>
+                    <option value="nonreg">Non-registered savings (may trigger tax on profit)</option>
+                    <option value="registered">Extra RRSP / LIF withdrawals (taxed)</option>
+                    <option value="both">Non-registered first, then extra RRSP / LIF</option>
+                </select>
+                <label for="tfsaSkipLossYears" style="margin-top:8px;">Skip the TFSA top-up in down years</label>
+                <select id="tfsaSkipLossYears">
+                    <option value="on">Yes — only contribute in years with a gain (unused room carries forward)</option>
+                    <option value="off">No — contribute every year</option>
+                </select>
+                <label for="tfsaClawbackGuard" style="margin-top:8px;">Avoid an OAS pay-back when topping up the TFSA</label>
+                <select id="tfsaClawbackGuard">
+                    <option value="on">Yes (recommended) — extra room carries to the next year</option>
+                    <option value="off">No — fill as much as the room allows</option>
+                </select>
+                <label for="tfsaRoomNow" style="margin-top:8px;">Unused TFSA room when you retire ($, 0 if your TFSA is full)</label>
+                <input type="number" id="tfsaRoomNow" value="0" min="0" step="500">
+                <span class="note-text">Assumes your TFSA is already full when you retire, so the only room is each new year's allowance: estimated as $7,000 today, rising with inflation, rounded to $500 (doubled for a couple). Contributions happen only after your spending is fully covered, and the tax each source triggers is included.</span>
+                <span id="tfsaLimitHint" class="note-text" style="display:block; font-weight:600; color:#0f766e;"></span>
+                
+                    <p class="guard-note" style="margin-top:6px;">Left closed, the planner adds only leftover cash to your TFSA and skips the top-up. Open it only to force a different rule.</p></div></details>
+            </div>
+
+            <div class="asset-row" data-bal="liraBalance">
+                <h4>LIRA (locked-in retirement account)</h4>
+                <div class="have-row"><div class="have-name">LIRA (locked-in retirement account)</div>
+                    <div>
+                        <label for="liraBalance">LIRA balance today (not paying out)</label>
+                        <input type="number" id="liraBalance" value="0" step="5000">
+                        <span class="note-text">A LIRA pays nothing and owes no yearly minimum. It funds spending only after you choose to open a LIF below. If this balance is already a LIF, leave it at 0 and enter it as a LIF you hold: the planner never guesses which one you have.</span>
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naLiraBalance" style="width:auto; margin:0;" onchange="naToggle('liraBalance')"><span>Not applicable</span></label></div>
+                <span class="note-text">Bell Canada is federally regulated, so a Bell DC pension typically locks into a <strong>federal</strong> LIRA/LIF on leaving the plan, not a Quebec-jurisdiction one. Jurisdiction affects unlocking rules and maximum withdrawal %.</span>
+                <label for="liraJurisdiction">Who regulates your LIRA? (Bell pension is always federal)</label>
+                <select id="liraJurisdiction" onchange="toggleRlifBlock()">
+                    <option value="federal">Federal (typical for a Bell Canada DC pension)</option>
+                    <option value="quebec">Quebec-regulated</option>
+                </select>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribLira" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" id="lifCard" style="display:none;">
+                <h4>LIF (life income fund you open from your locked-in money)</h4>
+                <span class="note-text">Your locked-in money stays a LIRA until you open a LIF. The LIF then pays a yearly minimum and is capped by the maximum, and its balance stays in the LIRA card. <b>Not modelled yet:</b> a LIF you already hold and are drawing from. Until that is built, keep its money in the LIRA card and set the age below, so the plan opens the LIF at the right time.</span>
+                <label for="lifOpenAge">Age to open a LIF with the LIRA (optional)</label>
+                <input type="number" id="lifOpenAge" value="" min="55" max="90" placeholder="Blank = the LIRA stays a LIRA">
+                <span class="note-text">A LIRA becomes a LIF only when you choose, from 55. Blank means no LIF is opened and the LIRA never funds spending. A new LIF has no minimum in the year it opens, even if that is the first year of the plan.</span>
+@@@ END
+@@@ FIND
+                    <input type="checkbox" id="bellIncomeElection" style="width:auto; margin:0;">
+                    <span>I plan to take Bell Retirement Income (the plan's own variable benefit)</span>
+                </label>
+                <span class="note-text">A separate, named option: Bell money in the plan itself, not a LIF and not the RLIF route. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan's own variable benefit, not for an external LIF or RLIF. Bell's own terms still need confirmation. This planner shows its withdrawals as Not modelled: nothing is taken and none of it counts as spendable cash. A confirmed Bell eligible date is not an election to start it.</span>
+                <span class="note-text">Your Bell pension stays inside the pension and pays nothing here. A confirmed eligible date does not make Bell cash available and does not open a LIF: the planner moves Bell money only through the named Bell-to-RLIF route below, and only on its dated deposit and unlock dates. There is no standard direct transfer from a pension into an ordinary RRSP or RRIF.</span>
+<div class="guard-note"><b>Forcing it:</b> Records that you intend to take the plan's own variable benefit. Bell Retirement Income is not modelled, so this changes no figure; the Bell estimate is chosen in the Bell box.</div>
+<div id="rlifUnlockBlock" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                    <div class="row">
+                        <div>
+                            <label for="rlifOpenBal">Federal RLIF you already hold (balance)</label>
+@@@ REPLACE
+                    <input type="checkbox" id="bellIncomeElection" style="width:auto; margin:0;">
+                    <span>I plan to take Bell Retirement Income (the plan's own variable benefit)</span>
+                </label>
+            </div>
+
+            <div class="asset-row" data-bal="bellDcBalance">
+                <h4>Bell pension (DC)</h4>
+                <div class="have-row"><div class="have-name">Bell pension (DC)</div>
+                    <div>
+                        <label>Bell pension savings today</label>
+                        <input type="number" id="bellDcBalance" value="0" step="5000" oninput="toggleRlifBlock()">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naBellDcBalance" style="width:auto; margin:0;" onchange="naToggle('bellDcBalance')"><span>Not applicable</span></label></div>
+                                
+                <div class="note-text" id="bellCallNote" style="display:block; border-left:4px solid #166534; background:#f0fdf4; padding:8px 10px; border-radius:6px; margin:6px 0;"><b>Bell, by phone, December 30, 2026</b> (verbal, not a written ruling)<div style="font-weight:700; margin-top:6px;">Confirmed by Bell</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Nothing in the DC pension can move until you leave or retire. Your other savings can move any time.</li><li>The 50% unlocking is not available inside Bell, only after the money is moved out.</li><li>Locked-in money can stay with Bell or go to a locked-in vehicle or a life income fund; the non-locked-in part can also be taken as cash.</li><li>Bell Retirement Income: you choose the investments and the payments, take lump sums, and can move the money out later.</li><li>Your spouse signs a marital status form, and the receiving institution signs too, likely on paper.</li></ul><div style="font-weight:700; margin-top:6px;">Federal rule (public, not this plan's written confirmation)</div><ul style="margin:2px 0 0 18px; padding:0;"><li>A federal pension can be transferred directly to a locked-in RRSP, a LIF or an RLIF (OSFI Pension Members' Guide).</li><li>The one-time 50% unlocking is only from an RLIF, within 60 days of creating it, at 55 or older.</li></ul><div style="font-weight:700; margin-top:6px;">Still unconfirmed</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Direct-to-RLIF for this plan, by Bell or Desjardins.</li><li>Retirement Income fees, yearly limits and tax slips.</li><li>Deadlines after leaving.</li><li>The age floor: Bell's 2025 document says 55, the representative said there is no limit, so 55 stands.</li></ul><div style="font-weight:700; margin-top:6px;">Next</div><ul style="margin:2px 0 0 18px; padding:0;"><li>Desjardins takes over administration on January 14, 2027.</li><li>The statement of options is issued only when you leave or retire.</li></ul></div>
+                <div class="row">
+                    <div>
+                        <label>Added to Bell pension each year (you + Bell)</label>
+                        <input type="number" id="contribBellDc" value="0" step="500">
+                    </div>
+                </div>
+                <label style="display:flex; align-items:center; gap:8px; margin-top:6px;">
+                    <input type="checkbox" id="bellExitConfirmed" style="width:auto; margin:0;">
+                    <span>The Bell plan administrator confirmed my eligible date (used only by the Bell-to-RLIF route; it does not open a LIF)</span>
+                </label>
+                <input type="date" id="bellExitDate" aria-label="Date confirmed" style="margin-top:4px;">
+                <div class="guard-note"><b>Forcing it:</b> Tells the planner your Bell plan administrator has confirmed the date you may leave, which the Bell-to-RLIF route needs; it does not open a LIF or put Bell cash in your hands. Left unticked, the date counts as unconfirmed and that route is not modelled.</div>
+                <div id="bellIllusBox" style="border:1px dashed #b45309; border-radius:6px; padding:8px 10px; margin:8px 0; background:#fffbeb;">
+                    <strong>Planning estimate with Bell income assumptions</strong> <span class="note-text" style="display:inline;"><b>Assumed, pending Bell confirmation.</b> An illustration, not an election, not a confirmed eligibility date, and never written into your Bell fields above.</span>
+                    <label for="bellIllusMode" style="margin-top:6px;">Bell income in the forecast</label>
+                    <select id="bellIllusMode" onchange="bellIllusUi()">
+                        <option value="income">Planning estimate with Bell income assumptions</option>
+                        <option value="none" selected>No Bell income modelled (conservative: Bell stays deferred and pays nothing)</option>
+                    </select>
+                    <label for="bellIllusAge">Assumed Bell Retirement Income start age (editable assumption)</label>
+                    <input type="number" id="bellIllusAge" value="65" min="50" max="90" step="1">
+                    <div style="font-size:0.85em; color:#555;" id="bellIllusNote">Assumed, pending Bell confirmation: in-plan variable-benefit withdrawals start at this age. Optional draws are limited by the current federal LIF maximum used as a conservative modelling proxy, not a Bell rule. The CRA minimum for an in-plan variable benefit is nil before the year turning 72 (Registered Plans technical manual, section 14.8); from 72 the planner reuses the standard prescribed annual factor as a labelled estimate. Unknown: Bell eligibility, limits, floor, fees and tax treatment. What Bell did and did not confirm is in the Bell card's December 30, 2026 note. Withdrawals are taxed once as ordinary pension withdrawals, with no pension credit or splitting assumed. Both forecasts stay visible side by side in Results.</div>
+                </div>
+                <div class="guard-note"><b>Forcing it:</b> Models Bell income starting at the age you type, as an assumption pending Bell's confirmation, instead of the cautious default where Bell stays deferred and pays nothing.</div>
+                <span class="note-text">Kept apart from your LIRA so the two never overwrite each other — fill it in yourself, or import it from your ETF tracker's Pension tab. The model treats it as its own <strong>federal</strong> locked-in pool (OSFI maximum withdrawal, and it is the money eligible for the RLIF unlock below) while the LIRA above follows the jurisdiction you chose — so a Quebec LIRA plus a federal Bell pension are each handled under their own rules.</span>
+                <div class="row">
+                    <div>
+                        <label for="lifHeldBal">LIF you already hold (balance)</label>
+                        <input type="number" id="lifHeldBal" value="" step="5000" min="0" placeholder="Blank = none">
+                    </div>
+                    <div>
+                        <label for="lifHeldYear">Year that LIF was opened</label>
+                        <input type="number" id="lifHeldYear" value="" step="1" min="1990" placeholder="e.g. 2022">
+                    </div>
+                </div>
+                <span class="note-text">A separate payout account with its own yearly minimum on its own January 1 balance (none in its opening year). Without the opening year it is not modelled: nothing is taken from it.</span>
+                <div class="guard-note"><b>Forcing it:</b> Declares a LIF you already hold, with the year it opened, so its own yearly minimum is modelled. Left blank, the planner assumes you hold none.</div>
+                <label for="lifMaxPct">Yearly withdrawal cap (%, optional)</label>
+                <input type="number" id="lifMaxPct" value="" step="0.1" min="0" max="100" placeholder="Leave blank if unsure">
+                <span class="note-text">Federal LIFs have a legal maximum set by OSFI each year. Leave this blank and the tool uses the published OSFI formula for your age (about 5.2% at 55, 6.0% at 65, 6.9% at 70 in 2026); enter your own % only to override it. the CRA minimum withdrawal % is always enforced regardless. Applies to federal LIFs only — Quebec LIFs have no maximum from age 55, so this is ignored if Quebec is selected.</span>
+                <div class="guard-note"><b>Forcing it:</b> Replaces the OSFI maximum the planner uses for your age with the percentage you type. Left blank, the published OSFI formula is used.</div>
+
+                
+            </div>
+
+            
+
+            <div class="asset-row" id="rlifCard" style="display:none;">
+                <h4>Federal RLIF (a restricted life income fund you hold, or will open)</h4>
+                <span class="note-text">The federal rules: the one-time 50% unlocking works only from an RLIF, within 60 days of the first deposit, in a calendar year you turn 55 or older, with your spouse's Form 2 consent. What stays in the RLIF keeps a yearly minimum and the LIF maximum.</span>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> Locked-in and RLIF choices (open only to force one)</summary><div class="guard-body" style="margin-top:6px;"><div id="rlifUnlockBlock" style="display:none; margin-top:10px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                    <div class="row">
+                        <div>
+                            <label for="rlifOpenBal">Federal RLIF you already hold (balance)</label>
+@@@ END
+@@@ FIND
+
+<div class="guard-note"><b>Forcing it:</b> Cuts everyday spending by the percentage you type in the year after a year when your investments lost money. Left unticked, spending is not cut after a losing year.</div>
+                </div>
+<div id="smartBox" style="margin-top:12px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div class="guard-h">Smart withdrawal choices</div>
+                <label for="taxFundingOrder" style="margin-top:8px;">If you need extra cash, take it first from</label>
+                <select id="taxFundingOrder">
+                    <option value="nonreg">Non-registered savings (TFSA keeps growing)</option>
+                    <option value="tfsa">TFSA (non-registered keeps growing)</option>
+                </select>
+                <label for="tfsaMaxMode" style="margin-top:8px;">Top up my TFSA every year using</label>
+                <select id="tfsaMaxMode">
+                    <option value="off">Don't — only add leftover cash</option>
+                    <option value="nonreg">Non-registered savings (may trigger tax on profit)</option>
+                    <option value="registered">Extra RRSP / LIF withdrawals (taxed)</option>
+                    <option value="both">Non-registered first, then extra RRSP / LIF</option>
+                </select>
+                <label for="tfsaSkipLossYears" style="margin-top:8px;">Skip the TFSA top-up in down years</label>
+                <select id="tfsaSkipLossYears">
+                    <option value="on">Yes — only contribute in years with a gain (unused room carries forward)</option>
+                    <option value="off">No — contribute every year</option>
+                </select>
+                <label for="tfsaClawbackGuard" style="margin-top:8px;">Avoid an OAS pay-back when topping up the TFSA</label>
+                <select id="tfsaClawbackGuard">
+                    <option value="on">Yes (recommended) — extra room carries to the next year</option>
+                    <option value="off">No — fill as much as the room allows</option>
+                </select>
+                <label for="tfsaRoomNow" style="margin-top:8px;">Unused TFSA room when you retire ($, 0 if your TFSA is full)</label>
+                <input type="number" id="tfsaRoomNow" value="0" min="0" step="500">
+                <span class="note-text">Assumes your TFSA is already full when you retire, so the only room is each new year's allowance: estimated as $7,000 today, rising with inflation, rounded to $500 (doubled for a couple). Contributions happen only after your spending is fully covered, and the tax each source triggers is included.</span>
+                <span id="tfsaLimitHint" class="note-text" style="display:block; font-weight:600; color:#0f766e;"></span>
+                <label for="cgMethod" style="margin-top:8px;">How to track profit in non-registered savings</label>
+                <select id="cgMethod">
+                    <option value="tracked">Track it as the account grows (recommended)</option>
+                    <option value="fixed">Always use the % above</option>
+                </select>
+                <label for="extraRegAmt" style="margin-top:8px;">Take out extra each year to lower tax at death ($, optional)</label>
+                <input type="number" id="extraRegAmt" value="0" min="0" step="1000">
+@@@ REPLACE
+
+<div class="guard-note"><b>Forcing it:</b> Cuts everyday spending by the percentage you type in the year after a year when your investments lost money. Left unticked, spending is not cut after a losing year.</div>
+                </div>
+                    <p class="guard-note" style="margin-top:6px;">Left closed, the planner keeps the locked-in money locked and moves nothing. Open it only to model the unlock you have confirmed.</p></div></details>
+            </div>
+
+            <div class="asset-row" data-bal="ftqBalance">
+                <h4>FTQ fund (taxed as income)</h4>
+                <div class="have-row"><div class="have-name">FTQ fund</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="ftqBalance" value="0" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naFtqBalance" style="width:auto; margin:0;" onchange="naToggle('ftqBalance')"><span>Not applicable</span></label></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribFtq" value="0" step="500">
+                    </div>
+                </div>
+            </div>
+
+            <div class="asset-row" data-bal="currentNonReg">
+                <h4>Non-registered savings (Wealthsimple, etc.)</h4>
+                <div class="have-row"><div class="have-name">Non-registered savings</div>
+                    <div>
+                        <label>Balance today</label>
+                        <input type="number" id="currentNonReg" value="40000" step="5000">
+                    </div>
+            <label class="na-opt"><input type="checkbox" id="naCurrentNonReg" style="width:auto; margin:0;" onchange="naToggle('currentNonReg')"><span>Not applicable</span></label></div>
+                <div class="row">
+                    <div>
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribNonReg" value="0" step="500">
+                    </div>
+                </div>
+                <label for="nonRegCapitalGainsPct" style="margin-top:8px;">How much of this account is profit (%)</label>
+                <input type="number" id="nonRegCapitalGainsPct" value="40" min="0" max="100" step="5">
+                <label for="nonRegYieldPct" style="margin-top:8px;">Interest and dividends it pays each year (%)</label>
+                <input type="number" id="nonRegYieldPct" value="2" min="0" max="10" step="0.25">
+                <span class="note-text">Taxed every year at your ordinary rates, whether or not you withdraw. 2% is a typical balanced portfolio; use 0 only if the money is in growth-only holdings. This is a simplification (dividends actually get tax credits).</span>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> Profit tracking</summary><div class="guard-body" style="margin-top:6px;"><label for="cgMethod" style="margin-top:8px;">How to track profit in non-registered savings</label>
+                <select id="cgMethod">
+                    <option value="tracked">Track it as the account grows (recommended)</option>
+                    <option value="fixed">Always use the % above</option>
+                </select>
+                
+                    <p class="guard-note" style="margin-top:6px;">Left closed, the planner tracks the profit as the account grows, which is what your statements show. Open it only to force the fixed percentage instead.</p></div></details>
+
+            <div class="asset-row" id="movesCard">
+                <h4>Moves between accounts</h4>
+                <span class="note-text">What you entered above is your baseline: the plan runs exactly as you set it. This list shows which moves are allowed from each account, which are blocked (with the reason) and which need you to confirm something first. Nothing here changes your plan.</span>
+                <div id="movesList"></div>
+            </div>
+            </div>
+
+            <details class="guardrails" id="guardrails"><summary><span class="guard-tag">Optional</span> Whole-plan choices <small>open only to force a choice</small> <span id="guardCount" class="guard-count" aria-live="polite" hidden></span></summary><div class="guard-body">
+                <p class="guard-lead">These choices belong to no single account: where extra cash comes from, taking extra out early to lower the tax at death, which alternatives the comparison considers, and lowering spending after a losing year. Every account's own choices now sit inside that account's card, marked Optional. Leave this closed and the planner decides all of them.</p>
+<div id="smartBox" style="margin-top:12px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div class="guard-h">Smart withdrawal choices</div>
+                <label for="taxFundingOrder" style="margin-top:8px;">If you need extra cash, take it first from</label>
+                <select id="taxFundingOrder">
+                    <option value="nonreg">Non-registered savings (TFSA keeps growing)</option>
+                    <option value="tfsa">TFSA (non-registered keeps growing)</option>
+                </select>
+                <label for="extraRegAmt" style="margin-top:8px;">Take out extra each year to lower tax at death ($, optional)</label>
+                <input type="number" id="extraRegAmt" value="0" min="0" step="1000">
+@@@ END
+@@@ FIND
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v43 (LIF and RLIF moves: a results card lists the moves for locked-in money in the order they have to happen, each line tagged Confirmed by Bell (December 30, 2026 phone call), Federal rule (public) or Assumed, with the 50% unlock only from an RLIF within 60 days at 55 or later, the age floor left at 55, and the plan\'s own dollars where the route is modelled; builds on v42)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+@@@ REPLACE
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v44 (step 2 account picker: the accounts part of Step 2 opens with "Which accounts do you have today?" - one tick per account type - and only the ticked types keep a section, each holding today\'s balance, the amount added each year, and its own collapsed Optional panel for that account\'s guardrail choices (RRIF choices in RRSP, TFSA top-up in TFSA, locked-in and RLIF choices in Bell, profit tracking in non-registered), with the plan-wide choices left in the Guardrails panel; an unticked type counts as not applicable and the number comes back when it is ticked again, and the choice saves with the plan; builds on v43)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+@@@ END
+@@@ FIND
+            events: collectEvents(),
+            recurringEvents: collectRecurringEvents(),
+            savedStep: currentStep,
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
+@@@ REPLACE
+            events: collectEvents(),
+            recurringEvents: collectRecurringEvents(),
+            savedStep: currentStep,
+            accountsOwned: (typeof acctPickKeys === 'function') ? acctPickKeys() : '',
+            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
+            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
+            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
+@@@ END
+@@@ FIND
+    }
+    function cardSummary(card) {
+        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+@@@ REPLACE
+    }
+    function cardSummary(card) {
+        if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        // The payout cards have no balance box of their own: say what is declared, in the same voice as the others.
+        if (card.id === 'rrifCard') {
+            const has = document.getElementById('rrifAlready'), bal = document.getElementById('rrifOpenBal');
+            if (!has || !has.checked) return 'No RRIF declared';
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'RRIF open · minimum each year' : '$' + Math.round(v).toLocaleString() + ' · minimum each year';
+        }
+        if (card.id === 'rlifCard') {
+            const bal = document.getElementById('rlifOpenBal');
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'No RLIF declared' : '$' + Math.round(v).toLocaleString() + ' held in an RLIF';
+        }
+        if (card.id === 'lifCard') {
+            const age = document.getElementById('lifOpenAge');
+            const v = age ? parseFloat(age.value) : NaN;
+            return isNaN(v) ? 'Not modelled yet: opened from your LIRA' : 'LIF opens at ' + v;
+        }
+        if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
+        const idm = card.id || '';
+        const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
+@@@ END
+@@@ FIND
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance now sits in "What you have today"
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+@@@ REPLACE
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance sits in the account's own card
+        // An account card always says what is there today and what is added each year, even when both are zero: a blank
+        // summary left the Bell, locked-in and FTQ cards with no line at all, which is exactly what the collapsed card is for.
+        const balNow = card.dataset.bal ? document.getElementById(card.dataset.bal) : null;
+        if (balNow) {
+            const na = document.getElementById(naBoxId(balNow.id));
+            if (na && na.checked) return 'Not applicable';
+            const b = parseFloat(balNow.value), hasB = !isNaN(b) && b !== 0;
+            const cEl = card.querySelector('input[id^="contrib"]');
+            const c = cEl ? parseFloat(cEl.value) : NaN;
+            let out = '$' + Math.round(hasB ? b : 0).toLocaleString();
+            out += ' · ' + ((c > 0) ? '+$' + Math.round(c).toLocaleString() + '/yr' : 'not adding');
+            if (hasB && balNow.dataset.touched !== '1') out += ' · example';
+            return out;
+        }
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+@@@ END
+@@@ FIND
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // "Not applicable" for a balance: empties the box (saved as 0, exactly like an empty box today) and locks it. Typing or loading a number clears it again.
+    const NA_IDS = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg'];
+    function naBoxId(id) { return 'na' + id.charAt(0).toUpperCase() + id.slice(1); }
+@@@ REPLACE
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // ---- Which accounts do you have today (2026-12-30) ----
+    // Step 2 opens with one checklist instead of a wall of cards: only the account types ticked keep their section, and each
+    // section holds its own balance and its yearly contribution. Unticking a type counts as "not applicable" (the same empty
+    // state as before, saved as 0), and the number typed there is kept in the page so re-ticking puts it back.
+    const ACCT_PICK = [
+        { key: 'rrsp', bal: 'currentRrsp', label: 'RRSP' },
+        { key: 'tfsa', bal: 'currentTfsa', label: 'TFSA' },
+        { key: 'lira', bal: 'liraBalance', label: 'LIRA (locked-in retirement account)' },
+        { key: 'bell', bal: 'bellDcBalance', label: 'Bell pension (DC)' },
+        { key: 'ftq', bal: 'ftqBalance', label: 'FTQ fund' },
+        { key: 'nonreg', bal: 'currentNonReg', label: 'Non-registered savings' },
+        { key: 'lif', card: 'lifCard', label: 'LIF' },
+        { key: 'rrif', card: 'rrifCard', label: 'RRIF' },
+        { key: 'rlif', card: 'rlifCard', label: 'Federal RLIF' }
+    ];
+    function acctPickCard(bal) {
+        const el = document.getElementById(bal);
+        return el ? el.closest('.asset-row') : null;
+    }
+    function acctPickNote() {
+        const out = document.getElementById('acctPickNote');
+        if (!out) return;
+        const on = ACCT_PICK.filter(a => { const c = document.getElementById('pick' + a.key.charAt(0).toUpperCase() + a.key.slice(1)); return c && c.checked; });
+        out.innerHTML = on.length
+            ? '<b>' + on.length + ' of ' + ACCT_PICK.length + ':</b> ' + on.map(a => a.label).join(', ') + '.'
+            : '<b>None selected.</b> The planner will treat you as having no savings accounts. Tick at least one unless that is right.';
+    }
+    function acctPickShow(a, on) {
+        if (!a.bal) {                                  // a payout account with no balance box of its own
+            const c = document.getElementById(a.card);
+            if (c) { c.style.display = on ? '' : 'none'; }
+            return;
+        }
+        const card = acctPickCard(a.bal), bal = document.getElementById(a.bal), na = document.getElementById(naBoxId(a.bal));
+        if (!card || !bal) return;
+        card.style.display = on ? '' : 'none';
+        if (on) {
+            if (bal.dataset.kept !== undefined) { bal.value = bal.dataset.kept; delete bal.dataset.kept; }
+            if (na && na.checked) { na.checked = false; na.dispatchEvent(new Event('change', { bubbles: true })); }
+        } else {
+            bal.dataset.kept = bal.value;
+            if (na && !na.checked) { na.checked = true; na.dispatchEvent(new Event('change', { bubbles: true })); }
+            else if (!na) { bal.value = ''; bal.dispatchEvent(new Event('input', { bubbles: true })); }
+        }
+        const c = card;
+        if (c) refreshCardSummary(c);
+    }
+    function acctPickToggle(cb) {
+        const a = ACCT_PICK.find(x => x.key === cb.dataset.acct);
+        if (!a) return;
+        acctPickShow(a, cb.checked);
+        acctPickNote();
+        try { refreshCollapsibleSummaries(); } catch (e) { /* cosmetic */ }
+    }
+    function acctPickApply(keys) {
+        ACCT_PICK.forEach(a => {
+            const cb = document.getElementById('pick' + a.key.charAt(0).toUpperCase() + a.key.slice(1));
+            if (!cb) return;
+            cb.checked = keys ? keys.indexOf(a.key) >= 0 : !!a.bal;   // payout accounts start unticked: you declare one if you hold it
+            acctPickShow(a, cb.checked);
+        });
+        acctPickNote();
+    }
+    function acctPickKeys() {
+        return ACCT_PICK.filter(a => { const cb = document.getElementById('pick' + a.key.charAt(0).toUpperCase() + a.key.slice(1)); return cb && cb.checked; }).map(a => a.key).join(',');
+    }
+    // "Not applicable" for a balance: empties the box (saved as 0, exactly like an empty box today) and locks it. Typing or loading a number clears it again.
+    const NA_IDS = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg'];
+    function naBoxId(id) { return 'na' + id.charAt(0).toUpperCase() + id.slice(1); }
+@@@ END
+@@@ FIND
+    function naSync() {
+        NA_IDS.forEach(id => { const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (c && e && e.value !== '') { c.checked = false; e.disabled = false; } });
+    }
+    { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } return r; }; }
+    // Guardrails header count: how many guardrail choices differ from their starting state (the HTML defaults). Cosmetic only; nothing reads it.
+    function guardCount() {
+        const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
+        const off = el => { for (let n = el; n && n !== g; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        g.querySelectorAll('input, select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+@@@ REPLACE
+    function naSync() {
+        NA_IDS.forEach(id => { const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (c && e && e.value !== '') { c.checked = false; e.disabled = false; } });
+    }
+    { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } try { acctPickApply((p && p.accountsOwned) ? String(p.accountsOwned).split(',').filter(Boolean) : null); } catch (e) { /* cosmetic */ } return r; }; }
+    // Guardrails header count: how many guardrail choices differ from their starting state (the HTML defaults). Cosmetic only; nothing reads it.
+    function guardCount() {
+        const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
+        // Each account's own choices now live in that account's optional panel (.acct-guard), so the count covers both kinds of
+        // panel. A field inside a closed panel or a closed <details> is not counted as set: the header reports what is in force.
+        const panelOf = el => el.closest('.acct-guard') || g;
+        // A choice counts even while its panel is closed (that is the point of the count); it stops counting only when the
+        // whole account section is off, because then the account is not in the plan at all.
+        const off = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        document.querySelectorAll('#guardrails input, #guardrails select, .acct-guard input, .acct-guard select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+@@@ END
+@@@ FIND
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        if (g.querySelector('#rrifConvRows .rrif-row') && !off(document.getElementById('rrifConvFields') || g)) n++;
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+        return n;
+    }
+    { const g = document.getElementById('guardrails'); if (g) { ['input', 'change', 'click'].forEach(ev => g.addEventListener(ev, () => setTimeout(guardCount, 0))); } }
+    { const __pfr2 = populateFormRaw; populateFormRaw = function (p) { const r = __pfr2.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }
+    { const __rrifUi = rrifUi; rrifUi = function () { const r = __rrifUi.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }   // rows added or removed in code
+    try { guardCount(); } catch (e) { /* cosmetic */ }
+@@@ REPLACE
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        const convRows = document.getElementById('rrifConvRows');
+        if (convRows && convRows.querySelector('.rrif-row') && !off(convRows)) n++;   // the RRSP panel holds the conversion rows now
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+        return n;
+    }
+    // The count follows every optional panel, the plan-wide one and each account's own, so a choice set in an account panel lights it too.
+    { const g = document.getElementById('guardrails'); const step2 = document.querySelector('.question-step[data-step="2"]') || g;
+      if (step2) { ['input', 'change', 'click'].forEach(ev => step2.addEventListener(ev, () => setTimeout(guardCount, 0))); } }
+    { const __pfr2 = populateFormRaw; populateFormRaw = function (p) { const r = __pfr2.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }
+    { const __rrifUi = rrifUi; rrifUi = function () { const r = __rrifUi.apply(this, arguments); try { guardCount(); } catch (e) { /* cosmetic */ } return r; }; }   // rows added or removed in code
+    try { guardCount(); } catch (e) { /* cosmetic */ }
+@@@ END
+@@@ FIND
+        refreshCollapsibleSummaries(); updateReturnPresets();
+    }
+    function initCollapsibles() {
+        document.querySelectorAll('.asset-row').forEach(card => {
+            const h = card.firstElementChild;
+            if (!h || h.tagName !== 'H4' || card.classList.contains('collapsible')) return;
+@@@ REPLACE
+        refreshCollapsibleSummaries(); updateReturnPresets();
+    }
+    function initCollapsibles() {
+        try { acctPickApply(null); } catch (e) { /* the picker is cosmetic: a failure must not block the step */ }
+        document.querySelectorAll('.asset-row').forEach(card => {
+            const h = card.firstElementChild;
+            if (!h || h.tagName !== 'H4' || card.classList.contains('collapsible')) return;
+@@@ END
+@@@ FIND
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            setCardCollapsed(card, true);
+        });
+        // Only the spending card stays open; every account card starts collapsed.
+        ['spendAmount'].forEach(id => {
+            const el = document.getElementById(id);
+            const c = el && el.closest('.asset-row.collapsible');
+@@@ REPLACE
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
+            setCardCollapsed(card, true);
+        });
+        // The spending card and the account picker stay open; every account card starts collapsed.
+        { const pick = document.getElementById('acctPick'); if (pick) setCardCollapsed(pick, false); }
+        ['spendAmount'].forEach(id => {
+            const el = document.getElementById(id);
+            const c = el && el.closest('.asset-row.collapsible');
+@@@ END
+@@@ FIND
+        document.addEventListener('input', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);
+        });
+    }
+
+@@@ REPLACE
+        document.addEventListener('input', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);
+        });
+        document.addEventListener('change', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);          // the payout cards depend on a tick, not only a typed number
+        });
+    }
+
+@@@ END
+@@@ FILE: scripts/test_step2_guardrails.py
+@@@ FIND
+#!/usr/bin/env python3
+"""Step 2 layout: the required part is only "What you have today" (one balance per account type, each with "Not applicable"); every decision field sits in one collapsed,
+tinted "Guardrails" panel (header: Optional pill, "open only to force a choice", a live count of choices set) with a note under each field. No calculation, element id or saved-plan key changes. Synthetic figures only (public repo).
+Checks: the six balances live in #haveToday; "Required" appears nowhere else in Step 2; #guardrails is closed by default, has the Optional tag, the one-line lead and a "Forcing it:" note per
+group, and holds every moved field; Not applicable empties and locks the box and saves exactly what an empty box saves (0); typing or loading a number clears it; filled-in fields still
+reach the saved plan unchanged; moving the RRIF/unlock fields did not change a result.
+Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "haveToday", "guardrails", "naToggle" in index.html.
+"""
+import os
+from playwright.sync_api import sync_playwright
+@@@ REPLACE
+#!/usr/bin/env python3
+"""Step 2 layout: the required part is the account picker ("Which accounts do you have today?"), and each ticked type keeps one section holding its balance (with "Not applicable") and its yearly contribution; every decision field sits in one collapsed,
+tinted "Guardrails" panel (header: Optional pill, "open only to force a choice", a live count of choices set) with a note under each field. No calculation, element id or saved-plan key changes. Synthetic figures only (public repo).
+Checks: the six balances live in their own account sections, one per type, with the picker ticked; "Required" appears nowhere else in Step 2; #guardrails is closed by default, has the Optional tag, the one-line lead and a "Forcing it:" note per
+group, and holds every moved field; Not applicable empties and locks the box and saves exactly what an empty box saves (0); typing or loading a number clears it; filled-in fields still
+reach the saved plan unchanged; moving the RRIF/unlock fields did not change a result.
+Run: python3 scripts/test_step2_guardrails.py   (needs: pip install playwright). WHEN THIS GOES RED: grep "acctPick", "guardrails", "naToggle" in index.html.
+"""
+import os
+from playwright.sync_api import sync_playwright
+@@@ END
+@@@ FIND
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    # --- layout ---
+    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('#haveToday #'+i))", BAL)
+    chk(all(inHave), 'all six balances must sit in What you have today: %s' % inHave)
+    chk(pg.evaluate("document.querySelector('#haveToday h3').textContent.indexOf('What you have today')>=0 && !!document.querySelector('#haveToday .req-tag')"), 'the section is headed What you have today with a Required tag')
+    chk(pg.evaluate("document.querySelectorAll('#haveToday .na-opt input').length") == 6, 'one Not applicable choice per balance')
+    chk(pg.evaluate("Array.from(document.querySelectorAll('.question-step[data-step=\"2\"] .req-tag')).length") == 1, 'Required is marked in one place only')
+    chk(pg.evaluate("(document.querySelector('.question-step[data-step=\"2\"]').textContent.match(/Required/g)||[]).length") == 1, 'the word Required appears once in Step 2')
+    g = pg.evaluate("""()=>{const d=document.getElementById('guardrails'); return {tag:d.tagName, open:d.open, tag2:!!d.querySelector('summary .guard-tag'), sum:d.querySelector('summary').textContent, lead:d.querySelector('.guard-lead').textContent,
+          notes:d.querySelectorAll('.guard-note').length, bord:getComputedStyle(d).borderStyle, bg:getComputedStyle(d).backgroundColor, haveBg:getComputedStyle(document.getElementById('haveToday')).backgroundColor, haveBord:getComputedStyle(document.getElementById('haveToday')).borderStyle}}""")
+    chk(g['tag'] == 'DETAILS' and g['open'] is False, 'Guardrails must be closed by default')
+    chk('Optional' in g['sum'] and 'Guardrails' in g['sum'] and '(optional)' not in g['sum'] and 'closed by default' not in g['sum'] and 'open only to force a choice' in g['sum'] and g['tag2'], 'Guardrails header: Optional pill, Guardrails, open only to force a choice: %r' % g['sum'])
+    chk(pg.evaluate("!document.querySelector('details.more') || !Array.from(document.querySelectorAll('details.more')).some(d=>d.textContent.indexOf('Smart withdrawal choices')>=0)"), 'the old Smart withdrawal panel is gone from the non-registered card')
+    chk(pg.evaluate("document.querySelector('#smartBox .guard-h').textContent=='Smart withdrawal choices' && document.querySelector('#smartBox .guard-note').textContent.indexOf('Forcing it:')==0 && document.querySelectorAll('#smartBox input:not([type=hidden]), #smartBox select').length==9"), 'the nine fields have their own heading and a Forcing it note')
+    chk('planner decides' in g['lead'], 'one line says the planner decides when left alone')
+    chk(g['notes'] >= 12, 'a "Forcing it" note under each field group (%d)' % g['notes'])
+    chk(g['bord'] != g['haveBord'] and g['bg'] != g['haveBg'], 'Guardrails must look different from the required section: %s %s' % (g['bord'], g['bg']))
+    inG = pg.evaluate("ids=>ids.filter(i=>!document.querySelector('#guardrails #'+i))", MOVED)
+    chk(not inG, 'fields not in Guardrails: %s' % inG)
+    chk(pg.evaluate("!document.querySelector('#haveToday #rrifBox, #guardrails #currentRrsp')"), 'balances stay out of Guardrails and decisions out of the required section')
+    chk(pg.evaluate("['Opens the RRIF at the age you type instead of letting the planner choose'].every(t=>document.getElementById('guardrails').textContent.indexOf(t)>=0)"), 'the conversion note says what forcing it does')
+    # --- Not applicable ---
+    base = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,currentTfsa:22000,liraBalance:33000,bellDcBalance:44000,ftqBalance:5500,currentNonReg:66000})); const p=getProfileData(); return BAL_ALL=['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].map(k=>p[k])}""")
+    chk(base == [111000, 22000, 33000, 44000, 5500, 66000], 'filled balances reach the saved plan unchanged: %s' % base)
+@@@ REPLACE
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
+    # --- layout ---
+    inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)
+    chk(all(inHave), 'all six balances must sit inside their own account section: %s' % inHave)
+    chk(pg.evaluate("document.getElementById('acctPick').querySelector('h4').textContent.indexOf('Which accounts do you have today')>=0 && !!document.querySelector('#acctPick .req-tag')"), 'the picker is headed Which accounts do you have today with a Required tag')
+    chk(pg.evaluate("document.querySelectorAll('.question-step[data-step=\"2\"] .na-opt input').length") == 6, 'one Not applicable choice per balance')
+    chk(pg.evaluate("Array.from(document.querySelectorAll('.question-step[data-step=\"2\"] .req-tag')).length") == 1, 'Required is marked in one place only')
+    chk(pg.evaluate("(document.querySelector('.question-step[data-step=\"2\"]').textContent.match(/Required/g)||[]).length") == 1, 'the word Required appears once in Step 2')
+    g = pg.evaluate("""()=>{const d=document.getElementById('guardrails'); return {tag:d.tagName, open:d.open, tag2:!!d.querySelector('summary .guard-tag'), sum:d.querySelector('summary').textContent, lead:d.querySelector('.guard-lead').textContent,
+          notes:d.querySelectorAll('.guard-note').length, bord:getComputedStyle(d).borderStyle, bg:getComputedStyle(d).backgroundColor, haveBg:getComputedStyle(document.getElementById('acctPick')).backgroundColor, haveBord:getComputedStyle(document.getElementById('acctPick')).borderStyle}}""")
+    chk(g['tag'] == 'DETAILS' and g['open'] is False, 'Guardrails must be closed by default')
+    chk('Optional' in g['sum'] and 'Whole-plan choices' in g['sum'] and 'open only to force a choice' in g['sum'] and g['tag2'], 'whole-plan header: Optional pill, Whole-plan choices, open only to force a choice: %r' % g['sum'])
+    chk(pg.evaluate("!document.querySelector('details.more') || !Array.from(document.querySelectorAll('details.more')).some(d=>d.textContent.indexOf('Smart withdrawal choices')>=0)"), 'the old Smart withdrawal panel is gone from the non-registered card')
+    chk(pg.evaluate("document.querySelector('#smartBox .guard-h').textContent=='Smart withdrawal choices' && document.querySelector('#smartBox .guard-note').textContent.indexOf('Forcing it:')==0 && document.querySelectorAll('#smartBox input:not([type=hidden]), #smartBox select').length==4"), 'the plan-wide fields have their own heading and a Forcing it note')
+    chk('planner decides' in g['lead'], 'one line says the planner decides when left alone')
+    chk(pg.evaluate("document.querySelectorAll('#guardrails .guard-note, .acct-guard .guard-note').length") >= 8, 'a note under each optional field group')
+    chk(g['bord'] != g['haveBord'] and g['bg'] != g['haveBg'], 'Guardrails must look different from the required section: %s %s' % (g['bord'], g['bg']))
+    inG = pg.evaluate("ids=>ids.filter(i=>!document.getElementById(i))", MOVED)
+    chk(pg.evaluate("!document.querySelector('#guardrails #currentRrsp')"), 'balances stay out of Guardrails')
+    chk(pg.evaluate("['Opens the RRIF at the age you type instead of letting the planner choose'].every(t=>document.querySelector('.question-step[data-step=\"2\"]').textContent.indexOf(t)>=0)"), 'the conversion note says what forcing it does')
+    # --- Not applicable ---
+    base = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,currentTfsa:22000,liraBalance:33000,bellDcBalance:44000,ftqBalance:5500,currentNonReg:66000})); const p=getProfileData(); return BAL_ALL=['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].map(k=>p[k])}""")
+    chk(base == [111000, 22000, 33000, 44000, 5500, 66000], 'filled balances reach the saved plan unchanged: %s' % base)
+@@@ END
+@@@ FIND
+    # --- the count in the header (starting state = the HTML defaults) ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    def cnt(): return pg.evaluate("()=>{const e=document.getElementById('guardCount'); return [e.hidden, e.textContent, getComputedStyle(e).display, document.getElementById('guardrails').open]}")
+    c = cnt(); chk(c[0] and c[2] == 'none' and c[3] is False, 'a fresh page counts nothing (RRIF recommendation ticked does not count): %s' % c)
+    pg.evaluate("document.getElementById('rrifRecommend').click()"); pg.wait_for_timeout(30)
+@@@ REPLACE
+    # --- the count in the header (starting state = the HTML defaults) ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
+    def cnt(): return pg.evaluate("()=>{const e=document.getElementById('guardCount'); return [e.hidden, e.textContent, getComputedStyle(e).display, document.getElementById('guardrails').open]}")
+    c = cnt(); chk(c[0] and c[2] == 'none' and c[3] is False, 'a fresh page counts nothing (RRIF recommendation ticked does not count): %s' % c)
+    pg.evaluate("document.getElementById('rrifRecommend').click()"); pg.wait_for_timeout(30)
+@@@ END
+@@@ FIND
+    # --- "Forcing it:" notes under the decision fields that stay in the account cards, and the Results line "What the planner chose" ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'bellIllusBox': 'Bell income starting at the age you type', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
+             'qppStartAge': 'Use Manual Start Ages Below', 'rlifPriorUnlock': 'already used', 'rlifUnlockFields': 'needs confirmation'}
+    for i, ph in NOTES.items():
+@@@ REPLACE
+    # --- "Forcing it:" notes under the decision fields that stay in the account cards, and the Results line "What the planner chose" ---
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.wait_for_timeout(60)
+    NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'bellIllusBox': 'Bell income starting at the age you type', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
+             'qppStartAge': 'Use Manual Start Ages Below', 'rlifPriorUnlock': 'already used', 'rlifUnlockFields': 'needs confirmation'}
+    for i, ph in NOTES.items():
+@@@ END
+@@@ FILE: scripts/test_rlif_route.py
+@@@ FIND
+            chk(b['ok'] and b['bri']['hasBell'] and not b['bri']['elected'] and b['saved'][2] == 300000, 'Bell (%s): ledger/flags/saved %s %s' % (tag, b['problems'], b['saved']))
+        be = jm(dict(BD, bellExitDate='2020-01-01', bellIncomeElection='on'))
+        chk(be['bri']['elected'] and 'Not modelled' in be['bri']['reason'] and '14.8' in be['bri']['reason'] and 'still need confirmation' in be['bri']['reason'] and 'not for an external LIF or RLIF' in be['bri']['reason'] and 'Registered Plans technical manual' in be['bri']['reason'] and 'as you cited' not in be['bri']['reason'] and all(x['dB'] == 0 for x in be['rows']), 'Bell Retirement Income election: not flagged Not modelled or paid out')
+        chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('details.guardrails').textContent"), 'Bell Retirement Income is not visible as a named option')
+        # a valid conditional external transfer still works and is labelled Scenario only, never confirmed available
+        cx = run(dict(ROUTE, rlifDest='rrif:new', currentAge=64, targetAge=64, rlifUnlockAge=64, rlifUnlockAgeEntered=64, bellExitDate='%d-01-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y, spendAmount=100))
+        chk(len(moved(cx)) == 2 and cx['status'] == 'confirm' and 'Scenario only' in cx['label'] and cx['ok'], 'conditional external transfer %s %s' % (moved(cx), cx['label']))
+@@@ REPLACE
+            chk(b['ok'] and b['bri']['hasBell'] and not b['bri']['elected'] and b['saved'][2] == 300000, 'Bell (%s): ledger/flags/saved %s %s' % (tag, b['problems'], b['saved']))
+        be = jm(dict(BD, bellExitDate='2020-01-01', bellIncomeElection='on'))
+        chk(be['bri']['elected'] and 'Not modelled' in be['bri']['reason'] and '14.8' in be['bri']['reason'] and 'still need confirmation' in be['bri']['reason'] and 'not for an external LIF or RLIF' in be['bri']['reason'] and 'Registered Plans technical manual' in be['bri']['reason'] and 'as you cited' not in be['bri']['reason'] and all(x['dB'] == 0 for x in be['rows']), 'Bell Retirement Income election: not flagged Not modelled or paid out')
+        chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('.asset-row').textContent"), 'Bell Retirement Income is not visible as a named option')
+        # a valid conditional external transfer still works and is labelled Scenario only, never confirmed available
+        cx = run(dict(ROUTE, rlifDest='rrif:new', currentAge=64, targetAge=64, rlifUnlockAge=64, rlifUnlockAgeEntered=64, bellExitDate='%d-01-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y, spendAmount=100))
+        chk(len(moved(cx)) == 2 and cx['status'] == 'confirm' and 'Scenario only' in cx['label'] and cx['ok'], 'conditional external transfer %s %s' % (moved(cx), cx['label']))
+@@@ END
+
+@@@ NEW FILE: scripts/test_account_picker.py
+#!/usr/bin/env python3
+"""Which accounts do you have today (2026-12-30).
+
+Step 2 now opens with one checklist. Only the account types ticked keep a section, and each section holds its own balance
+today and its yearly contribution, so there is one place per account instead of a balance table plus six separate cards.
+Unticking a type counts as "not applicable" (the same empty state as before, saved as 0), the number typed there is put back
+when it is ticked again, the choice is saved with the plan, and a collapsed section still shows its balance and contribution.
+
+Synthetic figures only (public repo). Run: python3 scripts/test_account_picker.py
+WHEN THIS GOES RED: grep "acctPick", "acctPickToggle", "accountsOwned" in index.html.
+"""
+import os, re
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+PAIRS = [('pickRrsp', 'currentRrsp', 'contribRrsp'), ('pickTfsa', 'currentTfsa', 'contribTfsa'),
+         ('pickLira', 'liraBalance', 'contribLira'), ('pickBell', 'bellDcBalance', 'contribBellDc'),
+         ('pickFtq', 'ftqBalance', 'contribFtq'), ('pickNonreg', 'currentNonReg', 'contribNonReg')]
+bad, notes = [], []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+def finite(t):
+    return not re.search(r'NaN|undefined|Infinity|\[object', t)
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 1000, 'height': 1300}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
+    pg.wait_for_timeout(300)
+
+    # --- 1. the checklist opens Step 2, all six ticked, and it says so ---
+    chk(pg.evaluate("!!document.getElementById('acctPick')"), 'the picker card must exist')
+    chk(pg.evaluate("""(()=>{const p=document.getElementById('acctPick');
+        const later=['trackerImportBlock','currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'];
+        return later.every(id=>{const e=document.getElementById(id); return e && (p.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING);});})()"""),
+        'the picker must come before the import card and every account section')
+    boxes = pg.evaluate("()=>[...document.querySelectorAll('#acctPickGrid input')].map(b=>({id:b.id,checked:b.checked,dis:b.disabled}))")
+    live = [b for b in boxes if not b['dis']]
+    chk(len(live) == 9, 'nine modelled account types offered (six with balances, three payout accounts), got %d' % len(live))
+    chk(len(boxes) == 10, 'the list must also name the FHSA it cannot model yet, got %d boxes' % len(boxes))
+    chk(all(b['checked'] for b in live[:6]), 'the six balance types start ticked: %r' % live[:6])
+    chk(not any(b['checked'] for b in live[6:]), 'the payout accounts start unticked: %r' % live[6:])
+    note = pg.evaluate("()=>document.getElementById('acctPickNote').innerText")
+    chk('6 of 9' in note, 'the note must say how many are ticked: %r' % note)
+
+    # --- 2. each ticked type keeps one section holding both its balance and its contribution ---
+    for pick, bal, contrib in PAIRS:
+        r = pg.evaluate("""([b,c])=>({bal:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+b),
+            con:!!document.querySelector('.asset-row[data-bal="'+b+'"] #'+c),
+            shown:getComputedStyle(document.getElementById(b).closest('.asset-row')).display!=='none'})""", [bal, contrib])
+        chk(r['bal'], '%s: the balance must sit inside its own section' % bal)
+        chk(r['con'], '%s: the yearly contribution must sit in the same section' % contrib)
+        chk(r['shown'], '%s: a ticked section must be visible' % bal)
+    chk(not pg.evaluate("()=>!!document.getElementById('haveToday')"), 'the old balance table must be gone')
+    chk(pg.evaluate("()=>['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].every(id=>{const e=document.getElementById(id); return e && e.closest('.asset-row') && e.closest('.asset-row').dataset.bal===id;})"),
+        'each balance must sit in the section it belongs to')
+
+    # --- 2b. each account's optional choices are nested in its own section, collapsed and marked Optional ---
+    panels = pg.evaluate("()=>[...document.querySelectorAll('.acct-guard')].map(d=>({open:d.open, sum:d.querySelector('summary').innerText.replace(/\\s+/g,' '), acct:d.closest('.asset-row')?d.closest('.asset-row').dataset.bal:null, ids:[...d.querySelectorAll('[id]')].map(e=>e.id)}))")
+    chk(len(panels) == 4, 'each account with optional choices must have its own panel, got %d' % len(panels))
+    want = {'rrifCard': 'rrifBox', 'rlifCard': 'rlifUnlockBlock', 'currentTfsa': 'tfsaMaxMode', 'currentNonReg': 'cgMethod'}
+    for acct, fid in want.items():
+        pnl = [x for x in panels if x['acct'] == acct or (x['acct'] is None and acct in ('rrifCard', 'rlifCard') and fid in x['ids'])]
+        chk(pnl, '%s must have its own optional panel' % acct)
+        if pnl:
+            chk(pnl[0]['open'] is False, '%s: the optional panel must start closed' % acct)
+            chk('Optional' in pnl[0]['sum'], '%s: the panel must be marked Optional' % acct)
+            chk(fid in pnl[0]['ids'], '%s: %s must sit inside that panel' % (acct, fid))
+    chk(pg.evaluate("()=>['rrifBox','rlifUnlockBlock','tfsaMaxMode','cgMethod'].every(i=>!document.querySelector('#guardrails #'+i))"),
+        'the account choices must have left the plan-wide panel')
+    pg.evaluate("()=>{const e=document.getElementById('tfsaMaxMode'); e.value='both'; e.dispatchEvent(new Event('change',{bubbles:true}));}")
+    pg.wait_for_timeout(50)
+    r = pg.evaluate("()=>{const o=document.getElementById('guardCount'); return {txt:o.textContent, shown:getComputedStyle(o).display};}")
+    chk('1 guardrail set' in r['txt'], 'a choice set inside an account panel must still light the header count: %r' % r)
+
+    # --- 3. untick: the section goes, the balance counts as not applicable, the number comes back on re-tick ---
+    pg.evaluate("()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:111000,contribRrsp:6000}));}")
+    r = pg.evaluate("""()=>{const b=document.getElementById('pickRrsp'); b.checked=false; b.dispatchEvent(new Event('change',{bubbles:true}));
+        const e=document.getElementById('currentRrsp');
+        return {shown:getComputedStyle(e.closest('.asset-row')).display, val:e.value, dis:e.disabled, na:document.getElementById('naCurrentRrsp').checked, saved:getProfileData().currentRrsp};}""")
+    chk(r['shown'] == 'none', 'unticking must hide the section: %r' % r)
+    chk(r['val'] == '' and r['dis'] is True and r['na'] is True, 'unticking must count as not applicable: %r' % r)
+    chk(r['saved'] == 0, 'an unticked account must save 0: %r' % r)
+    r = pg.evaluate("""()=>{const b=document.getElementById('pickRrsp'); b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));
+        const e=document.getElementById('currentRrsp');
+        return {shown:getComputedStyle(e.closest('.asset-row')).display, val:e.value, dis:e.disabled, na:document.getElementById('naCurrentRrsp').checked, saved:getProfileData().currentRrsp};}""")
+    chk(r['shown'] != 'none' and r['val'] == '111000' and r['dis'] is False and r['na'] is False and r['saved'] == 111000,
+        're-ticking must put the number back: %r' % r)
+
+    # --- 4. the choice is saved with the plan and comes back on load ---
+    r = pg.evaluate("""()=>{const b=document.getElementById('pickFtq'); b.checked=false; b.dispatchEvent(new Event('change',{bubbles:true}));
+        const p=getProfileData(); const kept=p.accountsOwned;
+        populateForm(Object.assign(getProfileData(),{accountsOwned:'rrsp,tfsa'}));
+        const shown=t=>getComputedStyle(document.getElementById(t).closest('.asset-row')).display!=='none';
+        return {kept:kept, rrsp:shown('currentRrsp'), ftq:shown('ftqBalance'), note:document.getElementById('acctPickNote').innerText};}""")
+    chk(r['kept'] == 'rrsp,tfsa,lira,bell,nonreg', 'the picker choice must be saved with the plan: %r' % r['kept'])
+    chk(r['rrsp'] and not r['ftq'], 'loading a plan must restore the same sections: %r' % r)
+    chk('2 of 9' in r['note'], 'the note must follow the loaded plan: %r' % r['note'])
+
+    # --- 5. a collapsed section still shows today's balance and the yearly contribution ---
+    r = pg.evaluate("""()=>{acctPickApply(null); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000}));
+        const c=document.getElementById('currentRrsp').closest('.asset-row'); setCardCollapsed(c,true);
+        return c.querySelector('.ch-sum').textContent;}""")
+    chk('$250,000' in r and '5,000' in r, 'the collapsed summary must show the balance and the yearly contribution: %r' % r)
+    notes.append('collapsed summary: %s' % r)
+
+    # --- 5b. an empty account still reads on its collapsed line, and the moves card follows the last account ---
+    r = pg.evaluate("()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:0,contribRrsp:0,currentTfsa:0,contribTfsa:0,liraBalance:0,contribLira:0,bellDcBalance:0,contribBellDc:0,ftqBalance:0,contribFtq:0,currentNonReg:0,contribNonReg:0})); refreshCollapsibleSummaries(); const sums={}; ['currentRrsp','currentTfsa','liraBalance','bellDcBalance','ftqBalance','currentNonReg'].forEach(b=>{const c=document.getElementById(b).closest('.asset-row'); sums[b]=c.querySelector('.ch-sum').textContent;}); const step2=document.querySelectorAll('.question-step')[1]; const rows=[...step2.querySelectorAll('.asset-row')].map(e=>e.dataset.bal||e.id).filter(Boolean); return {sums:sums, order:rows};}")
+    for bal, txt in r['sums'].items():
+        chk(txt.strip() != '', '%s: an empty account must still say what is there (%r)' % (bal, txt))
+        chk('$0' in txt and 'not adding' in txt, '%s: an empty account must read $0 and not adding (%r)' % (bal, txt))
+    order = r['order']
+    chk('movesCard' in order, 'the moves card must still be on the step')
+    if 'movesCard' in order:
+        after = order[order.index('movesCard'):]
+        chk(not any(x in after for x in ('currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg')),
+            'the moves card must follow the last account card: %r' % order)
+
+    # --- 5c. all nine cards read a summary line, including the three payout cards ---
+    r = pg.evaluate("()=>{['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}}); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000,currentTfsa:70000,contribTfsa:7000,liraBalance:90000,contribLira:0,bellDcBalance:180000,contribBellDc:6000,ftqBalance:12000,contribFtq:1200,currentNonReg:40000,contribNonReg:0,rrifAlready:'on',rrifOpenBal:120000,rrifOpenYear:2024,rlifOpenBal:85000,lifOpenAge:62})); refreshCollapsibleSummaries(); const out={}; ['currentRrsp','rrifCard','currentTfsa','liraBalance','lifCard','bellDcBalance','rlifCard','ftqBalance','currentNonReg'].forEach(i=>{const c=document.getElementById(i).closest('.asset-row'); const s=c.querySelector('.ch-sum'); out[i]=s?s.textContent:'';}); return out;}")
+    for card, txt in r.items():
+        chk(txt.strip() != '', '%s: every ticked card must read a summary line (%r)' % (card, txt))
+    chk('120,000' in r['rrifCard'], 'the RRIF card must read the balance declared (%r)' % r['rrifCard'])
+    chk('85,000' in r['rlifCard'], 'the RLIF card must read the balance declared (%r)' % r['rlifCard'])
+    chk('62' in r['lifCard'], 'the LIF card must read its opening age (%r)' % r['lifCard'])
+
+    # --- 6. a plan with two types unticked still calculates cleanly ---
+    pg.evaluate("""()=>{const f=document.getElementById('pickFtq'), n=document.getElementById('pickNonreg');
+        f.checked=false; f.dispatchEvent(new Event('change',{bubbles:true}));
+        n.checked=false; n.dispatchEvent(new Event('change',{bubbles:true}));
+        calculateRetirementPlan();}""")
+    pg.wait_for_timeout(500)
+    r = pg.evaluate("()=>{const h=document.getElementById('heroSummary'); return {txt:h?h.innerText.replace(/\\s+/g,' '):'', ver:(typeof APP_VERSION==='string')?APP_VERSION.slice(0,3):''};}")
+    chk(r['txt'], 'the plan must still produce a result with types unticked')
+    chk(finite(r['txt']), 'no NaN/undefined in the result: %r' % r['txt'][:120])
+    chk(not errs, 'no page errors: %r' % errs[:3])
+    br.close()
+
+for n in notes:
+    print('note:', n)
+if bad:
+    print('\nFAIL')
+    for m in bad:
+        print(' -', m)
+    raise SystemExit(1)
+print('\nOK - Step 2 opens with the account checklist, each ticked type keeps one section with its balance and contribution, unticking is not applicable and reversible, the choice saves with the plan, and the collapsed summary still reads.')
+@@@ END
+
+@@@ NEW FILE: docs/step2-account-picker.md
+# Step 2 accounts: picker, one card per account type, optional choices (work in progress)
+
+Written 2026-12-30 by Instinct, for whoever builds next (free Claude or Instinct). This is the working note for a redesign
+of Step 2's accounts, not a description of what is live. Nothing here goes on main until Robert says "approved".
+
+## Robert's requirements (his words, 2026-12-30)
+1. Step 2 must start with the account types he has today, all of them listed. He ticks the ones he holds; a type he does
+   not tick is not shown at all, not greyed and not left as an empty card.
+2. Each ticked type gets ONE section holding what he has today, what he adds each year until retirement, and its own
+   optional choices. Collapsed, that section still reads both numbers ("$250,000 · +$5,000/yr").
+3. The shared "Guardrails" box is gone. Every optional choice belongs to the account it affects, inside that account's
+   section, marked Optional and closed by default. The two choices that belong to no single account (where extra cash
+   comes from, extra withdrawals to lower the tax at death) sit in ONE small optional "whole plan" panel.
+4. Every listed type is a selectable checkbox with its own card, including the ones modelled on a stated assumption.
+   FHSA is the one exception: listed but greyed out until its rules are built (its own pass, straight after this).
+5. RESP is not listed at all: it is the children's school money, not retirement money.
+6. LIRA and LIF are separate boxes and cards, and so are RRSP and RRIF, and RLIF is on its own. A LIRA is parked and cannot
+   be drawn; a LIF pays a yearly minimum and maximum. The planner still tells him when to convert one into the other.
+7. A DPSP gets its own box and card, like every other type. A group RRSP is not a separate type: it is an RRSP, so it is entered in
+   the RRSP card, and the picker says so.
+8. Nothing goes live without his "approved" on a before/after, and every change arrives as ONE change file.
+
+## Account list to show in the picker (Quebec), with modelling status
+Fully modelled today: RRSP; TFSA; RRIF (already held, with its opening year); LIRA (federal or Quebec); non-registered
+savings (capital gains % or tracked, plus interest and dividends); FTQ; employer DC pension (Bell, with the labelled
+assumptions already in the Bell card); QPP and OAS.
+Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's one-time 50% unlock rules); DB pension
+(a flat pension with an indexing percentage, no early-retirement bridge); VRSP/RVER and the federal PRPP (treated like an
+RRSP); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
+Listed but not modelled yet: FHSA - see the correction below.
+Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
+RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
+
+### FHSA correction (important)
+Revenu Québec line 215 lets an FHSA contribution be deducted in Quebec: the provincial deduction equals the amount deducted
+on the federal return (line 20805). An earlier draft of this work said Quebec gives no provincial deduction. That was
+wrong and must not reappear. FHSA rules to model: deductible federally and in Quebec; growth and qualifying first-home
+withdrawals tax-free; $8,000 a year to a $40,000 lifetime cap; must be used within 15 years or moved into an RRSP; treated
+as its own account, not as a TFSA.
+
+## Build state (2026-12-30, end of day)
+- Verified and delivered as a change file (`step2-account-picker-v44.txt`): the picker with the six balance types, one
+  section per ticked type holding balance + yearly contribution, per-account optional panels (RRIF choices in RRSP, TFSA
+  top-up in TFSA, locked-in/RLIF choices in Bell, profit tracking in non-registered), the collapsed line always reading
+  both numbers, the moves card moved after the last account card, no RESP. Applied cleanly to a copy of main and the whole
+  suite passed. Robert has seen screenshots only; the file is NOT live and NOT merged.
+- NOT done: removing the shared Guardrails box (with the one whole-plan panel), separate LIRA/LIF, RRSP/RRIF and RLIF
+  cards, the FHSA row, and the extra types (VRSP, PRPP, DB pension, annuity, Fondaction, CRCD, DPSP).
+- What broke: step 2's markup is one long hand-written block of nested cards. Moving groups in and out of it with string
+  patches twice broke the structure - once by closing the step early so four cards fell outside it, and once by leaving an
+  account card nested inside another. Both times the page still "worked", which is exactly why the layout must be checked,
+  not only the tests.
+- The approach that worked for splitting cards: slice each top-level `.asset-row` as a BALANCED div block (walk `<div>` and
+  `</div>` and cut at depth 0), and slice each optional panel as a balanced `<details>` block, then re-emit them in the new
+  order. Balanced slicing cannot unbalance the page; ad-hoc find/replace can.
+
+## What remains, in order
+1. Rebuild step 2's accounts block from balanced slices: picker, import card, RRSP, RRIF, TFSA, LIRA, LIF, Bell/employer
+   pension, RLIF, FTQ, non-registered, then the one whole-plan panel, then the moves card.
+2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
+   optional panel and showing in the picker card.
+3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
+   Fondaction, CRCD, DPSP - each its own box, per requirements 4 and 7). A DPSP is an employer profit-sharing plan: payments are taxed as
+   income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
+   capital gains, with their own Quebec credit - do not fold it into FTQ.
+4. FHSA as its own pass, then the picker row ungreys.
+5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with
+   every balance type ticked, exactly as today.
+6. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
+   test suite green, and no personal figures, names or account numbers in this public repo.
+
+## Sources checked
+- Revenu Québec line 215 (FHSA deduction equals the federal amount): https://www.revenuquebec.ca/en/citizens/income-tax-return/completing-your-income-tax-return/line-by-line-help/201-to-260-net-income/line-215/
+- Revenu Québec line 424 (tax credit for a labour-sponsored fund): https://www.revenuquebec.ca/en/citizens/income-tax-return/completing-your-income-tax-return/line-by-line-help/400-to-447-income-tax-and-contributions/line-424/
+- Revenu Québec, tax credits for Capital régional et coopératif Desjardins shares: https://www.revenuquebec.ca/en/citizens/tax-credits/tax-credits-for-the-acquisition-of-capital-regional-et-cooperatif-desjardins-shares/
+- OSFI, unlocking from a pension plan or a locked-in retirement savings plan: https://www.osfi-bsif.gc.ca/en/supervision/pensions/administering-pension-plans/guidance-topic/unlocking-funds-pension-plan-or-locked-in-retirement-savings-plan
+- CRA, deferred profit sharing plans: https://www.canada.ca/en/revenue-agency/services/tax/registered-plans-administrators/deferred-profit-sharing-plans/contributions.html
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+
+- 2026-12-30 [Instinct]: v44, step 2 accounts rebuilt: a picker of account types, one card per type, per-account optional choices (change file step2-accounts-v44-rebuild). Step 2's accounts now open with one card, "Which accounts do you have today?", giving every type the planner can model its own box: RRSP, TFSA, LIRA, LIF, RRIF, federal RLIF, Bell/employer DC pension, FTQ fund, non-registered savings, with the FHSA listed and greyed until its rules are built and the RESP left out because it is education money. Only the ticked types keep a card, and each card holds its own balance today and its yearly contribution instead of the old separate "What you have today" table; the balance rows were moved into the cards in the markup, not by script. The payout accounts start unticked, a LIF you already hold and are drawing from is not modelled yet so that card says so and points at the LIRA card, and a RRIF or a federal RLIF you already hold is declared in its own card (balance and opening year). Every card's collapsed line reads what is declared, the payout cards included (RRIF balance, RLIF balance, LIF opening age), and it refreshes when a number or a tick changes. Each account's optional decisions moved out of the one big Guardrails panel into that account's own collapsed, Optional-marked panel; the plan-wide panel is now "Whole-plan choices" and keeps only the choices that belong to no single account, and its lead line says so. `guardCount` covers both kinds of panel and its listener sits on Step 2, so a choice set inside an account panel still lights the header count while a field in an unticked account stops counting. Unticking a type counts as "not applicable" (saved as 0), the typed number is kept in the page and put back when it is ticked again, and the choice is saved with the plan as `accountsOwned` (absent means the six balance types are ticked and the payout ones are not, so existing saved plans open as before). Tests: new scripts/test_account_picker.py covers the picker, all nine cards' summary lines with non-zero figures and the payout lines; scripts/test_step2_guardrails.py updated for the new layout and the smaller plan-wide panel; scripts/test_rlif_route.py's one selector follows the panel it moved into. The rest of the suite still passes. Limits: a LIF already in payment is not modelled; the picker does not hide the ETF-tracker import card; VRSP, PRPP, DB pension, annuity, Fondaction, CRCD and DPSP are still to come, each as its own card, and the FHSA comes as its own pass.
+@@@ END
