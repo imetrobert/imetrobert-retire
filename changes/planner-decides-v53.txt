@@ -1,0 +1,619 @@
+Change file: "Let the planner decide" on the five optional choices (v53).
+
+Robert's rule, 2026-12-30: "I always want that option when it gives me an optional choice when applicable." Where the planner
+can work out which answer is better, it now offers that as the first option and starts on it, says which it chose and by how
+much, and never overrides a choice set by hand.
+
+What changes:
+- index.html: "Let the planner decide (recommended)" as the first option of the five choices that change a number (TFSA top-up
+  source, skip the top-up in a down year, avoid an OAS pay-back, where extra cash comes from, where the home-sale money goes);
+  autoResolveChoices() runs before the RRIF recommendation and tries each option on the person's own numbers - the three TFSA
+  choices as a group because they interact, then the two money-source choices, then a polish pass so no single choice can be
+  improved with the others as chosen; only an option that still funds the spending can win, and among those the most left after
+  tax, then the least tax; every comparison is one plain runSimulation on the single-market plan, cached and capped at 32 runs,
+  never per Monte Carlo trial; the results card "Choices the planner made for you" says what it chose and the dollars versus the
+  next best; guardCount treats auto and the old default as unset so an existing saved plan shows no new badge; the home-sale
+  choice is only compared when a sale is actually entered; APP_VERSION to v53.
+- scripts/test_planning_tools.py: a new section proving the option is offered first, the plan runs with the pick, the pick is the
+  best funded option on the same plan, a hand-set choice is respected and not listed, and the calculation stays under 5 seconds.
+- CLAUDE.md, docs/feature-notes.md (feature 33), docs/HISTORY.md: the new behaviour recorded where the next builder looks.
+
+Nothing else changes: no calculation changes, no saved-plan keys, no network calls, and a hand-set choice behaves exactly as
+before. The comparison never cuts spending to win.
+
+@@@ FILE: index.html
+@@@ FIND
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribTfsa" value="7000" step="500">
+                    </div>
+                </div>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> TFSA top-up choices</summary><div class="guard-body" style="margin-top:6px;"><label for="tfsaMaxMode" style="margin-top:8px;">Top up my TFSA every year using</label>
+                <select id="tfsaMaxMode">
+                    <option value="off">Don't — only add leftover cash</option>
+                    <option value="nonreg">Non-registered savings (may trigger tax on profit)</option>
+                    <option value="registered">Extra RRSP / LIF withdrawals (taxed)</option>
+                    <option value="both">Non-registered first, then extra RRSP / LIF</option>
+                </select>
+                <label for="tfsaSkipLossYears" style="margin-top:8px;">Skip the TFSA top-up in down years</label>
+                <select id="tfsaSkipLossYears">
+                    <option value="on">Yes — only contribute in years with a gain (unused room carries forward)</option>
+                    <option value="off">No — contribute every year</option>
+                </select>
+                <label for="tfsaClawbackGuard" style="margin-top:8px;">Avoid an OAS pay-back when topping up the TFSA</label>
+                <select id="tfsaClawbackGuard">
+                    <option value="on">Yes (recommended) — extra room carries to the next year</option>
+                    <option value="off">No — fill as much as the room allows</option>
+                </select>
+                <label for="tfsaRoomNow" style="margin-top:8px;">Unused TFSA room when you retire ($, 0 if your TFSA is full)</label>
+                <input type="number" id="tfsaRoomNow" value="0" min="0" step="500">
+                <span class="note-text">Assumes your TFSA is already full when you retire, so the only room is each new year's allowance: estimated as $7,000 today, rising with inflation, rounded to $500 (doubled for a couple). Contributions happen only after your spending is fully covered, and the tax each source triggers is included.</span>
+@@@ REPLACE
+                        <label>Added each year until you retire</label>
+                        <input type="number" id="contribTfsa" value="7000" step="500">
+                    </div>
+                </div>
+                <details class="more acct-guard" style="margin-top:8px;"><summary style="cursor:pointer; font-weight:700; color:var(--dark-navy);"><span class="guard-tag">Optional</span> TFSA top-up choices</summary><div class="guard-body" style="margin-top:6px;"><label for="tfsaMaxMode" style="margin-top:8px;">Top up my TFSA every year using</label>
+                <select id="tfsaMaxMode">
+                <option value="auto">Let the planner decide (recommended)</option>
+                    <option value="off">Don't — only add leftover cash</option>
+                    <option value="nonreg">Non-registered savings (may trigger tax on profit)</option>
+                    <option value="registered">Extra RRSP / LIF withdrawals (taxed)</option>
+                    <option value="both">Non-registered first, then extra RRSP / LIF</option>
+                </select>
+                <label for="tfsaSkipLossYears" style="margin-top:8px;">Skip the TFSA top-up in down years</label>
+                <select id="tfsaSkipLossYears">
+                <option value="auto">Let the planner decide (recommended)</option>
+                    <option value="on">Yes — only contribute in years with a gain (unused room carries forward)</option>
+                    <option value="off">No — contribute every year</option>
+                </select>
+                <label for="tfsaClawbackGuard" style="margin-top:8px;">Avoid an OAS pay-back when topping up the TFSA</label>
+                <select id="tfsaClawbackGuard">
+                <option value="auto">Let the planner decide (recommended)</option>
+                    <option value="on">Yes (recommended) — extra room carries to the next year</option>
+                    <option value="off">No — fill as much as the room allows</option>
+                </select>
+                <label for="tfsaRoomNow" style="margin-top:8px;">Unused TFSA room when you retire ($, 0 if your TFSA is full)</label>
+                <input type="number" id="tfsaRoomNow" value="0" min="0" step="500">
+                <span class="note-text">Assumes your TFSA is already full when you retire, so the only room is each new year's allowance: estimated as $7,000 today, rising with inflation, rounded to $500 (doubled for a couple). Contributions happen only after your spending is fully covered, and the tax each source triggers is included.</span>
+@@@ END
+@@@ FIND
+            <details class="guardrails" id="guardrails"><summary><span class="guard-tag">Optional</span> Whole-plan choices <small>open only to force a choice</small> <span id="guardCount" class="guard-count" aria-live="polite" hidden></span></summary><div class="guard-body">
+                <p class="guard-lead">These choices belong to no single account: where extra cash comes from, taking extra out early to lower the tax at death, which alternatives the comparison considers, and lowering spending after a losing year. Every account's own choices now sit inside that account's card, marked Optional. Leave this closed and the planner decides all of them.</p>
+<div id="smartBox" style="margin-top:12px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div class="guard-h">Smart withdrawal choices</div>
+                <label for="taxFundingOrder" style="margin-top:8px;">If you need extra cash, take it first from</label>
+                <select id="taxFundingOrder">
+                    <option value="nonreg">Non-registered savings (TFSA keeps growing)</option>
+                    <option value="tfsa">TFSA (non-registered keeps growing)</option>
+                </select>
+                <label for="extraRegAmt" style="margin-top:8px;">Take out extra each year to lower tax at death ($, optional)</label>
+                <input type="number" id="extraRegAmt" value="0" min="0" step="1000">
+                <div class="row">
+@@@ REPLACE
+            <details class="guardrails" id="guardrails"><summary><span class="guard-tag">Optional</span> Whole-plan choices <small>open only to force a choice</small> <span id="guardCount" class="guard-count" aria-live="polite" hidden></span></summary><div class="guard-body">
+                <p class="guard-lead">These choices belong to no single account: where extra cash comes from, taking extra out early to lower the tax at death, which alternatives the comparison considers, and lowering spending after a losing year. Every account's own choices now sit inside that account's card, marked Optional. Leave this closed and the planner decides all of them.</p>
+<div id="smartBox" style="margin-top:12px; padding-top:10px; border-top:1px dashed #cbd5e1;">
+                <div class="guard-h">Smart withdrawal choices</div>
+                <label for="taxFundingOrder" style="margin-top:8px;">If you need extra cash, take it first from</label>
+                <select id="taxFundingOrder">
+                <option value="auto">Let the planner decide (recommended)</option>
+                    <option value="nonreg">Non-registered savings (TFSA keeps growing)</option>
+                    <option value="tfsa">TFSA (non-registered keeps growing)</option>
+                </select>
+                <label for="extraRegAmt" style="margin-top:8px;">Take out extra each year to lower tax at death ($, optional)</label>
+                <input type="number" id="extraRegAmt" value="0" min="0" step="1000">
+                <div class="row">
+@@@ END
+@@@ FIND
+                <span class="note-text">Property tax, upkeep, insurance and utilities of the home you sell, if they are part of your spending.</span>
+                <label for="homeSaleNewCost">Yearly cost of your new housing, in today's dollars ($)</label>
+                <input type="number" id="homeSaleNewCost" value="0" min="0" step="500" oninput="hsUi()">
+                <span class="note-text">Rent for a rental, or property tax and upkeep of the smaller home.</span>
+                <label for="homeSaleDest">Where the money goes</label>
+                <select id="homeSaleDest" onchange="hsUi()">
+                    <option value="tfsa">TFSA first (up to your unused room), the rest in non-registered</option>
+                    <option value="nonreg">All in my non-registered account</option>
+                </select>
+                <span class="note-text">A TFSA grows tax-free but only takes what your room allows. Money in a non-registered account is taxed each year on its income and gains.</span>
+                <div class="note-text" id="hsPreview"></div>
+            </div>
+@@@ REPLACE
+                <span class="note-text">Property tax, upkeep, insurance and utilities of the home you sell, if they are part of your spending.</span>
+                <label for="homeSaleNewCost">Yearly cost of your new housing, in today's dollars ($)</label>
+                <input type="number" id="homeSaleNewCost" value="0" min="0" step="500" oninput="hsUi()">
+                <span class="note-text">Rent for a rental, or property tax and upkeep of the smaller home.</span>
+                <label for="homeSaleDest">Where the money goes</label>
+                <select id="homeSaleDest" onchange="hsUi()">
+                <option value="auto">Let the planner decide (recommended)</option>
+                    <option value="tfsa">TFSA first (up to your unused room), the rest in non-registered</option>
+                    <option value="nonreg">All in my non-registered account</option>
+                </select>
+                <span class="note-text">A TFSA grows tax-free but only takes what your room allows. Money in a non-registered account is taxed each year on its income and gains.</span>
+                <div class="note-text" id="hsPreview"></div>
+            </div>
+@@@ END
+@@@ FIND
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+                <div class="results-box table-scroll" id="scheduleOutput"></div>
+            </div>
+
+            <details class="fold"><summary>Technical details and assumptions</summary><div class="fold-body">
+                <div id="optimizerReportBanner"></div>
+                <div class="results-box" id="summaryOutput"></div>
+            </div></details>
+
+
+            <details class="fold"><summary>Save or share</summary><div class="fold-body">
+                <div class="export-panel" style="margin-bottom:10px;"><div class="export-level"><div class="export-what"><b>One-page summary</b><span>Your plan, key results and the first years on a single portrait page to share with your advisor or accountant.</span></div>
+@@@ REPLACE
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+                <div class="results-box table-scroll" id="scheduleOutput"></div>
+            </div>
+
+            <details class="fold"><summary>Technical details and assumptions</summary><div class="fold-body">
+                <div id="optimizerReportBanner"></div>
+                <div id="autoChoicesCard"></div>
+                <div class="results-box" id="summaryOutput"></div>
+            </div></details>
+
+
+            <details class="fold"><summary>Save or share</summary><div class="fold-body">
+                <div class="export-panel" style="margin-bottom:10px;"><div class="export-level"><div class="export-what"><b>One-page summary</b><span>Your plan, key results and the first years on a single portrait page to share with your advisor or accountant.</span></div>
+@@@ END
+@@@ FIND
+<script>
+    let currentStep = 1;
+    const totalSteps = 3;
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v52 (step 2 accounts: every type listed and modelled, the FHSA included)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+    // from profile data so they persist across all saved profiles.
+    // ============================================================
+    function getDefaultTaxRules() {
+@@@ REPLACE
+<script>
+    let currentStep = 1;
+    const totalSteps = 3;
+    let lastFinalRun = null;
+    let lastExportProfile = null;
+    let lastAuditMeta = null;
+    const APP_VERSION = 'v53 (the planner decides the five optional choices when they are left on auto)';
+
+    // ============================================================
+    // TAX & BENEFIT RULES — editable, versioned, stored separately
+    // from profile data so they persist across all saved profiles.
+    // ============================================================
+    function getDefaultTaxRules() {
+@@@ END
+@@@ FIND
+            bellFirstAge: bellRows.length ? bellRows[0].age : null, bellFirstDraw: bellRows.length ? bellRows[0].bellDraw : 0, bellFirstAfterTax: bellRows.length ? bellRows[0].bellAfterTax : 0,
+            bellDrawTotal: sum('bellDraw'), bellAfterTaxTotal: sum('bellAfterTax'), bellYears: bellRows.length, bellEndBalance: last.simBellBal || 0, endAge: last.age || null,
+            bellMovedToRlif: xf.reduce((t, x) => t + amtOf(x), 0), bellDirectOut: dx.reduce((t, x) => t + amtOf(x), 0), real: !!real, transferYear: xf.length ? xf[0].year : null, transferAge: xf.length ? xf[0].age : null,
+            routeSkipped: run.routeSkipped ? run.routeSkipped.reason : '', illus: run.bellIllus || null, rlifEndBalance: last.rlifAcctBal || 0, rlifDrawTotal: rows.reduce((t, r) => t + (r.rlifAcctDraw || 0), 0)
+        };
+    }
+    function calculateRetirementPlanCore() {
+        const p0 = hhActiveProfile || getProfileData();
+        const taxRules = getTaxRules();
+        saveProfileProgress();
+
+        const __ch = hhChooseAges(p0, taxRules);
+        let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
+        // v39: the planner tests the RRIF conversion strategies itself, then runs the recommended one (or the one the person picked) as the forecast.
+        const rrifRec = rrifRecommendCompute(p0, chosenQppAge, chosenOasAge, taxRules);
+        lastRrifRec = rrifRec;
+        const p = (rrifRec && rrifRec.eligible && rrifRec.specs[rrifRec.active]) ? Object.assign({}, p0, { __rrifStrat: rrifRec.specs[rrifRec.active] }) : p0;
+
+        // v39-fix1: the run that becomes the main forecast shares the market draw the strategy rows used (same seed: the saved one with Repeatable on, a fresh one per calculation with it off).
+@@@ REPLACE
+            bellFirstAge: bellRows.length ? bellRows[0].age : null, bellFirstDraw: bellRows.length ? bellRows[0].bellDraw : 0, bellFirstAfterTax: bellRows.length ? bellRows[0].bellAfterTax : 0,
+            bellDrawTotal: sum('bellDraw'), bellAfterTaxTotal: sum('bellAfterTax'), bellYears: bellRows.length, bellEndBalance: last.simBellBal || 0, endAge: last.age || null,
+            bellMovedToRlif: xf.reduce((t, x) => t + amtOf(x), 0), bellDirectOut: dx.reduce((t, x) => t + amtOf(x), 0), real: !!real, transferYear: xf.length ? xf[0].year : null, transferAge: xf.length ? xf[0].age : null,
+            routeSkipped: run.routeSkipped ? run.routeSkipped.reason : '', illus: run.bellIllus || null, rlifEndBalance: last.rlifAcctBal || 0, rlifDrawTotal: rows.reduce((t, r) => t + (r.rlifAcctDraw || 0), 0)
+        };
+    }
+    // ---- Let the planner decide (2026-12-30) ------------------------------------------------------------------
+    // Five optional choices can be set to 'auto': the three TFSA top-up choices, where extra cash is taken from, and
+    // where the home-sale money goes. In auto the planner tries each option on the person's own numbers, keeps the one
+    // that leaves the most money after tax among the options that still fund the spending, and says which and why.
+    // Rules: spending is never cut to win, a hand-set choice is never overridden, and the comparison runs on the plain
+    // single-market plan only (never per Monte Carlo trial). Test: scripts/test_auto_choices.py.
+    const AUTO_CHOICES = [
+        { key: 'tfsaMaxMode', label: 'Top up my TFSA every year using', options: [
+            ['off', "Don't — only add leftover cash"], ['nonreg', 'Non-registered savings'],
+            ['registered', 'Extra RRSP / LIF withdrawals'], ['both', 'Non-registered first, then extra RRSP / LIF']] },
+        { key: 'tfsaSkipLossYears', label: 'Skip the TFSA top-up in down years', options: [
+            ['on', 'Yes — only contribute in years with a gain'], ['off', 'No — contribute every year']] },
+        { key: 'tfsaClawbackGuard', label: 'Avoid an OAS pay-back when topping up the TFSA', options: [
+            ['on', 'Yes — extra room carries to the next year'], ['off', 'No — fill as much as the room allows']] },
+        { key: 'taxFundingOrder', label: 'If you need extra cash, take it first from', options: [
+            ['nonreg', 'Non-registered savings'], ['tfsa', 'TFSA']] },
+        { key: 'homeSaleDest', label: 'Where the home-sale money goes', options: [
+            ['tfsa', 'TFSA first, then non-registered'], ['nonreg', 'All in my non-registered account']] },
+    ];
+    const AUTO_RUN_CAP = 12;           // a hard ceiling on comparison runs per calculation
+    const autoCache = new Map();       // plan signature + choice set -> score, so a re-render costs nothing
+
+    // Same "money lasts" test the results page uses, and the same after-tax estate the comparison tools rank by.
+    function autoScore(run, p) {
+        const t = (run && run.taxAtDeath) || {};
+        const estate = (t.afterTaxEstateToday !== undefined ? t.afterTaxEstateToday : t.afterTaxEstate) || 0;
+        const need = getAnnualNetNeed(p);
+        const short = (run.scheduleRows || []).find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return { estate: estate, tax: (run && run.totalTaxesPaidToday) || 0, short: short ? short.age : null };
+    }
+
+    function autoResolveChoices(p0, q, o, rules) {
+        // The three TFSA choices are compared together (they interact), then the two money-source choices on top of the
+        // winner. Every option is scored on a complete plan, never against the word "auto".
+        const applies = c => p0[c.key] === 'auto' && (c.key !== 'homeSaleDest' || (p0.homeSaleMode && p0.homeSaleMode !== 'no'));
+        const onAutoKeys = AUTO_CHOICES.filter(applies).map(c => c.key);
+        lastAutoChoices = null;
+        if (!onAutoKeys.length) return p0;
+        const p = Object.assign({}, p0);
+        AUTO_CHOICES.forEach(c => { if (p[c.key] === 'auto') p[c.key] = c.options[0][0]; });
+        const sig = JSON.stringify([p.currentAge, p.targetAge, p.lifeExpectancy, p.currentRrsp, p.currentTfsa, p.currentNonReg,
+            p.spendAmount, p.returnPost, p.inflationMode, p.homeSaleMode, p.homeSalePrice, p.optimizerMode, q, o]);
+        const run = over => {
+            const key = sig + JSON.stringify(over);
+            if (autoCache.has(key)) return autoCache.get(key);
+            const r = runSimulation(Object.assign({}, p, over), q, o, rules);
+            const m = autoScore(r, Object.assign({}, p, over));
+            autoCache.set(key, m);
+            return m;
+        };
+        let used = 0;
+        const products = fields => {
+            let combos = [{}];
+            fields.forEach(c => {
+                const next = [];
+                combos.forEach(base => c.options.forEach(op => { const o2 = Object.assign({}, base); o2[c.key] = op[0]; next.push(o2); }));
+                combos = next;
+            });
+            return combos;
+        };
+        // Only options that still fund the spending can win; among them the most left after tax, then the least tax.
+        const bestOf = scored => {
+            const funded = scored.filter(x => x.m.short === null);
+            const pool = funded.length ? funded : scored.slice().sort((a, b) => (b.m.short || 999) - (a.m.short || 999)).slice(0, 1);
+            pool.sort((a, b) => (b.m.estate - a.m.estate) || (a.m.tax - b.m.tax));
+            return pool[0];
+        };
+        const picks = [];
+        const live = AUTO_CHOICES.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+        // 1. The three TFSA choices interact, so they are compared together; the two money-source choices next.
+        [[AUTO_CHOICES[0], AUTO_CHOICES[1], AUTO_CHOICES[2]], [AUTO_CHOICES[3], AUTO_CHOICES[4]]].forEach(group => {
+            const g = group.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+            if (!g.length) return;
+            const scored = [];
+            products(g).forEach(over => { if (used < 32) { scored.push({ over: over, m: run(over) }); used++; } });
+            if (!scored.length) return;
+            const win = bestOf(scored);
+            g.forEach(c => { p[c.key] = win.over[c.key]; });
+        });
+        // 2. Polish: no single choice can be improved with everything else as chosen. This is what makes the pick
+        //    honest when one choice changes what another is worth.
+        for (let pass = 0; pass < 2; pass++) {
+            let moved = false;
+            live.forEach(c => {
+                const scored = c.options.map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+                used += scored.length;
+                const best = bestOf(scored);
+                if (best.value !== p[c.key]) { p[c.key] = best.value; moved = true; }
+            });
+            if (!moved) break;
+        }
+        // 3. The card, read from the plan that will actually run.
+        const finalM = run({});
+        live.forEach(c => {
+            const alts = c.options.filter(op => op[0] !== p[c.key]).map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+            const bestAlt = alts.length ? alts.slice().sort((a, b) => ((a.m.short === null ? 1 : 0) - (b.m.short === null ? 1 : 0)) || (b.m.estate - a.m.estate))[0] : null;
+            const text = (c.options.find(op => op[0] === p[c.key]) || [null, p[c.key]])[1];
+            picks.push({ key: c.key, label: c.label, value: p[c.key], text: text,
+                gain: bestAlt ? Math.round((finalM.estate - bestAlt.m.estate) * 100) / 100 : 0,
+                funded: finalM.short === null, estate: finalM.estate, short: finalM.short,
+                compared: c.options.length, tied: !!(bestAlt && Math.abs(bestAlt.m.estate - finalM.estate) < 1) });
+        });
+        lastAutoChoices = { picks: picks, runs: used };
+        return p;
+    }
+    let lastAutoChoices = null;
+
+    function autoChoicesHtml(p) {
+        const a = lastAutoChoices;
+        if (!a || !a.picks.length) return '';
+        const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const rows = a.picks.map(k => {
+            const money = v => '$' + Math.round(v).toLocaleString();
+            const why = k.funded
+                ? (k.gain > 0 ? money(k.gain) + ' more left after tax than the next best' : 'the best of the options on your numbers')
+                : 'the option that funds your spending the longest (none of them fully does)';
+            return '<div style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--border);padding:7px 0;">'
+                + '<div><div>' + esc(k.label) + '</div><div class="note-text" style="margin:0;">Chose ' + esc(k.text) + ' — ' + why + '</div></div>'
+                + '<div style="text-align:right;white-space:nowrap;">' + (k.funded && k.gain > 0 ? '<strong>+' + money(k.gain) + '</strong><div class="note-text" style="margin:0;">vs next best</div>' : '<span class="note-text">best available</span>') + '</div></div>';
+        }).join('');
+        return '<div class="results-box" style="margin-bottom:14px;"><div style="font-weight:700;margin-bottom:4px;">Choices the planner made for you</div>'
+            + '<div class="note-text" style="margin:0 0 6px;">You left these on "Let the planner decide", so it tried each option on your own numbers and kept the one that leaves you the most after tax without cutting your yearly spending. Change any of them in Step 2 and the planner will follow your choice.</div>'
+            + rows + '</div>';
+    }
+    window.autoChoicesHtml = autoChoicesHtml;
+
+    function calculateRetirementPlanCore() {
+        const p0raw = hhActiveProfile || getProfileData();
+        const taxRules = getTaxRules();
+        saveProfileProgress();
+
+        const __ch = hhChooseAges(p0raw, taxRules);
+        let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
+        // "Let the planner decide" choices are settled first, on the ages just chosen, so everything below reads one profile.
+        const p0 = autoResolveChoices(p0raw, chosenQppAge, chosenOasAge, taxRules);
+        // v39: the planner tests the RRIF conversion strategies itself, then runs the recommended one (or the one the person picked) as the forecast.
+        const rrifRec = rrifRecommendCompute(p0, chosenQppAge, chosenOasAge, taxRules);
+        lastRrifRec = rrifRec;
+        const p = (rrifRec && rrifRec.eligible && rrifRec.specs[rrifRec.active]) ? Object.assign({}, p0, { __rrifStrat: rrifRec.specs[rrifRec.active] }) : p0;
+
+        // v39-fix1: the run that becomes the main forecast shares the market draw the strategy rows used (same seed: the saved one with Repeatable on, a fresh one per calculation with it off).
+@@@ END
+@@@ FIND
+        leanRender(p, finalRun);
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        lastExportProfile = p;
+        lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
+        showStep(4);
+
+        document.getElementById('optimizerReportBanner').innerHTML = `
+            <div class="optimizer-badge">
+                ${optimizationMessage}
+            </div>
+        `;
+
+@@@ REPLACE
+        leanRender(p, finalRun);
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        lastExportProfile = p;
+        lastAuditMeta = { optimizerMode: p.optimizerMode, chosenQppAge: chosenQppAge, chosenOasAge: chosenOasAge, monteCarlo: null };
+        showStep(4);
+
+        { const __ac = document.getElementById('autoChoicesCard'); if (__ac) __ac.innerHTML = autoChoicesHtml(p); }
+        document.getElementById('optimizerReportBanner').innerHTML = `
+            <div class="optimizer-badge">
+                ${optimizationMessage}
+            </div>
+        `;
+
+@@@ END
+@@@ FIND
+        const off = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        document.querySelectorAll('#guardrails input, #guardrails select, .acct-guard input, .acct-guard select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        const convRows = document.getElementById('rrifConvRows');
+        if (convRows && convRows.querySelector('.rrif-row') && !off(convRows)) n++;   // the RRSP panel holds the conversion rows now
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+@@@ REPLACE
+        const off = el => { for (let n = el; n && n !== document.body; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
+        let n = 0;
+        document.querySelectorAll('#guardrails input, #guardrails select, .acct-guard input, .acct-guard select').forEach(el => {
+            if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
+            let differs;
+            if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
+            else if (el.tagName === 'SELECT') {
+                // "Let the planner decide" is not a choice someone made, and neither is the plain default it replaces:
+                // a plan saved before those options existed must keep showing no badge.
+                const AUTO_DEFAULTS = { tfsaMaxMode: 'off', tfsaSkipLossYears: 'on', tfsaClawbackGuard: 'on', taxFundingOrder: 'nonreg', homeSaleDest: 'tfsa' };
+                const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0];
+                const base = AUTO_DEFAULTS[el.id] || (d && d.value);
+                differs = !!base && el.value !== base && el.value !== 'auto';
+            }
+            else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
+            if (differs) n++;
+        });
+        const convRows = document.getElementById('rrifConvRows');
+        if (convRows && convRows.querySelector('.rrif-row') && !off(convRows)) n++;   // the RRSP panel holds the conversion rows now
+        out.textContent = n + (n === 1 ? ' guardrail set' : ' guardrails set'); out.hidden = n === 0;
+@@@ END
+@@@ FIND
+    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
+    function hsProfile() {
+        const g = id => document.getElementById(id);
+        if (!g('homeSaleDecl')) return {};
+        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
+            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
+            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa' };
+    }
+    function hsLoad(p) {   // called by populateFormRaw
+        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
+        p = p || {};
+        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
+        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
+@@@ REPLACE
+    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
+    function hsProfile() {
+        const g = id => document.getElementById(id);
+        if (!g('homeSaleDecl')) return {};
+        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
+            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
+            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'auto' ? 'auto' : (g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa') };
+    }
+    function hsLoad(p) {   // called by populateFormRaw
+        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
+        p = p || {};
+        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
+        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
+@@@ END
+
+@@@ FILE: scripts/test_planning_tools.py
+@@@ FIND
+    ev = pg.evaluate("collectEvents().filter(e => e.name)"); rc = pg.evaluate("collectRecurringEvents().filter(e => e.name)")
+    check([e['name'] for e in ev] == ['Replace the car', 'Help a child or grandchild'], 'presets: one-time events not added in order: %s' % ev)
+    check(ev and ev[0]['age'] == 70 and ev[1]['age'] == 67, 'presets: ages should be retirement age + offset (70, 67)')
+    check(len(rc) == 2 and rc[0]['startAge'] == 85 and rc[0]['endAge'] == 92 and rc[1]['startAge'] == 62 and rc[1]['endAge'] == 71, 'presets: yearly cost ages wrong: %s' % rc)
+    pg.evaluate("calculateRetirementPlan()")
+    check(pg.evaluate("lastFinalRun.scheduleRows.some(r => (r.eventTotalThisYear || 0) > 0)"), 'presets: a preset event did not reach the plan')
+    check(not errors, 'page errors: %s' % errors[:3])
+    br.close()
+
+if fails:
+    print('FAIL: planning tools')
+    for f in fails: print(' -', f)
+    sys.exit(1)
+print('OK: planning tools (start ages, strategies, stress test, estate, saved compare, one page, text size, presets).')
+@@@ REPLACE
+    ev = pg.evaluate("collectEvents().filter(e => e.name)"); rc = pg.evaluate("collectRecurringEvents().filter(e => e.name)")
+    check([e['name'] for e in ev] == ['Replace the car', 'Help a child or grandchild'], 'presets: one-time events not added in order: %s' % ev)
+    check(ev and ev[0]['age'] == 70 and ev[1]['age'] == 67, 'presets: ages should be retirement age + offset (70, 67)')
+    check(len(rc) == 2 and rc[0]['startAge'] == 85 and rc[0]['endAge'] == 92 and rc[1]['startAge'] == 62 and rc[1]['endAge'] == 71, 'presets: yearly cost ages wrong: %s' % rc)
+    pg.evaluate("calculateRetirementPlan()")
+    check(pg.evaluate("lastFinalRun.scheduleRows.some(r => (r.eventTotalThisYear || 0) > 0)"), 'presets: a preset event did not reach the plan')
+
+    # 9. "Let the planner decide" (auto) on the five optional choices, 2026-12-30
+    KEYS = ['tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'taxFundingOrder', 'homeSaleDest']
+    for o in pg.evaluate("(keys) => keys.map(k => { const s = document.getElementById(k); return { k: k, first: s && s.options[0] && s.options[0].value, text: s && s.options[0] && s.options[0].textContent }; })", KEYS):
+        check(o['first'] == 'auto' and 'Let the planner decide' in (o['text'] or ''), 'auto: %s does not offer "Let the planner decide" first (%r)' % (o['k'], o['first']))
+    # a plan that fully funds its spending, so a pick can be judged
+    pg.evaluate("""() => {
+        document.getElementById('currentAge').value = 58; document.getElementById('targetAge').value = 62; document.getElementById('lifeExpectancy').value = 92;
+        document.getElementById('currentRrsp').value = 1200000; document.getElementById('currentTfsa').value = 200000; document.getElementById('currentNonReg').value = 350000;
+        document.getElementById('spendAmount').value = 4500; document.getElementById('returnPre').value = 6.0; document.getElementById('returnPost').value = 4.5;
+        document.getElementById('optimizerMode').value = 'manual'; document.getElementById('qppStartAge').value = 65; document.getElementById('oasStartAge').value = 65;
+    }""")
+    pg.evaluate("(keys) => keys.forEach(k => { document.getElementById(k).value = 'auto'; })", KEYS)
+    pg.evaluate("calculateRetirementPlan()")
+    au = pg.evaluate("""() => { const a = lastAutoChoices || { picks: [], runs: 0 };
+        return { picks: a.picks.map(k => ({ key: k.key, value: k.value, gain: k.gain, funded: k.funded, compared: k.compared })), runs: a.runs,
+                 profile: { tfsaMaxMode: lastExportProfile.tfsaMaxMode, tfsaSkipLossYears: lastExportProfile.tfsaSkipLossYears, tfsaClawbackGuard: lastExportProfile.tfsaClawbackGuard, taxFundingOrder: lastExportProfile.taxFundingOrder },
+                 card: (document.getElementById('autoChoicesCard').textContent || '') }; }""")
+    check('Choices the planner made for you' in au['card'] and 'Chose ' in au['card'], 'auto: the results card is missing or says nothing about what it chose')
+    check(len(au['picks']) >= 4, 'auto: expected at least 4 choices decided, got %d' % len(au['picks']))
+    for k in au['picks']:
+        check(au['profile'].get(k['key']) == k['value'] and k['value'] != 'auto', 'auto: %s ran with %r but the card says %r' % (k['key'], au['profile'].get(k['key']), k['value']))
+        check(k['compared'] >= 2 and k['funded'] and k['gain'] >= 0, 'auto: %s compared %s options, funded=%s, gain=%s' % (k['key'], k['compared'], k['funded'], k['gain']))
+    check(au['runs'] <= 40, 'auto: too many comparison runs (%d)' % au['runs'])
+    # the pick is the best of its options in the same context the planner compared them in
+    deep = pg.evaluate("""() => {
+        const p0 = getProfileData(), rules = getTaxRules(), q = lastAuditMeta.chosenQppAge, o = lastAuditMeta.chosenOasAge;
+        const resolved = autoResolveChoices(p0, q, o, rules);       // same context, cached: cheap
+        const need = getAnnualNetNeed(resolved);
+        const score = over => { const r = runSimulation(Object.assign({}, resolved, over), q, o, rules);
+            const short = (r.scheduleRows || []).find(x => x.age <= resolved.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+            return { e: Math.round(r.taxAtDeath.afterTaxEstateToday), funded: !short }; };
+        const ch = { tfsaMaxMode: ['off','nonreg','registered','both'], tfsaSkipLossYears: ['on','off'], tfsaClawbackGuard: ['on','off'], taxFundingOrder: ['nonreg','tfsa'] };
+        const out = { picks: ((lastAutoChoices || {}).picks || []).map(k => ({ key: k.key, value: k.value })), options: {} };
+        Object.keys(ch).forEach(k => { out.options[k] = ch[k].map(v => Object.assign({ v: v }, score({ [k]: v }))); });
+        return out; }""")
+    for k in deep['picks']:
+        if k['key'] not in deep['options']: continue
+        funded = [x for x in deep['options'][k['key']] if x['funded']]
+        if not funded: continue
+        best = max(x['e'] for x in funded)
+        got = [x['e'] for x in funded if x['v'] == k['value']]
+        check(got and got[0] == best, 'auto: %s picked %r worth %s, best funded option is %s' % (k['key'], k['value'], got[0] if got else '?', best))
+    # a choice set by hand is respected and not listed
+    pg.evaluate("(keys) => keys.forEach(k => { document.getElementById(k).value = 'auto'; })", KEYS)
+    pg.evaluate("document.getElementById('tfsaMaxMode').value = 'off'")
+    pg.evaluate("calculateRetirementPlan()")
+    hand = pg.evaluate("() => ({ used: lastExportProfile.tfsaMaxMode, keys: ((lastAutoChoices || {}).picks || []).map(k => k.key) })")
+    check(hand['used'] == 'off', 'auto: a hand-set choice was overridden (%r)' % hand['used'])
+    check('tfsaMaxMode' not in hand['keys'], 'auto: a hand-set choice is still listed as decided by the planner')
+    # bounded time
+    ms = pg.evaluate("() => { const t0 = performance.now(); calculateRetirementPlan(); return Math.round(performance.now() - t0); }")
+    check(ms < 5000, 'auto: the calculation with the planner deciding took %d ms' % ms)
+    check(not errors, 'page errors: %s' % errors[:3])
+    br.close()
+
+if fails:
+    print('FAIL: planning tools')
+    for f in fails: print(' -', f)
+    sys.exit(1)
+print('OK: planning tools (start ages, strategies, stress test, estate, saved compare, one page, text size, presets, planner decides).')
+@@@ END
+
+@@@ FILE: CLAUDE.md
+@@@ FIND
+  withholding `calcWithholdingTax`; LIF/RRIF `rrifMinFactor`, `federalLifMaxPct`.
+- Simulation: `calculateRetirementPlan` -> `runSimulation` (year by year) -> `renderResultsUi` -> `yearCardsHtml`.
+- Form data: `getProfileData`, `populateForm`, `MONEY_FIELDS`. Pop-up notes: `showInfo`, `initInfoNotes`.
+- Hard-coded: `TFSA_ANNUAL_LIMIT`, 50% capital-gains inclusion, RRIF 1/(90-age) before 71, QPP/OAS factors.
+- Version string: `APP_VERSION` and the `<title>`.
+- Step 2 accounts redesign (in progress, 2026-12-30): `docs/step2-account-picker.md` - read it before touching Step 2's account cards or the picker.
+
+## Before and after any edit
+1. Make the change in one place (see recipes). 2. `python3 scripts/check_planner.py` must say OK.
+3. Open the page, press "Show my plan", scroll the schedule: money in = spending + tax + clawback +
+   reinvested every year. The Checks workflow also refreshes `docs/code-map.md` after a push.
+
+@@@ REPLACE
+  withholding `calcWithholdingTax`; LIF/RRIF `rrifMinFactor`, `federalLifMaxPct`.
+- Simulation: `calculateRetirementPlan` -> `runSimulation` (year by year) -> `renderResultsUi` -> `yearCardsHtml`.
+- Form data: `getProfileData`, `populateForm`, `MONEY_FIELDS`. Pop-up notes: `showInfo`, `initInfoNotes`.
+- Hard-coded: `TFSA_ANNUAL_LIMIT`, 50% capital-gains inclusion, RRIF 1/(90-age) before 71, QPP/OAS factors.
+- Version string: `APP_VERSION` and the `<title>`.
+- Step 2 accounts redesign (in progress, 2026-12-30): `docs/step2-account-picker.md` - read it before touching Step 2's account cards or the picker.
+- "Let the planner decide" (v53): five optional choices accept `auto` (tfsaMaxMode, tfsaSkipLossYears, tfsaClawbackGuard, taxFundingOrder, homeSaleDest). `autoResolveChoices` (just before `calculateRetirementPlanCore`) tries each option on the person's own numbers and keeps the most left after tax among the options that still fund the spending; `autoChoicesHtml` writes the results card. A hand-set value is never overridden, and `guardCount` treats `auto` and the old default as unset. Test: the "Let the planner decide" section of `scripts/test_planning_tools.py`.
+
+## Before and after any edit
+1. Make the change in one place (see recipes). 2. `python3 scripts/check_planner.py` must say OK.
+3. Open the page, press "Show my plan", scroll the schedule: money in = spending + tax + clawback +
+   reinvested every year. The Checks workflow also refreshes `docs/code-map.md` after a push.
+
+@@@ END
+
+@@@ FILE: docs/feature-notes.md
+@@@ FIND
+- Spousal rollover (household mode, on by default): `hhRollover` passes the first-dying spouse's savings to the survivor tax-free (`p.hhSurv`, `p.hhRollover`); recipe 14 in `docs/common-edits.md`.
+- Expense list: optional list on Step 2 that fills and locks the spending fields (common-edits recipe on the expense list). Test: `python3 scripts/test_expenses.py`.
+- Other income in retirement (optional): a Step 1 Yes/No question shows a Step 2 card with one yearly amount or a year-by-year list built from the ages (recipe 15 in `docs/common-edits.md`). It is taxable income in `runSimulation` (`otherIncY`, row field `otherInc`), per person. Test: `python3 scripts/test_other_income.py` (and the "other income" part of `scripts/test_tax.py`).
+- Compare and stress-test tools, one-page summary, text size, life-event presets: one block in `index.html` (`grep -n "COMPARE AND STRESS-TEST TOOLS" index.html`), recipe 16 in `docs/common-edits.md`. They call `runSimulation` with changed copies of the plan and never change a calculation. Test: `python3 scripts/test_planning_tools.py`.
+- Monte Carlo run summary and re-run button: at the top of Step 4, `#mcRunBanner` is built by `mcRunBannerHtml` (grep it) from the headline run's yearly returns (`run.yearReturns`) and ranks that run among the 300 trials; `mcRerun()` bumps `mcSeedShift` and recalculates (Show my plan resets it). Display only; no calculation changes. Test: `python3 scripts/test_mc_run.py`. The results page also has a "Judge the plan by" toggle (This run / All markets, `mcJudge`, `mcSetJudge`) that makes the on-track badge follow the 300-run success rate (90%+ on track, 70-89% some risk, under 70% needs a change); default is This run. Recipe 17 in `docs/common-edits.md`.
+- Sale of the family home (optional): Step 1 question `homeSaleDecl` (No / smaller home / rent) shows the Step 2 card `homeSaleCard`. The sale is tax-free (principal residence); `runSimulation` adds the net money (price - selling costs - mortgage - smaller home and buying costs) to the TFSA up to its room, the rest to non-registered (or all non-registered), and changes yearly spending from the sale year (`hsNetProceeds`, `hsCostDelta`, block `// ---- Optional sale of the family home`). Per person: in couple mode answer on one form only. Test: `python3 scripts/test_home_sale.py`. Recipe 18 in `docs/common-edits.md`.
+- Tax check: `python3 scripts/test_tax.py` compares the tax engine and yearly plan with an independent calculation (own copy of the 2026 numbers at the top of the script). Update that copy whenever the tax numbers change (common-edits recipe on the tax check).
+- Test the gate: `python3 scripts/test_account.py` (stubbed server, needs `pip install playwright`). CI runs it.
+- Saved plans table: `migration/planner_profiles.sql` (run once via the Supabase AI prompt in the README).
+
+## 20. Yearly tax-rules draft (January and December)
+Workflow "Tax rules draft" (`tax-rules-draft.yml`, `scripts/draft_tax_rules.py`) asks Gemini, with Google Search, for next year's figures, checks them (rates 0 to 1, dollar amounts within -10%/+20%, same number of brackets), patches `getDefaultTaxRules()` and `scripts/test_tax.py`, runs the tax test and opens a PR with `tax-rules-draft.md` listing sources. Needs the repo secret `GEMINI_API_KEY`. Always compare the PR against the official tables before merging. A banner (`rulesStaleCheck`) asks the user to update the rules from January 15 when the rules year is behind.
+@@@ REPLACE
+- Spousal rollover (household mode, on by default): `hhRollover` passes the first-dying spouse's savings to the survivor tax-free (`p.hhSurv`, `p.hhRollover`); recipe 14 in `docs/common-edits.md`.
+- Expense list: optional list on Step 2 that fills and locks the spending fields (common-edits recipe on the expense list). Test: `python3 scripts/test_expenses.py`.
+- Other income in retirement (optional): a Step 1 Yes/No question shows a Step 2 card with one yearly amount or a year-by-year list built from the ages (recipe 15 in `docs/common-edits.md`). It is taxable income in `runSimulation` (`otherIncY`, row field `otherInc`), per person. Test: `python3 scripts/test_other_income.py` (and the "other income" part of `scripts/test_tax.py`).
+- Compare and stress-test tools, one-page summary, text size, life-event presets: one block in `index.html` (`grep -n "COMPARE AND STRESS-TEST TOOLS" index.html`), recipe 16 in `docs/common-edits.md`. They call `runSimulation` with changed copies of the plan and never change a calculation. Test: `python3 scripts/test_planning_tools.py`.
+- Monte Carlo run summary and re-run button: at the top of Step 4, `#mcRunBanner` is built by `mcRunBannerHtml` (grep it) from the headline run's yearly returns (`run.yearReturns`) and ranks that run among the 300 trials; `mcRerun()` bumps `mcSeedShift` and recalculates (Show my plan resets it). Display only; no calculation changes. Test: `python3 scripts/test_mc_run.py`. The results page also has a "Judge the plan by" toggle (This run / All markets, `mcJudge`, `mcSetJudge`) that makes the on-track badge follow the 300-run success rate (90%+ on track, 70-89% some risk, under 70% needs a change); default is This run. Recipe 17 in `docs/common-edits.md`.
+- Sale of the family home (optional): Step 1 question `homeSaleDecl` (No / smaller home / rent) shows the Step 2 card `homeSaleCard`. The sale is tax-free (principal residence); `runSimulation` adds the net money (price - selling costs - mortgage - smaller home and buying costs) to the TFSA up to its room, the rest to non-registered (or all non-registered), and changes yearly spending from the sale year (`hsNetProceeds`, `hsCostDelta`, block `// ---- Optional sale of the family home`). Per person: in couple mode answer on one form only. Test: `python3 scripts/test_home_sale.py`. Recipe 18 in `docs/common-edits.md`.
+- Let the planner decide (33): five optional choices take the value `auto` - `tfsaMaxMode`, `tfsaSkipLossYears`, `tfsaClawbackGuard`, `taxFundingOrder`, `homeSaleDest` - and `auto` is the first option in each, so it is what a new plan starts on. `autoResolveChoices(p0, q, o, rules)` runs before the RRIF recommendation in `calculateRetirementPlanCore`: the three TFSA choices are compared as a group (they interact), then the two money-source choices, then a polish pass so no single choice can be improved with the others as chosen. An option can only win if it still funds the spending (`short === null`, the same 0.98 test the results page uses); among those, the most left after tax (`taxAtDeath.afterTaxEstateToday`), then the least tax. Every run goes through `runSimulation` on the plain single-market plan, never per Monte Carlo trial, and is cached by plan signature + choice set (`autoCache`), capped at 32 runs. The results card `autoChoicesHtml` lists each choice, what it picked and the dollars versus the next best, and says a hand-set choice is never overridden. `guardCount` counts `auto` and the old default as unset, so a saved plan shows no badge. Test: the "Let the planner decide" section of `scripts/test_planning_tools.py`. Not modelled: it does not search every combination of all five choices at once, so on a plan where two choices pull against each other the winner is the best of the ones tested.
+
+- Tax check: `python3 scripts/test_tax.py` compares the tax engine and yearly plan with an independent calculation (own copy of the 2026 numbers at the top of the script). Update that copy whenever the tax numbers change (common-edits recipe on the tax check).
+- Test the gate: `python3 scripts/test_account.py` (stubbed server, needs `pip install playwright`). CI runs it.
+- Saved plans table: `migration/planner_profiles.sql` (run once via the Supabase AI prompt in the README).
+
+## 20. Yearly tax-rules draft (January and December)
+Workflow "Tax rules draft" (`tax-rules-draft.yml`, `scripts/draft_tax_rules.py`) asks Gemini, with Google Search, for next year's figures, checks them (rates 0 to 1, dollar amounts within -10%/+20%, same number of brackets), patches `getDefaultTaxRules()` and `scripts/test_tax.py`, runs the tax test and opens a PR with `tax-rules-draft.md` listing sources. Needs the repo secret `GEMINI_API_KEY`. Always compare the PR against the official tables before merging. A banner (`rulesStaleCheck`) asks the user to update the rules from January 15 when the rules year is behind.
+@@@ END
+
+@@@ FILE: docs/HISTORY.md
+@@@ FIND
+
+- 2026-12-30 [Instinct]: v44, step 2 accounts rebuilt: a picker of account types, one card per type, per-account optional choices (change file step2-accounts-v44-rebuild). Step 2's accounts now open with one card, "Which accounts do you have today?", giving every type the planner can model its own box: RRSP, TFSA, LIRA, LIF, RRIF, federal RLIF, Bell/employer DC pension, FTQ fund, non-registered savings, with the FHSA listed and greyed until its rules are built and the RESP left out because it is education money. Only the ticked types keep a card, and each card holds its own balance today and its yearly contribution instead of the old separate "What you have today" table; the balance rows were moved into the cards in the markup, not by script. The payout accounts start unticked, a LIF you already hold and are drawing from is not modelled yet so that card says so and points at the LIRA card, and a RRIF or a federal RLIF you already hold is declared in its own card (balance and opening year). Every card's collapsed line reads what is declared, the payout cards included (RRIF balance, RLIF balance, LIF opening age), and it refreshes when a number or a tick changes. Each account's optional decisions moved out of the one big Guardrails panel into that account's own collapsed, Optional-marked panel; the plan-wide panel is now "Whole-plan choices" and keeps only the choices that belong to no single account, and its lead line says so. `guardCount` covers both kinds of panel and its listener sits on Step 2, so a choice set inside an account panel still lights the header count while a field in an unticked account stops counting. Unticking a type counts as "not applicable" (saved as 0), the typed number is kept in the page and put back when it is ticked again, and the choice is saved with the plan as `accountsOwned` (absent means the six balance types are ticked and the payout ones are not, so existing saved plans open as before). Tests: new scripts/test_account_picker.py covers the picker, all nine cards' summary lines with non-zero figures and the payout lines; scripts/test_step2_guardrails.py updated for the new layout and the smaller plan-wide panel; scripts/test_rlif_route.py's one selector follows the panel it moved into. The rest of the suite still passes. Limits: a LIF already in payment is not modelled; the picker does not hide the ETF-tracker import card; VRSP, PRPP, DB pension, annuity, Fondaction, CRCD and DPSP are still to come, each as its own card, and the FHSA comes as its own pass.
+
+- 2026-12-30 [Instinct]: v45, Fondaction as its own account card, and the per-account "Not applicable" box removed (change file step2-fondaction-v45). Fondaction joins the picker with its own box and card, holding today's balance and the yearly addition; shares are a labour-sponsored fund taxed as income on withdrawal and not locked in, so the plan counts them with the FTQ money in one pool while the card keeps its own numbers and says so. Its box starts unticked because it is a rare type. The "Not applicable" checkbox is gone from every card: the picker is now the only way to remove an account, unticking keeps the typed number aside (not counted, saved as 0) and re-ticking brings it back. A plan saved before v44 shows a Not applicable account ticked at $0 until it is unticked and saved once. The picker's lead note no longer says to declare a RRIF or a federal RLIF inside another section. Tests: scripts/test_account_picker.py, scripts/test_step2_guardrails.py. Notes updated.
+
+- 2026-12-30 [Instinct]: v52, every account type in one pass (change file step2-all-accounts-v52). Each type on his list now has its own box and card, each saying how its money is counted: Fondaction and the DPSP are counted with the FTQ pool (labour-sponsored and profit-sharing money, taxed as income, not locked in, the DPSP locking stated as an assumption); the VRSP has two balances because it holds two accounts, its locked-in part with the LIRA and the member's own part with the RRSP (Retraite Québec); the PRPP is counted with the LIRA (CRA); the DB pension and the annuity are pointers to income fields that already exist; CRCD shares are counted with non-registered savings as capital gains, with the buying credit described but not modelled (Desjardins); the LIF card now says that a LIF he already holds is modelled in it; and the FHSA is modelled with its own box and card, deductible federally and in Quebec, growth and qualifying withdrawals tax-free, $8,000 a year and $40,000 lifetime, with its assumptions stated. The per-account Not applicable box stays gone, every new box starts unticked, and APP_VERSION moves to v52, catching up the string v45 left at v44. Tests: scripts/test_account_picker.py, scripts/test_step2_guardrails.py. Notes updated.
+@@@ REPLACE
+
+- 2026-12-30 [Instinct]: v44, step 2 accounts rebuilt: a picker of account types, one card per type, per-account optional choices (change file step2-accounts-v44-rebuild). Step 2's accounts now open with one card, "Which accounts do you have today?", giving every type the planner can model its own box: RRSP, TFSA, LIRA, LIF, RRIF, federal RLIF, Bell/employer DC pension, FTQ fund, non-registered savings, with the FHSA listed and greyed until its rules are built and the RESP left out because it is education money. Only the ticked types keep a card, and each card holds its own balance today and its yearly contribution instead of the old separate "What you have today" table; the balance rows were moved into the cards in the markup, not by script. The payout accounts start unticked, a LIF you already hold and are drawing from is not modelled yet so that card says so and points at the LIRA card, and a RRIF or a federal RLIF you already hold is declared in its own card (balance and opening year). Every card's collapsed line reads what is declared, the payout cards included (RRIF balance, RLIF balance, LIF opening age), and it refreshes when a number or a tick changes. Each account's optional decisions moved out of the one big Guardrails panel into that account's own collapsed, Optional-marked panel; the plan-wide panel is now "Whole-plan choices" and keeps only the choices that belong to no single account, and its lead line says so. `guardCount` covers both kinds of panel and its listener sits on Step 2, so a choice set inside an account panel still lights the header count while a field in an unticked account stops counting. Unticking a type counts as "not applicable" (saved as 0), the typed number is kept in the page and put back when it is ticked again, and the choice is saved with the plan as `accountsOwned` (absent means the six balance types are ticked and the payout ones are not, so existing saved plans open as before). Tests: new scripts/test_account_picker.py covers the picker, all nine cards' summary lines with non-zero figures and the payout lines; scripts/test_step2_guardrails.py updated for the new layout and the smaller plan-wide panel; scripts/test_rlif_route.py's one selector follows the panel it moved into. The rest of the suite still passes. Limits: a LIF already in payment is not modelled; the picker does not hide the ETF-tracker import card; VRSP, PRPP, DB pension, annuity, Fondaction, CRCD and DPSP are still to come, each as its own card, and the FHSA comes as its own pass.
+
+- 2026-12-30 [Instinct]: v45, Fondaction as its own account card, and the per-account "Not applicable" box removed (change file step2-fondaction-v45). Fondaction joins the picker with its own box and card, holding today's balance and the yearly addition; shares are a labour-sponsored fund taxed as income on withdrawal and not locked in, so the plan counts them with the FTQ money in one pool while the card keeps its own numbers and says so. Its box starts unticked because it is a rare type. The "Not applicable" checkbox is gone from every card: the picker is now the only way to remove an account, unticking keeps the typed number aside (not counted, saved as 0) and re-ticking brings it back. A plan saved before v44 shows a Not applicable account ticked at $0 until it is unticked and saved once. The picker's lead note no longer says to declare a RRIF or a federal RLIF inside another section. Tests: scripts/test_account_picker.py, scripts/test_step2_guardrails.py. Notes updated.
+
+- 2026-12-30 [Instinct]: v52, every account type in one pass (change file step2-all-accounts-v52). Each type on his list now has its own box and card, each saying how its money is counted: Fondaction and the DPSP are counted with the FTQ pool (labour-sponsored and profit-sharing money, taxed as income, not locked in, the DPSP locking stated as an assumption); the VRSP has two balances because it holds two accounts, its locked-in part with the LIRA and the member's own part with the RRSP (Retraite Québec); the PRPP is counted with the LIRA (CRA); the DB pension and the annuity are pointers to income fields that already exist; CRCD shares are counted with non-registered savings as capital gains, with the buying credit described but not modelled (Desjardins); the LIF card now says that a LIF he already holds is modelled in it; and the FHSA is modelled with its own box and card, deductible federally and in Quebec, growth and qualifying withdrawals tax-free, $8,000 a year and $40,000 lifetime, with its assumptions stated. The per-account Not applicable box stays gone, every new box starts unticked, and APP_VERSION moves to v52, catching up the string v45 left at v44. Tests: scripts/test_account_picker.py, scripts/test_step2_guardrails.py. Notes updated.
+
+- 2026-12-30 [Instinct]: v53, "Let the planner decide" (change file planner-decides-v53). Robert's rule, 2026-12-30: "I always want that option when it gives me an optional choice when applicable." The five optional choices that change a number now offer `auto` first and start on it: TFSA top-up source, skip the top-up in a down year, avoid an OAS pay-back, where extra cash comes from, and where the home-sale money goes. `autoResolveChoices` (before the RRIF recommendation in `calculateRetirementPlanCore`) tries each option on the person's own numbers: the three TFSA choices as a group because they interact, then the two money-source choices, then a polish pass so no single choice can be improved with the others as chosen. Only an option that still funds the spending can win (the same 0.98 test the results page uses), and among those the most left after tax, then the least tax. Every comparison is one plain `runSimulation` on the single-market plan, cached by plan signature and choice set and capped at 32 runs; the 300-market test is never re-run per option. The results get one card, "Choices the planner made for you" (`autoChoicesHtml`), saying which option it chose for each and the dollars versus the next best, with a line that a hand-set choice is never overridden. `guardCount` counts `auto` and the old default as unset, so an existing saved plan shows no new badge. Test: the "Let the planner decide" section of `scripts/test_planning_tools.py` (every option offered first, the plan runs with the pick, the pick is the best funded option on the same plan, a hand-set choice is respected and not listed, and the calculation stays under five seconds). Not modelled: it does not search every combination of all five choices at once.
+@@@ END
