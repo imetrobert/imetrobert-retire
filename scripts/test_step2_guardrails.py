@@ -10,7 +10,7 @@ import os
 from playwright.sync_api import sync_playwright
 HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
-BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'currentNonReg']
+BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'dpspBalance', 'vrspLocked', 'prppBalance', 'crcdBalance', 'fhsaBalance', 'currentNonReg']
 MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
          'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifDest', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
          'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
@@ -25,7 +25,7 @@ with sync_playwright() as pw:
     pg.route('**/*.js', lambda r: r.abort())
     pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
-    pg.evaluate("()=>['pickLif','pickRrif','pickRlif','pickFond'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
+    pg.evaluate("()=>['pickLif','pickRrif','pickRlif','pickFond','pickDpsp','pickVrsp','pickPrpp','pickDb','pickAnnuity','pickCrcd','pickFhsa'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
     pg.wait_for_timeout(60)
     # --- layout ---
     inHave = pg.evaluate("ids=>ids.map(i=>!!document.querySelector('.asset-row[data-bal=\"'+i+'\"] #'+i))", BAL)

@@ -45,13 +45,13 @@ with sync_playwright() as pw:
         'the picker must come before the import card and every account section')
     boxes = pg.evaluate("()=>[...document.querySelectorAll('#acctPickGrid input')].map(b=>({id:b.id,checked:b.checked,dis:b.disabled}))")
     live = [b for b in boxes if not b['dis']]
-    chk(len(live) == 10, 'ten modelled account types offered (seven with balances, three payout accounts), got %d' % len(live))
-    chk(len(boxes) == 11, 'the list must also name the FHSA it cannot model yet, got %d boxes' % len(boxes))
+    chk(len(live) == 17, 'seventeen modelled account types offered (twelve with balances, three payout accounts, two pointer cards), got %d' % len(live))
+    chk(len(boxes) == 17 and not any(b['dis'] for b in boxes), 'every box must be selectable now that the FHSA is modelled, got %d boxes' % len(boxes))
     common = {'pickRrsp', 'pickTfsa', 'pickLira', 'pickBell', 'pickFtq', 'pickNonreg'}
     chk(all(b['checked'] for b in live if b['id'] in common), 'the six common types start ticked: %r' % [b['id'] for b in live if b['id'] in common])
     chk(not any(b['checked'] for b in live if b['id'] not in common), 'the payout accounts and Fondaction start unticked: %r' % [b['id'] for b in live if b['id'] not in common])
     note = pg.evaluate("()=>document.getElementById('acctPickNote').innerText")
-    chk('6 of 10' in note, 'the note must say how many are ticked: %r' % note)
+    chk('6 of 17' in note, 'the note must say how many are ticked: %r' % note)
 
     # --- 2. each ticked type keeps one section holding both its balance and its contribution ---
     for pick, bal, contrib in PAIRS:
@@ -71,6 +71,7 @@ with sync_playwright() as pw:
         const card=document.getElementById('fondBalance').closest('.asset-row');
         return {before:before, shown:getComputedStyle(card).display, hasContrib:!!card.querySelector('#contribFond'), noNa:!card.querySelector('input[id^=\"na\"]')};}""")
     chk(r['before']['checked'] is False, 'Fondaction must start unticked')
+    chk(pg.evaluate("()=>{const d=document.getElementById('pickDpsp'); return d && !d.checked && getComputedStyle(document.getElementById('dpspBalance').closest('.asset-row')).display==='none';}"), 'DPSP must start unticked and hidden')
     chk(r['before']['shown'] == 'none', 'an unticked Fondaction card must be hidden')
     chk(r['shown'] != 'none' and r['hasContrib'] and r['noNa'], 'ticking Fondaction must show its own card with a balance and a yearly contribution, and no Not applicable box: %r' % r)
 
@@ -115,7 +116,7 @@ with sync_playwright() as pw:
         return {kept:kept, rrsp:shown('currentRrsp'), ftq:shown('ftqBalance'), note:document.getElementById('acctPickNote').innerText};}""")
     chk(r['kept'] == 'rrsp,tfsa,lira,bell,nonreg', 'the picker choice must be saved with the plan: %r' % r['kept'])
     chk(r['rrsp'] and not r['ftq'], 'loading a plan must restore the same sections: %r' % r)
-    chk('2 of 10' in r['note'], 'the note must follow the loaded plan: %r' % r['note'])
+    chk('2 of 17' in r['note'], 'the note must follow the loaded plan: %r' % r['note'])
 
     # --- 5. a collapsed section still shows today's balance and the yearly contribution ---
     r = pg.evaluate("""()=>{acctPickApply(null); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000}));
@@ -137,23 +138,78 @@ with sync_playwright() as pw:
             'the moves card must follow the last account card: %r' % order)
 
     # --- 5c. every card reads a summary line, including the three payout cards and Fondaction ---
-    r = pg.evaluate("()=>{['pickLif','pickRrif','pickRlif','pickFond'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}}); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000,currentTfsa:70000,contribTfsa:7000,liraBalance:90000,contribLira:0,bellDcBalance:180000,contribBellDc:6000,ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:0,currentNonReg:40000,contribNonReg:0,rrifAlready:'on',rrifOpenBal:120000,rrifOpenYear:2024,rlifOpenBal:85000,lifOpenAge:62})); refreshCollapsibleSummaries(); const out={}; ['currentRrsp','rrifCard','currentTfsa','liraBalance','lifCard','bellDcBalance','rlifCard','ftqBalance','fondBalance','currentNonReg'].forEach(i=>{const c=document.getElementById(i).closest('.asset-row'); const s=c.querySelector('.ch-sum'); out[i]=s?s.textContent:'';}); return out;}")
+    r = pg.evaluate("()=>{['pickLif','pickRrif','pickRlif','pickFond','pickDpsp','pickVrsp','pickPrpp','pickCrcd','pickFhsa'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}}); populateForm(Object.assign(getProfileData(),{currentRrsp:250000,contribRrsp:5000,currentTfsa:70000,contribTfsa:7000,liraBalance:90000,contribLira:0,bellDcBalance:180000,contribBellDc:6000,ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:0,dpspBalance:9000,contribDpsp:0,vrspLocked:20000,vrspUnlocked:5000,contribVrsp:0,prppBalance:11000,contribPrpp:0,crcdBalance:15000,contribCrcd:0,fhsaBalance:12000,contribFhsa:0,currentNonReg:40000,contribNonReg:0,rrifAlready:'on',rrifOpenBal:120000,rrifOpenYear:2024,rlifOpenBal:85000,lifOpenAge:62})); refreshCollapsibleSummaries(); const out={}; ['currentRrsp','rrifCard','currentTfsa','liraBalance','lifCard','bellDcBalance','rlifCard','ftqBalance','fondBalance','dpspBalance','vrspLocked','prppBalance','crcdBalance','fhsaBalance','currentNonReg'].forEach(i=>{const c=document.getElementById(i).closest('.asset-row'); const s=c.querySelector('.ch-sum'); out[i]=s?s.textContent:'';}); return out;}")
     for card, txt in r.items():
         chk(txt.strip() != '', '%s: every ticked card must read a summary line (%r)' % (card, txt))
     chk('120,000' in r['rrifCard'], 'the RRIF card must read the balance declared (%r)' % r['rrifCard'])
     chk('85,000' in r['rlifCard'], 'the RLIF card must read the balance declared (%r)' % r['rlifCard'])
     chk('62' in r['lifCard'], 'the LIF card must read its opening age (%r)' % r['lifCard'])
+    # a LIF he already holds: the card reads the balance and the opening year, and says when the year is missing
+    r3 = pg.evaluate("""()=>{const out={};
+        const set=(id,v)=>{const e=document.getElementById(id); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+        set('lifHeldBal','40000'); set('lifHeldYear','2022'); refreshCollapsibleSummaries();
+        out.held=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        set('lifHeldYear',''); refreshCollapsibleSummaries();
+        out.noYear=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        set('lifHeldBal',''); set('lifOpenAge',''); refreshCollapsibleSummaries();
+        out.none=document.getElementById('lifCard').querySelector('.ch-sum').textContent;
+        return out;}""")
+    chk('40,000' in r3['held'] and '2022' in r3['held'] and 'minimum' in r3['held'], 'a LIF he already holds must read its balance, year and minimum (%r)' % r3['held'])
+    chk('opening year missing' in r3['noYear'], 'a held LIF without its opening year must say so (%r)' % r3['noYear'])
+    chk(r3['none'] == 'No LIF declared', 'an empty LIF card must read No LIF declared (%r)' % r3['none'])
     chk('18,000' in r['fondBalance'], 'the Fondaction card must read the balance declared (%r)' % r['fondBalance'])
+    chk('9,000' in r['dpspBalance'], 'the DPSP card must read the balance declared (%r)' % r['dpspBalance'])
+    chk('20,000' in r['vrspLocked'] and '5,000' in r['vrspLocked'], 'the VRSP card must read both parts (%r)' % r['vrspLocked'])
+    chk('11,000' in r['prppBalance'], 'the PRPP card must read the balance declared (%r)' % r['prppBalance'])
+    chk('15,000' in r['crcdBalance'], 'the CRCD card must read the value declared (%r)' % r['crcdBalance'])
+    chk('12,000' in r['fhsaBalance'], 'the FHSA card must read the balance declared (%r)' % r['fhsaBalance'])
 
     # --- 5d. Fondaction is counted with the FTQ money: same tax treatment, one pool, raw fields kept ---
-    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:800}));
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:12000,contribFtq:1200,fondBalance:18000,contribFond:800,dpspBalance:9000,contribDpsp:400}));
         const p=getProfileData(); return {pool:p.ftqBalance, poolContrib:p.contribFtq, own:p.fondBalance, ownContrib:p.contribFond};}""")
-    chk(r['pool'] == 30000, 'Fondaction must be counted with the FTQ pool (%r)' % r)
-    chk(r['poolContrib'] == 2000, 'the yearly additions must be pooled too (%r)' % r)
+    chk(r['pool'] == 39000, 'Fondaction and the DPSP must be counted with the FTQ pool (%r)' % r)
+    chk(r['poolContrib'] == 2400, 'the yearly additions must be pooled too (%r)' % r)
     chk(r['own'] == 18000 and r['ownContrib'] == 800, 'the card must keep its own numbers (%r)' % r)
-    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:0,contribFtq:0,fondBalance:25000,contribFond:0}));
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{ftqBalance:0,contribFtq:0,fondBalance:25000,contribFond:0,dpspBalance:0,contribDpsp:0,vrspLocked:0,vrspUnlocked:0,contribVrsp:0}));
         const p=getProfileData(); return {pool:p.ftqBalance};}""")
     chk(r['pool'] == 25000, 'Fondaction alone must still feed the pool (%r)' % r)
+
+    # --- 5e. a VRSP splits: the locked part rides with the LIRA, the rest with the RRSP ---
+    r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:100000,contribRrsp:1000,liraBalance:50000,contribLira:500,vrspLocked:20000,vrspUnlocked:5000,contribVrsp:700,prppBalance:0,contribPrpp:0,fhsaBalance:0,contribFhsa:0}));
+        const p=getProfileData(); return {rrsp:p.currentRrsp, rrspC:p.contribRrsp, lira:p.liraBalance, locked:p.vrspLocked, unlocked:p.vrspUnlocked};}""")
+    chk(r['rrsp'] == 105000 and r['rrspC'] == 1700, 'the VRSP not locked-in part must ride with the RRSP (%r)' % r)
+    chk(r['lira'] == 70000, 'the VRSP locked-in part must ride with the LIRA (%r)' % r)
+    r2 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{liraBalance:50000,contribLira:500,prppBalance:11000,contribPrpp:300,vrspLocked:0,vrspUnlocked:0,contribVrsp:0})); const p=getProfileData(); return {lira:p.liraBalance, liraC:p.contribLira, own:p.prppBalance};}""")
+    chk(r2['lira'] == 61000 and r2['liraC'] == 800, 'the PRPP must ride with the LIRA, balance and yearly addition (%r)' % r2)
+    chk(r2['own'] == 11000, 'the PRPP card must keep its own number (%r)' % r2)
+    chk(r['locked'] == 20000 and r['unlocked'] == 5000, 'the VRSP card must keep its own numbers (%r)' % r)
+
+    # --- 5f. the DB and annuity boxes are pointers: they show a card that opens the field it names ---
+    r = pg.evaluate("""()=>{const out={}; ['pickDb','pickAnnuity'].forEach(id=>{const b=document.getElementById(id); if(b&&!b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}});
+        const db=document.getElementById('dbCard'), an=document.getElementById('annuityCard');
+        out.shown=[getComputedStyle(db).display!=='none', getComputedStyle(an).display!=='none'];
+        out.sums=[db.querySelector('.ch-sum').textContent, an.querySelector('.ch-sum').textContent];
+        return out;}""")
+    chk(r['shown'] == [True, True], 'the DB and annuity cards must show when ticked (%r)' % r)
+    chk('pension income' in r['sums'][0], 'the DB card must say it is entered as pension income (%r)' % r['sums'])
+    chk('other income' in r['sums'][1], 'the annuity card must say it is entered as other income (%r)' % r['sums'])
+    r = pg.evaluate("()=>{jumpToCard('rregopIndexPct'); const el=document.getElementById('rregopIndexPct'); const card=el.closest('.asset-row'); return {visible:getComputedStyle(card).display!=='none', open:!card.classList.contains('collapsed')};}")
+    chk(r['visible'] and r['open'], 'the DB card must open the card that holds the pension income setting (%r)' % r)
+
+    # --- 5g. CRCD shares are non-registered money: capital gains, counted with that pool ---
+    r4 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentNonReg:40000,contribNonReg:1000,crcdBalance:15000,contribCrcd:500}));
+        const p=getProfileData(); return {pool:p.currentNonReg, poolC:p.contribNonReg, own:p.crcdBalance};}""")
+    chk(r4['pool'] == 55000, 'CRCD shares must be counted with non-registered savings (%r)' % r4)
+    chk(r4['poolC'] == 1500, 'the yearly addition must be pooled too (%r)' % r4)
+    chk(r4['own'] == 15000, 'the CRCD card must keep its own number (%r)' % r4)
+
+    # --- 5h. the FHSA is modelled: its box works and its money is counted with the RRSP ---
+    r5 = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:100000,contribRrsp:1000,fhsaBalance:12000,contribFhsa:3000,vrspUnlocked:0,contribVrsp:0}));
+        const p=getProfileData(); const cb=document.getElementById('pickFhsa');
+        return {pool:p.currentRrsp, poolC:p.contribRrsp, own:p.fhsaBalance, enabled:cb && !cb.disabled};}""")
+    chk(r5['enabled'], 'the FHSA box must be selectable (%r)' % r5)
+    chk(r5['pool'] == 112000 and r5['poolC'] == 4000, 'the FHSA must be counted with the RRSP, balance and yearly addition (%r)' % r5)
+    chk(r5['own'] == 12000, 'the FHSA card must keep its own number (%r)' % r5)
 
     # --- 6. a plan with two types unticked still calculates cleanly ---
     pg.evaluate("""()=>{const f=document.getElementById('pickFtq'), n=document.getElementById('pickNonreg');

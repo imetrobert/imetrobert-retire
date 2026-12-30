@@ -12,7 +12,7 @@ of Step 2's accounts, not a description of what is live. Nothing here goes on ma
    section, marked Optional and closed by default. The two choices that belong to no single account (where extra cash
    comes from, extra withdrawals to lower the tax at death) sit in ONE small optional "whole plan" panel.
 4. Every listed type is a selectable checkbox with its own card, including the ones modelled on a stated assumption.
-   FHSA is the one exception: listed but greyed out until its rules are built (its own pass, straight after this).
+   FHSA is modelled too (see below), so every type on his list now has a box that works.
 5. RESP is not listed at all: it is the children's school money, not retirement money.
 6. LIRA and LIF are separate boxes and cards, and so are RRSP and RRIF, and RLIF is on its own. A LIRA is parked and cannot
    be drawn; a LIF pays a yearly minimum and maximum. The planner still tells him when to convert one into the other.
@@ -32,10 +32,37 @@ suggesting a contribution to that type; a refused-types list would be a separate
 Fondaction: modelled, counted with the FTQ money (both are labour-sponsored funds, taxed as income on withdrawal and not
 locked in, so the plan carries the two in one pool and the card keeps its own balance and yearly addition). Its box starts
 unticked because it is a rare type. The 15% Quebec and 15% federal credits on new shares are not modelled.
+DPSP: modelled, counted with the FTQ and Fondaction money (payments are taxed as income and it stops growing when he leaves
+that employer). Assumption labelled on the card: treated as not locked in, the usual Quebec rule; a statement that says
+locked-in belongs in the LIRA card. Its box starts unticked.
+VRSP: modelled with its two accounts, as Retraite Québec describes them. The locked-in part (employer money and transferred
+locked-in money, withdrawable only on death, disability, two years out of Canada or a balance of 20% of the MPE or less) is
+counted with the LIRA; the not locked-in part (the member's own contributions) is counted with the RRSP; the card shows both
+and the yearly addition, which is the member's own contributions. Box starts unticked.
+PRPP: modelled, counted with the LIRA (pension money, locked in under the federal rules). Member contributions are deductible
+like RRSP contributions, employer contributions are not income, payments are taxed as income. Assumption labelled on the
+card: locked in; a statement showing a part that is not locked in belongs in the RRSP card. Box starts unticked.
+DB pension and annuity: listed with their own boxes and cards, but as pointers, not new inputs. A DB pension is modelled as
+pension income with an indexing percentage (there is no balance to hold), and the card opens that setting; an annuity is
+taken as other income, and the card says where to enter it. Neither prices or buys anything, and both say so. Boxes start
+unticked.
+LIF already in payment: modelled, and it was modelled before this pass; what was missing was the card telling him so. The LIF
+card holds the balance and the opening year of a LIF he already holds, with its own yearly minimum on its own January 1
+balance (none in its opening year) and, for a federal LIF, the OSFI maximum. Its collapsed line now reads that balance, the
+opening year and "minimum each year", and says "opening year missing" when the year is blank, because the minimum cannot be
+worked out without it. With nothing entered it reads "No LIF declared".
+CRCD: modelled, counted with non-registered savings, because the shares are not registered money and the gain on sale is a
+capital gain. The Quebec credit for buying them is not modelled (25% of the cost, up to $1,250 for the 2026 issue,
+transferable to a spouse, not refundable, not carried forward; $5,000 an issue year and $45,000 lifetime caps). Source:
+Desjardins, Souscrire aux actions de CRCD. Box starts unticked.
 Modelled on a stated assumption: RLIF (limits treated like a LIF's, plus OSFI's one-time 50% unlock rules); DB pension
-(a flat pension with an indexing percentage, no early-retirement bridge); VRSP/RVER and the federal PRPP (treated like an
-RRSP); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
-Listed but not modelled yet: FHSA - see the correction below.
+(a flat pension with an indexing percentage, no early-retirement bridge); annuity (the income is entered, the planner does not price one); LIF (opens from the LIRA at the age chosen).
+FHSA: modelled, counted with the RRSP. Contributions are deductible federally and in Quebec (Revenu Québec line 215 takes
+the same amount), growth is tax-free, and a qualifying first-home withdrawal is tax-free. Limits on the card: $8,000 a year,
+$40,000 lifetime, used within 15 years or by the end of the year he turns 71. What the planner assumes, and the card says:
+no working-year deduction is modelled for any account, so the deduction adds nothing here; the money is counted with the RRSP
+because by retirement the 15-year window has closed and a transfer into the RRSP is the usual outcome; and a first-home
+withdrawal is not modelled, so the money is not spent on a house.
 Left out on purpose: RESP (education money), RDSP (disability-specific), GIS (off by Robert's earlier instruction), spousal
 RRSP as its own type (attribution not modelled), locked-in RRSP as its own type (it is a LIRA), and a group RRSP as its own type (it is an RRSP, entered in the RRSP card).
 
@@ -68,10 +95,12 @@ as its own account, not as a TFSA.
 2. Retire the shared Guardrails box; move its remaining choices into the whole-plan panel; keep `guardCount` counting every
    optional panel and showing in the picker card.
 3. Add the remaining types as their own cards with real rules or a labelled assumption (VRSP, PRPP, DB pension, annuity,
-   CRCD, DPSP - each its own box, per requirements 4 and 7). Fondaction is done (counted with the FTQ pool). A DPSP is an employer profit-sharing plan: payments are taxed as
+   CRCD - each its own box, per requirements 4 and 7). Fondaction and DPSP are done (both counted with the FTQ pool), and so
+   is the VRSP, with its locked part in the LIRA and its unlocked part in the RRSP, the PRPP, counted with the LIRA, the DB pension and annuity as
+   pointers to the income fields, and the CRCD shares counted with non-registered savings. A DPSP is an employer profit-sharing plan: payments are taxed as
    income and it is not locked in, but it stops growing when he leaves that employer. CRCD is not a labour-sponsored fund: shares are usually held outside a registered plan, taxed as
    capital gains, with their own Quebec credit - do not fold it into FTQ.
-4. FHSA as its own pass, then the picker row ungreys.
+4. DONE: the FHSA is modelled and its picker row is a working box.
 5. Existing saved plans must keep loading: the picker choice is saved as `accountsOwned`, and a plan without it opens with
    every balance type ticked, exactly as today.
 6. Every pass: one change file, before/after screenshots with made-up figures, `scripts/check_planner.py` plus the full
