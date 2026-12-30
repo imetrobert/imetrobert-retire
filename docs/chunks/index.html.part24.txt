@@ -1,4 +1,70 @@
-[index.html lines 7047-7258; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7116-7344; generated piece: copy FIND text from here; the change file names index.html]
+
+        scaleRowsForDisplay(finalRun.scheduleRows, p.showRealDollars).forEach(r => {
+            const combinedTargetForRow = (r.targetSpend ?? annualTargetSpend) + (r.eventTotalThisYear || 0);
+            const isDeficitYear = r.age <= p.lifeExpectancy && r.actualNetTakeHome < combinedTargetForRow * 0.98;
+            schedHtml += `
+                <tr class="${isDeficitYear ? 'deficit-row' : ''}">
+                    ${ageCellHtml(r)}
+                    <td class="col-total" style="font-weight:bold;">${fmtNum((r.targetSpend ?? annualTargetSpend) / 12)}</td>
+                    <td class="col-neutral" style="color: ${r.rate < 0 ? '#dc2626' : 'inherit'}">${(r.rate * 100).toFixed(1)}%</td>
+                    ${drawCellHtml(r, 'rrsp')}
+                    <td class="col-balance">${fmtNum(r.simRrspOnly)}</td>
+                    ${drawCellHtml(r, 'rrif')}
+                    <td class="col-balance">${fmtNum(r.simRrifPart)}</td>
+                    ${showRlifCols ? `<td class="col-special" style="${r.rlifTransferThisYear > 0 ? 'font-weight:bold' : ''}">${r.rlifTransferThisYear > 0 ? fmtNum(r.rlifTransferThisYear) : '—'}</td>${drawCellHtml(r, 'rlif')}<td class="col-balance">${fmtNum(r.simRlifUnlocked)}</td>` : ''}
+                    ${drawCellHtml(r, 'lira')}
+                    <td class="col-balance">${fmtNum(r.simLira)}</td>
+                    ${drawCellHtml(r, 'nonReg')}
+                    <td class="col-balance">${fmtNum(r.simNonReg)}</td>
+                    ${drawCellHtml(r, 'ftq')}
+                    <td class="col-balance">${fmtNum(r.simFtq)}</td>
+                    ${drawCellHtml(r, 'tfsa')}
+                    <td class="col-balance">${fmtNum(r.simTfsa)}</td>
+                    <td class="col-special">${(r.tfsaContribution || 0) > 1 ? fmtNum(r.tfsaContribution) : (r.tfsaSkippedLossYear ? '⛔ loss yr' : '—')}</td>
+                    <td class="col-income">${fmtNum(r.qppInc)}</td>
+                    <td class="col-income">${fmtNum(r.oasIncGross)}</td>
+                    ${showOtherCol ? `<td class="col-income">${fmtNum(r.otherInc)}</td>` : ''}
+                    ${showGisCol ? `<td class="col-income">${fmtNum(r.gisInc)}</td>` : ''}
+                    <td class="col-tax">${r.clawback > 0 ? '(' + fmtNum(r.clawback) + ')' : '—'}</td>
+                    <td class="col-tax">(${fmtNum(r.taxPaid)})</td>
+                    <td class="col-tax" style="${r.withholdingTax > 0 ? 'font-weight:bold;' : ''}">${r.withholdingTax > 0 ? '🔶 (' + fmtNum(r.withholdingTax) + ')' : '—'}</td>
+                    <td class="col-special">${r.reinvested > 0 ? fmtNum(r.reinvested) : '—'}</td>
+                    <td class="col-total" style="color:${isDeficitYear ? '#dc2626' : 'inherit'}">(${fmtNum(r.actualNetTakeHome)})</td>
+                </tr>
+            `;
+        });
+        schedHtml += `</table>`;
+        const legendHtml = `
+            <div class="sched-legend">
+                <span><span class="swatch" style="background:#a7f3d0;"></span>Income received (withdrawals, QPP, OAS)</span>
+                <span><span class="swatch" style="background:#bfdbfe;"></span>Balance remaining in account</span>
+                <span><span class="swatch" style="background:#fecaca;"></span>Tax / clawback (money taken away)</span>
+                <span>🔶 = withholding tax applied that year (immediate cash-flow hit)</span>
+                <span><span class="swatch" style="background:#fde68a;"></span>One-off transfer or reinvestment (not spent)</span>
+                <span><span class="swatch" style="background:#cbd5e1;"></span>Net spend (bottom line, after tax)</span>
+                <span>📈 Monthly Spend = your monthly amount after inflation (before one-off events), ${p.showRealDollars ? "shown in today's dollars" : (((p.inflationMode || 'none') !== 'none') ? 'shown in future dollars — it rises each year to keep your purchasing power' : 'flat: inflation is turned off')}</span>
+            </div>
+        `;
+        document.getElementById('scheduleOutput').innerHTML = purposeToolbarHtml() + legendHtml + schedHtml;
+
+        const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
+        const retDuration = Math.max(0, p.lifeExpectancy - p.targetAge);
+
+        let summaryHtml = `
+            <p><strong>Plan type:</strong> ${p.hhRole ? 'Household member (own plan, share of household spending)' : (p.calcMode === 'couple' ? 'Joint Household (You &amp; Your Spouse)' : 'One person')}</p>
+            ${(p.inflationMode || 'none') === 'none'
+                ? `<p><strong>All figures in today's constant dollars (no inflation):</strong> this projection assumes the return rates you entered are already inflation-adjusted (real), so spending, pensions, and tax brackets are held flat throughout. If you entered nominal (headline) returns instead, this plan is more optimistic than reality.</p>`
+                : `<p><strong>Inflation is ON:</strong> your spending, QPP/OAS and tax parameters rise each year, and the table is shown in ${p.showRealDollars ? "today's dollars" : 'future dollars (the amounts you will actually see)'}.</p>`}
+            <p><strong>Tax rules used:</strong> Combined Federal &amp; Quebec progressive brackets with proper non-refundable credits (BPA, age amount, pension income amount) and the 16.5% Quebec federal abatement — rates dated ${taxRules.verifiedDate}. Edit anytime via "⚙️ Tax &amp; Benefit Rules".</p>
+            <p><strong>Selected Start Ages:</strong> Your QPP Age <span class="highlight">${chosenQppAge}</span> | Your OAS Age <span class="highlight">${chosenOasAge}</span>${p.calcMode === 'couple' ? ` | Spouse QPP Age <span class="highlight">${p.spouseQppStartAge}</span> | Spouse OAS Age <span class="highlight">${p.spouseOasStartAge}</span>` : ''}</p>
+            <p><strong>Retirement Horizon:</strong> ${p.alreadyRetired ? `<strong>Already retired</strong> — projecting from age ${p.targetAge}` : `In <strong>${yearsToRet} years</strong> at age ${p.targetAge}`} (Duration: ${retDuration} yrs to age ${p.lifeExpectancy}).</p>
+            <p><strong>Target Annual Net Take-Home Spend:</strong> <span class="highlight">$${getAnnualNetNeed(p).toLocaleString()} / year</span> ($${p.spendAmount.toLocaleString()}/${freqShort(p.spendFrequency)}, paid out ${p.spendFrequency})</p>
+            <p><strong>Total Estimated Lifetime Tax (estimate):</strong> $${Math.round(finalRun.totalTaxesPaid).toLocaleString()}${inflationOnForSummary ? ' (≈ $' + Math.round(finalRun.totalTaxesPaidToday).toLocaleString() + ' in today\'s dollars)' : ''} | <strong>Total Estimated OAS Clawback:</strong> $${Math.round(finalRun.totalClawback).toLocaleString()}</p>
+            <p>🏡 <strong>Estate at age ${finalRun.taxAtDeath.age}:</strong> portfolio $${Math.round(finalRun.taxAtDeath.portfolioAtEnd).toLocaleString()} → estimated tax at death $${Math.round(finalRun.taxAtDeath.taxAtDeath).toLocaleString()} (${(finalRun.taxAtDeath.effectiveRate * 100).toFixed(0)}% of the $${Math.round(finalRun.taxAtDeath.deemedIncome).toLocaleString()} taxable at death — registered accounts plus non-registered gains; the TFSA passes tax-free) → <strong>about $${Math.round(finalRun.taxAtDeath.afterTaxEstate).toLocaleString()} left for family</strong>${inflationOnForSummary ? ' (≈ $' + Math.round(finalRun.taxAtDeath.afterTaxEstateToday).toLocaleString() + ' in today\'s dollars)' : ''}.</p>
+            ${inflationSummaryHtml}
+            <p><strong>🔶 Total Withholding Tax (estimate):</strong> $${Math.round(finalRun.totalWithholdingTax).toLocaleString()} — deducted immediately at each lump-sum withdrawal above that account's minimum; already counted toward the lifetime tax figure above, not on top of it.</p>
+        `;
 
         if (finalRun.eventLog && finalRun.eventLog.length > 0) {
             let eventsHtml = finalRun.eventLog.map(ev => {
@@ -161,53 +227,4 @@
             bellConfirmed: q.bellExitConfirmed, bellExitDate: q.bellExitDate, ageReached: age, pct: q.rlifUnlockPct, hasSpouse: q.rlifHasSpouse, spouseAttest: q.rlifSpouseAttest,
             depositDate: q.rlifDepositDate, unlockDate: q.rlifUnlockDate, priorUnlock: q.rlifPriorUnlock === 'on', rlifBal: q.rlifOpenBal || 0,
             rrspExists: (q.currentRrsp - rrifBal) > 0 || (q.contribRrsp || 0) > 0, rrifExists: q.rrifAlready === 'on' || convs.some(e => e.age <= age), ownerAgeAtYearEnd: age };
-    }
-    function renderMoves() {
-        const box = document.getElementById('movesList'); if (!box) return;
-        let p; try { p = getProfileData(); } catch (e) { return; }
-        const list = ACCT_RULES.moveList(movesInput(p));
-        const groups = [['eligible', 'Allowed'], ['confirm', 'Scenario only: needs confirmation'], ['notmodelled', 'Not modelled'], ['blocked', 'Blocked']];
-        const esc2 = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-        const mi = movesInput(p), rr = mi.route, owner = 'You';
-        const rrifBalS = p.rrifAlready === 'on' ? ((p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
-        const accts = ACCT_RULES.accountList({ owner: owner, rrsp: Math.max(0, p.currentRrsp - rrifBalS), rrif: rrifBalS, lira: p.liraBalance || 0, quebecLira: mi.quebecLira, lif: p.lifHeldBal || 0, bell: bellHasFunds(p) ? (p.bellDcBalance || 0) : 0, rlif: p.rlifOpenBal || 0 })
-            .filter(a => a.balance > 0 || a.kind === 'rlif' && rr.dest);
-        const fm = v => '$' + Math.round(v).toLocaleString('en-US');
-        const acctHtml = accts.length ? '<div style="margin-top:8px;"><strong>Your accounts (each tracked separately, never merged)</strong>' + accts.map(a => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(a.label) + '</b> [' + esc2(a.id) + '] ' + fm(a.balance) + ': ' + esc2(a.rules) + '</div>').join('') + '</div>' : '';
-        let routeHtml = '';
-        if (p.rlifUnlockEnabled) {
-            const dest = ACCT_RULES.routeDest(p.rlifDest), ck = ACCT_RULES.rlifRouteCheck(rr);
-            const tr = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
-            routeHtml = '<div style="margin-top:8px;"><strong>Your unlock route: ' + esc2(ck.label) + '</strong><div class="note-text" style="display:block;margin:2px 0;">' + (dest ? esc2((rr.src === 'bell' ? 'Bell pension' : 'LIRA') + ' → its own RLIF → ' + dest.label) : 'No receiving account named yet') + '. ' + ck.reasons.map(esc2).join(' ') + '</div>' +
-                (tr.length ? '<div class="note-text" style="display:block;margin:2px 0;">From your last calculated plan: ' + tr.map(x => esc2(x.year + ': ' + (x.srcId || x.from) + ' → ' + (x.dstId || x.to) + ' ' + fm(x.amount) + ' (source keeps ' + fm(x.srcAfter) + ', destination holds ' + fm(x.dstAfter) + ')')).join('; ') + '</div>' : '') + '</div>';
-        }
-        const bi = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellIncome) || null;
-        if (bellHasFunds(p) || (bi && bi.hasBell)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell Retirement Income (in-plan variable benefit): Not modelled.</b> ' + esc2(bi ? bi.reason : 'Not modelled. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan\'s own variable benefit, not for an external LIF or RLIF. Bell\'s own terms still need confirmation. Its withdrawals are not counted as spendable cash.') + (p.bellIncomeElection === 'on' ? ' You marked that you plan to take it, so your plan funds spending from other accounts only.' : '') + '</div>';
-        const nmH = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.lifHeldNotModelled) || '';
-        if (nmH) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIF you hold: Not modelled.</b> ' + esc2(nmH) + '</div>';
-        if ((p.liraBalance || 0) > 0 && !(p.lifOpenAge > 0)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIRA with no LIF age:</b> treated as a LIRA that pays nothing. Older saved plans may have assumed it paid out; the planner does not guess. Enter a LIF opening age, or a LIF you already hold, to change that.</div>';
-        const nmR = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.rlifNotModelled) || '';
-        if (nmR) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>RLIF: Not modelled.</b> ' + esc2(nmR) + '</div>';
-        const ba = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellAccess) || null;
-        if (ba && ba.hasBell) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell pension (deferred, pays nothing)' + (ba.status === 'unconfirmed' ? '; Bell-to-RLIF route not confirmed' : '; eligible date confirmed') + '</b> ' + esc2(ba.reason) + '</div>';
-        const sk = (p.rlifUnlockEnabled && typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.routeSkipped) ? lastFinalRun.routeSkipped : null;
-        if (sk) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>No transfer in your last calculated plan (' + esc2(sk.year) + '):</b> ' + esc2(sk.reason) + '</div>';
-        box.innerHTML = acctHtml + routeHtml + groups.map(g => {
-            const items = list.filter(m => m.status === g[0]);
-            if (!items.length) return '';
-            return '<div style="margin-top:8px;"><strong>' + g[1] + '</strong>' + items.map(m => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(m.from) + ' → ' + esc2(m.to) + '</b>' + (m.reasons.length ? ': ' + m.reasons.map(esc2).join(' ') : '') + '</div>').join('') + '</div>';
-        }).join('');
-        box.setAttribute('data-moves', list.map(m => m.from + '>' + m.to + ':' + m.status).join('|'));
-    }
-    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target && e.target.closest && e.target.closest('[data-step="2"]')) renderMoves(); }));
-    document.addEventListener('DOMContentLoaded', renderMoves);
-
-    const ACCT_COLS = ['Year', 'Age', 'Owner', 'Move', 'From', 'To', 'Amount', 'Required part', 'Extra part', 'Jan 1 RRIF balance', 'Age used', 'Factor', 'Income tax on it', 'OAS recovery tax on it', 'Withheld at source', 'Net cash', 'Net cash goes to', 'RRSP left at year end', 'Source balance after', 'Destination balance after', 'Why'];
-    function acctTimelineTable(run) {
-        const tl = (run && run.acctTimeline) || [], R = v => (v === null || v === undefined || v === '') ? '' : Math.round(v);
-        return tl.map(e => [e.year, Math.round(e.age), e.owner, e.type, e.source, e.dest, Math.round(e.amount), Math.round(e.required || 0), Math.round(e.optional || 0),
-            R(e.jan1), (e.ageUsed === undefined || e.ageUsed === null) ? '' : e.ageUsed, (e.factor === undefined || e.factor === null) ? '' : (e.factor * 100).toFixed(2) + '%',
-            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.tax || 0) : 'See Est. Tax in the Detailed table'),
-            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.clawback || 0) : 'See OAS Clawback in the Detailed table'),
-            R(e.withheld), e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.cash) : 'See Net Spend in the Detailed table'), e.netTo || '', R(e.rrspLeft), R(e.srcAfter), R(e.dstAfter), e.reason || '']);
     }

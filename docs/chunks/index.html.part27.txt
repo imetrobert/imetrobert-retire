@@ -1,4 +1,33 @@
-[index.html lines 7835-8159; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7941-8272; generated piece: copy FIND text from here; the change file names index.html]
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
+            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
+        }
+        if (/^(eventCard|recurCard)/.test(idm)) {
+            const nm = card.querySelector('input[type="text"]');
+            const am = card.querySelector('input[type="number"]');
+            const amt = am ? parseFloat(am.value) : 0;
+            const name = nm ? nm.value.trim() : '';
+            if (!(amt > 0) && !name) return 'Not used';
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance sits in the account's own card
+        // An account card always says what is there today and what is added each year, even when both are zero: a blank
+        // summary left the Bell, locked-in and FTQ cards with no line at all, which is exactly what the collapsed card is for.
+        const balNow = card.dataset.bal ? document.getElementById(card.dataset.bal) : null;
+        if (balNow) {
+            const b = parseFloat(balNow.value), hasB = !isNaN(b) && b !== 0;
+            const cEl = card.querySelector('input[id^="contrib"]');
+            const c = cEl ? parseFloat(cEl.value) : NaN;
+            let out = '$' + Math.round(hasB ? b : 0).toLocaleString();
+            out += ' · ' + ((c > 0) ? '+$' + Math.round(c).toLocaleString() + '/yr' : 'not adding');
+            if (hasB && balNow.dataset.touched !== '1') out += ' · example';
+            return out;
+        }
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
             const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
             if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
             return nums.length ? 'Not used' : '';
@@ -112,7 +141,14 @@
             if (el.type === 'hidden' || el.type === 'button' || el.disabled || el.closest('#rrifConvRows') || off(el)) return;
             let differs;
             if (el.type === 'checkbox') differs = el.checked !== el.defaultChecked;
-            else if (el.tagName === 'SELECT') { const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0]; differs = !!d && el.value !== d.value; }
+            else if (el.tagName === 'SELECT') {
+                // "Let the planner decide" is not a choice someone made, and neither is the plain default it replaces:
+                // a plan saved before those options existed must keep showing no badge.
+                const AUTO_DEFAULTS = { tfsaMaxMode: 'off', tfsaSkipLossYears: 'on', tfsaClawbackGuard: 'on', taxFundingOrder: 'nonreg', homeSaleDest: 'tfsa' };
+                const d = Array.from(el.options).find(o => o.defaultSelected) || el.options[0];
+                const base = AUTO_DEFAULTS[el.id] || (d && d.value);
+                differs = !!base && el.value !== base && el.value !== 'auto';
+            }
             else { const a = String(el.value).trim(), b = String(el.defaultValue).trim(); if (el.type === 'number') { const z = v => (v === '' ? 0 : Number(v)); differs = (a === b) ? false : (isNaN(z(a)) || isNaN(z(b)) ? a !== b : z(a) !== z(b)); } else differs = a !== b; }   // number boxes: blank and 0 are the same empty state
             if (differs) n++;
         });
@@ -295,32 +331,3 @@
         if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
         return out;
     }
-
-    // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
-    // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
-    // two never disagree; the money moves are yearActionList's; tax and the OAS recovery come from the row itself.
-    // GIS income cut-off for a single pensioner, from canada.ca (Guaranteed Income Supplement - Do you qualify:
-    // "I am single, divorced, or widowed - less than $23,208"). The test is income without OAS; later years are
-    // indexed by the plan's own price level. Hard-coded like the TFSA limit, and the only government reminder whose
-    // relevance depends on the money in the plan rather than on the calendar.
-    const GIS_SINGLE_MAX_INCOME = 23208;
-    function planContext(p, rows) {
-        const la = lastResultsArgs || [];
-        const rules = la[2] || ((typeof getTaxRules === 'function') ? getTaxRules() : {});
-        const govAge = +la[3] || 65, oasAge = +la[4] || 65;
-        return {
-            rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
-            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
-            cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
-        };
-    }
-    const PLAN_GROUP = { gov: 'Government', money: 'Money', tax: 'Tax', watch: 'Watch' };
-    function yearPlanItems(r, p, ctx) {
-        const out = [];
-        const push = (g, t) => { if (t) out.push({ g: g, t: t }); };
-        const has = v => Math.round(v || 0) !== 0;
-        const M = v => fmtNum(v);
-        // 1. Government: the applications, letters and deadlines that fall in this calendar year. A deadline the
-        //    plan is already acting on this year (the conversion, the LIF opening) is not repeated as a reminder.
-        const calYear = ctx.born + Math.round(r.age);
-        const moves = yearActionList(r, p);

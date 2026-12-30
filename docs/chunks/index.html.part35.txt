@@ -1,4 +1,106 @@
-[index.html lines 9987-10257; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10027-10313; generated piece: copy FIND text from here; the change file names index.html]
+    function leanRender(p, run) {
+        const b = document.getElementById('leanResultBox');
+        if (b) { b.innerHTML = leanResultHtml(p, run); if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh(); }
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '#expSheet .exp-row .el{flex:1 1 110px;min-width:0}.lean-flag{background:#fffbeb;border:1px solid #d97706;border-radius:10px;padding:0.6rem 0.75rem;margin:0.5rem 0;font-size:0.85rem}#expSheet .lean-flag{margin:10px 0}'; document.head.appendChild(st); })();
+    ['spendAmount', 'spendFrequency', 'calcMode', 'livesAlone'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('input', leanUi); e.addEventListener('change', leanUi); } });
+
+    // ---- Optional other income in retirement (work, rental, business): one yearly amount or a year-by-year list ----
+    // Saved with the plan as otherIncOn / otherIncAmt / otherIncBasis / otherIncListOn / otherIncList ({age: amount}).
+    // runSimulation adds it to taxable income every year (row field otherInc); it is NOT pension income.
+    var OI = { on: false, list: {} }, oiDraft = null;
+    (function () {
+        const st = document.createElement('style');
+        st.textContent = '#otherIncAmt:disabled{opacity:.55;background:#eef1f5;color:#64748b;cursor:not-allowed}'
+            + '.oi-linkrow{margin:-0.3rem 0 0.9rem}.oi-lock{background:#f1f5f9;border:1px solid #cbd5e1;border-radius:12px;padding:0.7rem 0.8rem;margin:-0.3rem 0 0.9rem;font-size:0.82rem;line-height:1.45;color:#334155}.oi-lock[hidden]{display:none}.oi-lock strong{display:block;color:#0f172a}.oi-lock-t{display:block}.oi-lock-b{display:flex;flex-wrap:wrap;gap:0.3rem;margin-top:0.3rem}'
+            + '#oiSheet{position:fixed;inset:0;z-index:9998;display:none}#oiSheet.open{display:block}#oiSheet .bd{position:absolute;inset:0;background:rgba(15,23,42,.5)}'
+            + '#oiSheet .sh{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:18px 16px calc(24px + env(safe-area-inset-bottom));box-shadow:0 -8px 30px rgba(0,0,0,.25)}'
+            + '#oiSheet h3{margin:0 0 8px}#oiSheet .oi-note{display:block;font-size:13px;line-height:1.45;color:#475569;margin:0 0 8px}'
+            + '#oiSheet .oi-row{display:flex;gap:8px;align-items:center;margin:0 0 6px}#oiSheet .oi-a{flex:0 0 66px;font-weight:700}#oiSheet .oi-y{flex:0 0 52px;color:#64748b}#oiSheet .oi-row input{margin:0;min-width:0;flex:1 1 auto;width:auto}'
+            + '#oiSheet .oi-head{font-size:12px;color:#64748b;font-weight:700}#oiSheet .oi-head span:last-child{flex:1 1 auto}'
+            + '#oiSheet .oi-tot{display:flex;justify-content:space-between;align-items:center;margin:10px 0;padding:10px 12px;border-radius:12px;background:#eff6ff;font-weight:700;color:#1e3a8a}'
+            + '#oiSheet .oi-err{color:#b91c1c;font-size:13px;margin:6px 0}#oiSheet .oi-err[hidden]{display:none}#oiSheet .oi-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;align-items:center}'
+            + '#oiSheet .oi-save{display:flex;gap:8px;margin-top:12px}#oiSheet .oi-save button{flex:1}';
+        document.head.appendChild(st);
+    })();
+    function oiRange() {   // first and last year of the list, from the ages in Steps 1 and 3
+        const cur = parseInt(document.getElementById('currentAge').value, 10);
+        const ret = document.getElementById('alreadyRetired').checked ? cur : parseInt(document.getElementById('targetAge').value, 10);
+        const end = parseInt(document.getElementById('lifeExpectancy').value, 10);
+        if (!(cur > 0) || !(ret >= cur) || !(end >= ret) || end - ret > 80) return null;
+        return { cur: cur, start: ret, end: end, year: new Date().getFullYear() };
+    }
+    function oiClean(list) {
+        const o = {};
+        if (list && typeof list === 'object') Object.keys(list).forEach(k => {
+            const a = parseInt(k, 10), v = Math.round((parseFloat(list[k]) || 0) * 100) / 100;
+            if (a >= 0 && a <= 130 && v > 0) o[a] = v;
+        });
+        return o;
+    }
+    function oiMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
+    function oiDeclared() { const d = document.getElementById('otherIncDecl'); return !!d && d.value === 'yes'; }
+    function oiTotal(list, r) {
+        let t = 0, n = 0;
+        if (r) for (let a = r.start; a <= r.end; a++) { const v = parseFloat(list[a]) || 0; if (v > 0) { t += v; n++; } }
+        return { total: t, years: n };
+    }
+    function oiSummary() {
+        if (!oiDeclared()) return '';
+        if (OI.on) return 'Year by year';
+        const v = parseFloat(document.getElementById('otherIncAmt').value) || 0;
+        return v > 0 ? oiMoney(v) + ' a year' : 'Not used';
+    }
+    function oiLoad(p) {   // called by populateFormRaw
+        const d = document.getElementById('otherIncDecl'); if (!d) return;
+        d.value = (p && p.otherIncOn) ? 'yes' : 'no';
+        document.getElementById('otherIncAmt').value = Math.max(0, parseFloat(p && p.otherIncAmt) || 0);
+        document.getElementById('otherIncBasis').value = (p && p.otherIncBasis === 'year') ? 'year' : 'today';
+        const list = oiClean(p && p.otherIncList);
+        OI = { on: !!(p && p.otherIncListOn) && Object.keys(list).length > 0, list: list };
+        oiDraft = null;
+        oiUi();
+    }
+    function oiUi(opened) {
+        const card = document.getElementById('otherIncCard'); if (!card) return;
+        const yes = oiDeclared();
+        card.style.display = yes ? '' : 'none';
+        if (yes && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
+        document.getElementById('otherIncAmt').disabled = OI.on;
+        document.getElementById('oiLinkRow').style.display = OI.on ? 'none' : '';
+        document.getElementById('oiLockBox').hidden = !OI.on;
+        if (OI.on) {
+            const t = oiTotal(OI.list, oiRange());
+            document.getElementById('oiLockText').textContent = 'Your year-by-year list adds up to ' + oiMoney(t.total) + ' over ' + t.years + (t.years === 1 ? ' year.' : ' years.');
+        }
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    ['currentAge', 'targetAge', 'lifeExpectancy', 'alreadyRetired'].forEach(id => { const e = document.getElementById(id); if (e) { e.addEventListener('change', () => { if (OI.on) oiUi(); }); } });
+    function oiStop() {
+        OI.on = false; oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); } catch (e) { /* ignore */ }
+    }
+    function buildOiSheet() {
+        let sh = document.getElementById('oiSheet'); if (sh) return sh;
+        sh = document.createElement('div'); sh.id = 'oiSheet';
+        sh.innerHTML = '<div class="bd" onclick="oiCancel()"></div><div class="sh" role="dialog" aria-modal="true">'
+            + '<h3>Other income, year by year</h3>'
+            + '<span class="oi-note" id="oiRangeNote"></span>'
+            + '<span class="oi-note">Enter what you expect to receive each year, before tax. Leave a year blank if you expect nothing. Work, rental and business income are taxed like any other income.</span>'
+            + '<span class="oi-note" id="oiBasisNote"></span>'
+            + '<label for="oiFillVal">Fill every year with the same amount (optional)</label>'
+            + '<div class="oi-btns"><input type="number" id="oiFillVal" min="0" step="any" inputmode="decimal" placeholder="Amount ($)" style="max-width:150px"><button type="button" class="secondary" onclick="oiFill()">Fill every year</button></div>'
+            + '<div class="oi-row oi-head"><span class="oi-a">Age</span><span class="oi-y">Year</span><span>Income expected ($)</span></div>'
+            + '<div id="oiList"></div>'
+            + '<div class="oi-tot"><span>Total over these years</span><b id="oiTotal">$0</b></div>'
+            + '<div class="oi-err" id="oiErr" hidden>Enter an amount for at least one year, or tap Cancel.</div>'
+            + '<div class="oi-btns"><button type="button" class="link-btn" id="oiStopBtn" onclick="oiStop()">Stop using the list</button></div>'
+            + '<div class="oi-save"><button type="button" class="secondary" onclick="oiCancel()">Cancel</button><button type="button" onclick="oiCommit()">Save for this scenario</button></div></div>';
+        document.body.appendChild(sh);
+        return sh;
+    }
     function openOtherIncome() {
         if (!oiDraft) oiDraft = Object.assign({}, OI.list);
         const sh = buildOiSheet();
@@ -184,89 +286,3 @@
         });
         return h + '</table></div>';
     }
-    function finish(box, html) {
-        box.innerHTML = html;
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
-    const unit = () => {
-        const p = lastExportProfile;
-        return (p && (p.inflationMode || 'none') !== 'none') ? "All amounts are in today's dollars." : 'All amounts are in dollars.';
-    };
-
-    // ---- 1. Start ages ----
-    window.ptStartAges = function () {
-        const box = $('ptBoxStart'), c = ctx(box); if (!c) return;
-        const combos = [{ q: c.q, o: c.o, mine: true }];
-        [60, 65, 70].forEach(q => [65, 70].forEach(o => { if (!(q === c.q && o === c.o)) combos.push({ q: q, o: o }); }));
-        const ms = combos.map(k => metrics(sim(c, null, k.q, k.o), c.p));
-        const rows = combos.map((k, i) => [PEN + ' ' + k.q + ' · OAS ' + k.o + (k.mine ? ' (your plan)' : ''), money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
-        finish(box, '<div class="ptbox">' + table(['Start ages', 'Lifetime tax', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, bestIdx(ms)) +
-            note('Highlighted = the most left to your family after tax among the options where your spending is still fully funded.', 'A later start pays more each month for fewer years. Your spouse’s start ages stay as entered.', unit()) + '</div>');
-    };
-
-    // ---- 2. Withdrawal strategies ----
-    window.ptStrategies = function () {
-        const box = $('ptBoxStrat'), c = ctx(box); if (!c) return;
-        const p = c.p, minPen = Math.min(c.q, c.o);
-        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
-        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
-        const altOrder = p.taxFundingOrder === 'tfsa' ? 'nonreg' : 'tfsa';
-        const defs = [{ label: 'Your plan as entered', over: {} },
-            { label: altOrder === 'tfsa' ? 'Spend the TFSA before non-registered savings' : 'Spend non-registered savings before the TFSA', over: { taxFundingOrder: altOrder } }];
-        [10000, 20000, 30000].forEach(x => defs.push({ label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end }, extra: x }));
-        if ((p.tfsaMaxMode || 'off') === 'off') {
-            defs.push({ label: 'Top up the TFSA each year from non-registered savings', over: { tfsaMaxMode: 'nonreg' } });
-            defs.push({ label: 'Top up the TFSA each year with extra RRSP/RRIF withdrawals', over: { tfsaMaxMode: 'registered' } });
-        }
-        let ms = defs.map(d => metrics(sim(c, d.over), p));
-        // One combined row: the best extra-withdrawal level together with the other funding order.
-        let bx = -1; defs.forEach((d, i) => { if (d.extra && ms[i].short === null && (bx < 0 || ms[i].estate > ms[bx].estate)) bx = i; });
-        if (bx >= 0) {
-            const d = { label: money(defs[bx].extra) + ' extra a year, and ' + (altOrder === 'tfsa' ? 'TFSA first' : 'non-registered first'), over: Object.assign({}, defs[bx].over, { taxFundingOrder: altOrder }) };
-            defs.push(d); ms.push(metrics(sim(c, d.over), p));
-        }
-        const rows = defs.map((d, i) => [d.label, money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].death), money(ms[i].estate)]);
-        finish(box, '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'Money lasts', 'Tax at death', 'Left to family after tax'], rows, bestIdx(ms)) +
-            note('Extra RRSP/RRIF withdrawals run from age ' + start + ' to ' + end + '.', 'They default to the years before your pensions start; set your own window under Extra RRSP/LIF withdrawals.', 'Highlighted = most left to your family after tax while spending is still fully funded.', 'To use a strategy, change that setting in your plan and recalculate.', unit()) + '</div>');
-    };
-
-    // ---- 2b. Account-move strategies (a small, fixed set; nothing is applied or saved) ----
-    // Fixed across every row: returns, inflation, lifespan and spending. Rejected rows are listed, never ranked: unfunded,
-    // unlawful or unconfirmed moves, and plans missing an assumption.
-    window.ptAccountMoves = function () {
-        const box = $('ptBoxMoves'), c = ctx(box); if (!c) return;
-        const p = c.p, esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-        const defs = [{ id: 'base', label: 'Your plan as entered (baseline)', over: {} },
-            { id: 'none', label: 'No optional transfers (RRIF only when you turn 71)', over: { rrifConvList: [], rrifConvAge: 71, rrifConvAmt: 0, rlifUnlockEnabled: false, rlifDest: 'pool' } }];
-        const first = Math.max(55, Math.ceil(p.currentAge));
-        // Timing rows change only WHEN the remaining RRSP is moved. A RRIF that is already open keeps its opening balance, its
-        // opening year, its minimum and its owner/spouse-age choice (those settings are not overridden here).
-        const legacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);
-        const rrifNow = p.rrifAlready === 'on' ? (legacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
-        const rrspOnly = Math.max(0, p.currentRrsp - rrifNow);
-        if (p.cmpOptRrif === 'on' && rrspOnly > 0) {
-            [60, 65, 70].filter(a => a >= first && a <= 71).forEach(a => defs.push({ id: 'all' + a, label: 'Move all of the remaining RRSP into a RRIF at ' + a, over: { rrifConvList: [{ age: a, amt: 0 }] } }));
-            if (65 >= first) defs.push({ id: 'half65', label: 'Move half of the remaining RRSP at 65, the rest at 71', over: { rrifConvList: [{ age: 65, amt: Math.round(rrspOnly / 2) }] } });
-        }
-        const lockedBal = (p.liraBalance || 0) + (bellHasFunds(p) ? Math.max(1, p.bellDcBalance || 0) : 0);
-        if (p.cmpOptLif === 'on' && (p.liraBalance || 0) > 0) [55, 60, 65, 70].filter(a => a >= first || a >= p.targetAge).forEach(a => defs.push({ id: 'lif' + a, label: 'Open the LIF at ' + a, over: { lifOpenAge: a } }));
-        // Federal unlock routes: each row names the source and the receiving account. A route is never ranked: its RLIF limits are an unverified assumption.
-        const routeWhy = (ro) => { const ck = ACCT_RULES.rlifRouteCheck(ro); return ck.label + ': ' + ck.reasons.join(' '); };
-        const reliesUnlock = 'Scenario only: needs confirmation: this run moves money through the federal RLIF route. The RLIF\'s own withdrawal limits and the qualifying direct transfer are not verified by this planner';
-        if (p.cmpOptRlif === 'on' && lockedBal > 0) {
-            const srcs = [];
-            if (bellHasFunds(p)) srcs.push(['bell', 'from the Bell pension']);
-            if (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec') srcs.push(['lira', 'from the LIRA']);
-            if (p.liraBalance > 0 && p.liraJurisdiction === 'quebec') srcs.push(['lira', 'from the Quebec LIRA']);
-            const dests = [['rrsp:existing', 'to your existing RRSP'], ['rrsp:new', 'to a new RRSP'], ['rrif:existing', 'to your existing RRIF'], ['rrif:new', 'to a new RRIF']];
-            srcs.forEach(sr => dests.forEach(d => {
-                const over = { rlifUnlockEnabled: true, rlifSrc: sr[0], rlifDest: d[0] };
-                defs.push({ id: 'rlif:' + sr[0] + ':' + d[0], label: 'Unlock ' + (p.rlifUnlockPct || 50) + '% ' + sr[1] + ' ' + d[1] + ' (via its own RLIF)', over: over, route: true, blocked: routeWhy(routeInputOf(p, over)) });
-            }));
-        }
-        if (p.cmpOptExtra === 'on') {
-            const minPen = Math.min(c.q, c.o), start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge, end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
-            [10000, 20000].forEach(x => defs.push({ id: 'x' + x, label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year (ages ' + start + ' to ' + end + ')', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end } }));
-        }
-        const bellConfirmed = p.bellExitConfirmed === 'on' && !!p.bellExitDate;
