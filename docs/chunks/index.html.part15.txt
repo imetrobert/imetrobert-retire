@@ -1,4 +1,38 @@
-[index.html lines 4451-4775; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4462-4781; generated piece: copy FIND text from here; the change file names index.html]
+
+    function editProfile() { showStep(1); }
+
+    // Number from a field; only a blank/invalid entry falls back to the default, so a typed 0 stays 0.
+    function numOr(id, fallback) { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; }
+
+    function getFormProfile() {
+        // Reuse the id of whatever profile is currently loaded so repeated
+        // "Save" clicks while working through the wizard update the SAME
+        // archived entry instead of creating a pile of partial in-progress
+        // saves. A new id is only minted the first time this browser saves,
+        // or after "New Scenario" is used to intentionally start a fresh one.
+        let existingId = null;
+        try {
+            const existing = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            if (existing && existing.id) existingId = existing.id;
+        } catch (e) { /* fall through to minting a new id */ }
+
+        return {
+            id: existingId || ('Profile_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)),
+            timestamp: new Date().toLocaleString(),
+            timestampMs: Date.now(),
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            alreadyRetired: document.getElementById('alreadyRetired').checked,
+            targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
+            spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
+            spendFrequency: document.getElementById('spendFrequency').value,
+            spendAmount: expState().on ? expSpend(EXP.items, EXP.freq) : (parseFloat(document.getElementById('spendAmount').value) || 0),
+            otherIncOn: oiDeclared(), otherIncAmt: Math.max(0, parseFloat(document.getElementById('otherIncAmt').value) || 0), otherIncBasis: document.getElementById('otherIncBasis').value,
+            otherIncListOn: OI.on, otherIncList: Object.assign({}, OI.list),
+            ...hsProfile(),
+            expenseOn: expState().on, expenseFreq: EXP.freq, expenseItems: EXP.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === undefined ? null : i.pct), lean: (i.lean === undefined ? null : i.lean) })),
 
             currentRrsp: parseFloat(document.getElementById('currentRrsp').value) || 0,
             contribRrsp: parseFloat(document.getElementById('contribRrsp').value) || 0,
@@ -78,6 +112,7 @@
             events: collectEvents(),
             recurringEvents: collectRecurringEvents(),
             savedStep: currentStep,
+            accountsOwned: (typeof acctPickKeys === 'function') ? acctPickKeys() : '',
             balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
             careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
             leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
@@ -283,44 +318,4 @@
                 row.appendChild(nm); row.appendChild(bt); o.appendChild(row);
             });
         });
-    }
-
-    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
-    function syncSavedResults() {
-        try {
-            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
-            const r = resultsSummary();
-            if (cur && cur.id && r) {
-                cur.results = r;
-                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
-                const all = getAllProfiles();
-                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
-            }
-        } catch (e) { /* the status line below still tells the truth about what is stored */ }
-        updateSaveStatus();
-    }
-
-    function updateSaveStatus() {
-        const el = document.getElementById('saveResultsStatus');
-        if (!el) return;
-        updateCloudNote();
-        const nameBox = document.getElementById('resultsProfileName');
-        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
-        let cur = null;
-        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
-        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
-        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
-        if (cur.savedExplicitly && cur.dirty) {
-            el.style.color = '#a16207';
-            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
-            return;
-        }
-        if (cur.savedExplicitly) {
-            el.style.color = '#166534';
-            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
-                '. Your profile setup and these results are under "Manage Saved Profiles".';
-        } else {
-            el.style.color = '#a16207';
-            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
-        }
     }

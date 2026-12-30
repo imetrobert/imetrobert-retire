@@ -1,4 +1,36 @@
-[index.html lines 7243-7614; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7257-7628; generated piece: copy FIND text from here; the change file names index.html]
+                liraDraw: 'LIRA/LIF withdrawal', simLira: 'LIRA/LIF year-end balance',
+                nonRegDraw: 'Non-registered withdrawal', simNonReg: 'Non-registered year-end balance',
+                ftqDraw: 'FTQ withdrawal', simFtq: 'FTQ year-end balance',
+                tfsaDraw: 'TFSA withdrawal', simTfsa: 'TFSA year-end balance',
+                purposes: 'Per account: that year\'s withdrawal split into income / event / tax / transfer (adds to the draw), with tags; plus eventNames, rlifUnlock (not a withdrawal), reinvestToTfsa and reinvestToNonReg',
+                rlifTransferThisYear: 'Amount moved from LIRA/LIF into unlocked RLIF pool', rlifUnlockedDraw: 'Unlocked RLIF withdrawal', simRlifUnlocked: 'Unlocked RLIF year-end balance',
+                qppInc: 'QPP income', oasIncGross: 'OAS before clawback', oasIncNet: 'OAS after clawback', otherInc: 'Other income you entered (work, rental, business), before tax', clawback: 'OAS clawback',
+                taxPaid: 'Estimated combined federal+Quebec tax', withholdingTax: 'Withholding at source (information only, inside taxPaid)',
+                actualNetTakeHome: 'Net spendable cash that year', reinvested: 'Surplus reinvested', targetSpend: 'Spending target that year, in that year\'s dollars', inflationIndex: 'Price level vs today (1.00 = today)', extraRegWithdrawal: 'Extra RRSP/LIF withdrawal beyond spending needs (estate melt-down), already included in the draw fields above', nonRegYieldIncome: 'Taxable income thrown off by the non-registered account that year', eventTotalThisYear: 'Life-event lump sum that year, in that year\'s dollars', tfsaContribution: 'Money put into the TFSA that year', tfsaSkippedLossYear: 'True if the TFSA contribution was skipped because that year\'s return was zero or negative', tfsaAnnualLimit: 'Estimated new TFSA room that year', tfsaRoomLeft: 'Unused TFSA room after this year\'s contribution', nonRegGainFraction: 'Share of the non-registered balance that was unrealized gain at the start of the year', nonRegCostBase: 'Non-registered cost base (ACB) at year end', eventDetailsThisYear: 'Each event that year: amount in today\'s dollars and in that year\'s dollars'
+            },
+            scheduleRows: '__ROWS__'
+        };
+        let text = JSON.stringify(out, null, 1);
+        text = text.replace('"__ROWS__"', '[\n' + rows.map(r => ' ' + JSON.stringify(r)).join(',\n') + '\n ]');
+        return text;
+    }
+
+    function copyAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const box = document.getElementById('auditExportBox');
+        box.style.display = 'block';
+        box.value = text;
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, text.length);
+        let copied = false;
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
+        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
+        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
+    }
 
     function downloadAuditExport() {
         const statusEl = document.getElementById('auditExportStatus');
@@ -317,57 +349,25 @@
     }
     function cardSummary(card) {
         if (card.id === 'homeSaleCard') return typeof hsSummary === 'function' ? hsSummary() : '';
+        // The payout cards have no balance box of their own: say what is declared, in the same voice as the others.
+        if (card.id === 'rrifCard') {
+            const has = document.getElementById('rrifAlready'), bal = document.getElementById('rrifOpenBal');
+            if (!has || !has.checked) return 'No RRIF declared';
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'RRIF open · minimum each year' : '$' + Math.round(v).toLocaleString() + ' · minimum each year';
+        }
+        if (card.id === 'rlifCard') {
+            const bal = document.getElementById('rlifOpenBal');
+            const v = bal ? parseFloat(bal.value) : NaN;
+            return (isNaN(v) || v <= 0) ? 'No RLIF declared' : '$' + Math.round(v).toLocaleString() + ' held in an RLIF';
+        }
+        if (card.id === 'lifCard') {
+            const age = document.getElementById('lifOpenAge');
+            const v = age ? parseFloat(age.value) : NaN;
+            return isNaN(v) ? 'Not modelled yet: opened from your LIRA' : 'LIF opens at ' + v;
+        }
         if (card.id === 'otherIncCard') return typeof oiSummary === 'function' ? oiSummary() : '';
         const idm = card.id || '';
         const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
         if (gq) {
             const sp = gq.id.indexOf('spouse') === 0;
-            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
-            const mode = document.getElementById('optimizerMode');
-            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
-            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
-        }
-        if (/^(eventCard|recurCard)/.test(idm)) {
-            const nm = card.querySelector('input[type="text"]');
-            const am = card.querySelector('input[type="number"]');
-            const amt = am ? parseFloat(am.value) : 0;
-            const name = nm ? nm.value.trim() : '';
-            if (!(amt > 0) && !name) return 'Not used';
-            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
-        }
-        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
-        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance now sits in "What you have today"
-        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
-        if (!first) {
-            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
-            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
-            return nums.length ? 'Not used' : '';
-        }
-        let s = fmtInputMoney(first.id, first.value);
-        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
-        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
-        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
-        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
-        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
-        return s;
-    }
-    function refreshCardSummary(card) {
-        const el = card.querySelector(':scope > h4 .ch-sum');
-        if (el) el.textContent = cardSummary(card);
-    }
-    function refreshCollapsibleSummaries() {
-        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
-    }
-    // "Not applicable" for a balance: empties the box (saved as 0, exactly like an empty box today) and locks it. Typing or loading a number clears it again.
-    const NA_IDS = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'currentNonReg'];
-    function naBoxId(id) { return 'na' + id.charAt(0).toUpperCase() + id.slice(1); }
-    function naToggle(id) {
-        const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (!c || !e) return;
-        if (c.checked) { e.value = ''; e.disabled = true; } else { e.disabled = false; }
-        e.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    function naSync() {
-        NA_IDS.forEach(id => { const c = document.getElementById(naBoxId(id)), e = document.getElementById(id); if (c && e && e.value !== '') { c.checked = false; e.disabled = false; } });
-    }
-    { const __populateFormRaw = populateFormRaw; populateFormRaw = function (p) { const r = __populateFormRaw.apply(this, arguments); try { naSync(); } catch (e) { /* cosmetic */ } return r; }; }
-    // Guardrails header count: how many guardrail choices differ from their starting state (the HTML defaults). Cosmetic only; nothing reads it.

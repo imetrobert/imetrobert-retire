@@ -1,4 +1,45 @@
-[index.html lines 5178-5530; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5183-5527; generated piece: copy FIND text from here; the change file names index.html]
+    // ============================================================
+    const PURPOSE_ACCOUNTS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+    function attributeWithdrawalPurposes(c) {
+        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
+        const acct = {};
+        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
+        // c.draws.rrsp is the whole RRSP / RRIF withdrawal and c.draws.rrif the RRIF part of it (drawn first).
+        const dRrif = Math.max(0, c.draws.rrif || 0);
+        const draw = k => k === 'rrsp' ? Math.max(0, (c.draws.rrsp || 0) - dRrif) : (k === 'rrif' ? dRrif : Math.max(0, c.draws[k] || 0));
+        const drawAll = Math.max(0, c.draws.rrsp || 0);
+
+        // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
+        // the draw that was sized to meet spending, and whatever the minimum forced on top.
+        ['rrsp', 'rlif', 'lira'].forEach(k => {
+            const a = acct[k], d = k === 'rrsp' ? drawAll : draw(k);
+            a.refill = Math.min(d, c.refill[k] || 0);
+            a.melt = Math.min(d - a.refill, c.melt[k] || 0);
+            const base = d - a.refill - a.melt;
+            a.need = Math.min(base, c.need[k] || 0);
+            a.forced = base - a.need;
+        });
+        {   // Split the whole RRSP / RRIF withdrawal: the yearly minimum belongs to the RRIF; the rest is shared in proportion to what each part gave.
+            const all = acct.rrsp, forcedR = Math.min(all.forced, dRrif), restR = dRrif - forcedR, base = drawAll - all.forced;
+            const fr = base > 0 ? Math.min(1, restR / base) : 0, r = acct.rrif, pl = z();
+            ['refill', 'melt', 'need'].forEach(f => { r[f] = all[f] * fr; pl[f] = all[f] * (1 - fr); });
+            r.forced = forcedR; pl.forced = all.forced - forcedR;
+            acct.rrif = r; acct.rrsp = pl;
+        }
+        acct.ftq.need = draw('ftq');
+        {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
+            const a = acct.nonReg, d = draw('nonReg');
+            a.event = Math.min(d, c.eventNonReg || 0);
+            a.refill = Math.min(d - a.event, c.refillNonReg || 0);
+            a.gap = Math.min(d - a.event - a.refill, c.gapNonReg || 0);
+            a.need = d - a.event - a.refill - a.gap;
+        }
+        {   // TFSA: the event draw, then the after-tax gap-fill.
+            const a = acct.tfsa, d = draw('tfsa');
+            a.event = Math.min(d, c.eventTfsa || 0);
+            a.gap = d - a.event;
+        }
 
         // Spending-sized draws: living costs first, the registered part of an event after.
         const order = ['rrif', 'rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
@@ -303,52 +344,3 @@
             }
             rrspFuture = pRrspOnly + pRrif; rrifPartFuture = pRrif; nonRegFuture = pNonReg;
         }
-
-        // RREGOP setup: the pension only starts once your spouse actually
-        // retires from HER own job, which may be a different age/year than
-        // yours. Previously this assumed she retired the same calendar year
-        // as you and applied the 65+ QPP-coordination reduction as a single
-        // static check at that instant — both are now evaluated per-year
-        // against her own age track inside the loop below.
-        let baseAnnualRregop = 0;
-        const spouseRetAge = p.spouseRetirementAge || p.targetAge;
-        if (p.calcMode === 'couple' && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
-            const spouseRetirementYear = currentYear + Math.max(0, spouseRetAge - p.spouseAge);
-            const totalServiceYears = Math.max(0, Math.min(40, spouseRetirementYear - p.spouseRregopStartYear));
-            baseAnnualRregop = 0.02 * totalServiceYears * p.spouseRregopSalary;
-        }
-
-        let simRrsp = rrspFuture, simLira = liraFuture, simNonReg = nonRegFuture, simFtq = ftqFuture;
-        let simTfsa = tfsaFuture + spouseTfsaFuture;
-        let simBell = bellFuture; // the Bell DC (federal) part of simLira
-        let simLifHeld = lifHeldFuture; // the LIF you already hold, part of simLira
-        let simRlif = rlifFuture; // the federal RLIF part of simLira (restricted LIF: stays locked in, never freely drawable)
-        const routeMode = !!ACCT_RULES.routeDest(p.rlifDest);
-        const routeChk = routeMode ? ACCT_RULES.rlifRouteCheck(routeInputOf(p)) : null;
-        let routeTried = false, routeSkipped = null, legacyNoTransfer = null;
-        // Locked-in minimums are worked out per account (LIF, RLIF, Bell income account), each on its own January 1 balance and its own opening year.
-        // An RLIF you already hold needs the year it opened; without it (or after a spousal rollover that would merge two RLIFs) the RLIF is Not modelled:
-        // it stays locked, owes and pays nothing in this planner, and is never treated as spendable.
-        let rlifFrozen = '', rlifOpenYrSim = null, lifHeldFrozen = '', lifHeldOpenYr = null;
-        // ---- Bell in-plan income illustration (assumed, pending Bell confirmation). Only the Results run sets p.__bellIllus; rankings, strategy rows and the saved Bell fields never see it. ----
-        // It is its own bucket (simBell), separate from every LIRA, LIF and RLIF. Start age is an editable assumption: draws start at that age, never earlier, and never before the first modelled year.
-        const bellIllusAgeIn = Math.round(p.bellIllusAge > 0 ? p.bellIllusAge : 65);
-        const bellIllusAsked = p.__bellIllus === true;
-        let bellIllusLimit = '';
-        if (bellIllusAsked && !(bellFuture > 0.5)) bellIllusLimit = 'Not modelled: there is no Bell balance to draw from.';
-        else if (bellIllusAsked && p.calcMode === 'couple') bellIllusLimit = 'Not modelled in couple mode: the couple tax step splits all income 50/50, which would quietly assume pension splitting for Bell income. Bell stays deferred and pays nothing.';
-        else if (bellIllusAsked && bellIllusAgeIn < p.targetAge) bellIllusLimit = 'Assumed start age ' + bellIllusAgeIn + ' is before the first modelled year (age ' + p.targetAge + '): this planner models year by year from retirement, so withdrawals between ' + bellIllusAgeIn + ' and ' + (p.targetAge - 1) + ' are Not modelled (the Bell balance just keeps growing) and withdrawals can start from age ' + p.targetAge + '. The assumed age is not changed.';
-        const bellIllusOnRun = bellIllusAsked && bellFuture > 0.5 && p.calcMode !== 'couple';
-        const provRun = p.__bellProv === true;   // the provisional Bell unlock scenario: an alternative run, never mixed with the income illustration
-        const lifElected = p.lifOpenAge > 0;   // a LIRA never opens as a LIF by itself: only an explicit choice (age to open a LIF) does
-        if ((p.lifHeldBal || 0) > 0.5) {
-            const hy = parseInt(p.lifHeldYear, 10);
-            if (hy >= 1990 && hy <= currentYear) lifHeldOpenYr = hy;
-            else lifHeldFrozen = 'Not modelled: you hold a LIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
-        }
-        if ((p.rlifOpenBal || 0) > 0.5) {
-            const oy = parseInt(p.rlifOpenYear, 10);
-            if (oy >= 1990 && oy <= currentYear) rlifOpenYrSim = oy;
-            else rlifFrozen = 'Not modelled: you hold an RLIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
-        }
-        let rrifBaseExists = false, rrifNewExists = false;   // which RRIF accounts exist: 'rrif' (yours / opened by a planned transfer) and 'rrif-new' (opened by the unlock route)

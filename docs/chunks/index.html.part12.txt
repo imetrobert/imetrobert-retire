@@ -1,4 +1,68 @@
-[index.html lines 3455-3743; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3436-3758; generated piece: copy FIND text from here; the change file names index.html]
+            const dd = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
+            if (dd === null) cf('Enter the date money first goes into the RLIF and the date you unlock (must be within 60 days).');
+            else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
+            if (d) {
+                if (d.type === 'rrsp' && s.ownerAgeAtYearEnd >= RRSP_MATURITY_AGE) nm('An RRSP cannot receive money once it must mature (the year you turn 71): not modelled.');
+                if (!d.isNew && d.type === 'rrsp' && !s.rrspExists) blk('You have no existing RRSP of your own to receive it: choose a new RRSP, or add one in Step 2.');
+                if (!d.isNew && d.type === 'rrif' && !s.rrifExists) blk('You have no existing RRIF at that date to receive it: choose a new RRIF, or open one first.');
+            }
+            cf('The RLIF keeps its own withdrawal limits. This planner treats them like a LIF\'s minimum and maximum (an assumption it cannot verify), so the retained money is a scenario, not advice.');
+            const W = { blocked: 3, notmodelled: 2, confirm: 1 };
+            const st = c.reduce((m, x) => W[x.status] > W[m] ? x.status : m, 'confirm');
+            return { status: st, label: STATUS_LABEL[st], reasons: c.filter(x => x.status === st || W[x.status] >= W[st]).map(x => x.reason) };
+        }
+        // Accounts the planner tracks. Each has a stable id (kind:owner), label, owner, balance and the rules that apply to it.
+        function accountList(s) {
+            const o = s.owner || 'You', id = k => k + ':' + String(o).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+            const A = [];
+            const add = (k, label, bal, rules) => A.push({ id: id(k), kind: k, label: label, owner: o, balance: Math.max(0, bal || 0), rules: rules });
+            add('rrsp', 'RRSP', s.rrsp, 'No yearly minimum. Matures by the end of the year you turn 71. Withdrawals are taxable and withheld at source.');
+            add('rrif', 'RRIF', s.rrif, 'Yearly minimum on the January 1 balance (none in the year it opens). Pension income from 65. A top-up does not restart its minimum.');
+            add('lira', s.quebecLira ? 'Quebec LIRA (deferred, not paying out)' : 'LIRA / federal locked-in RRSP (deferred, not paying out)', s.lira, (s.quebecLira ? 'Locked in. Stays a Quebec account: no federal RLIF route. ' : 'Locked in. Only a federal account can use the one-time RLIF unlock. ') + 'It pays nothing and owes no minimum until you choose to open a LIF with it (a supported move). It does not fund spending on its own.');
+            add('lif', 'LIF you hold', s.lif, 'Already paying: its own yearly minimum on its own January 1 balance and age factor (none in the year it opened), and a maximum. Calculated apart from any RLIF. If its opening year is unknown it is flagged Not modelled, not assumed.');
+            add('bell', 'Bell DC pension (deferred, not paying out)', s.bell, 'Stays in the pension: no payout minimum, and it does not fund spending. A confirmed eligible date is not an election to start Bell Retirement Income. It moves only through the named transfer route.');
+            add('rlif', 'Federal RLIF', s.rlif, 'Restricted LIF with its own minimum on its own January 1 balance and age factor (none in its opening year). Stays locked in. Up to 50% of its value can go once to an RRSP or RRIF. Its own limits are treated like a LIF\'s (not verified).');
+            return A;
+        }
+        // Moves out of one account into another. Returns [{from, to, status, reasons}] for the Setup list.
+        function moveList(s) {
+            const out = [];
+            const add = (from, to, r) => out.push({ from: from, to: to, status: r.status, reasons: r.reasons || [] });
+            add('RRSP', 'RRIF', s.hasRrsp ? { status: 'eligible', reasons: ['Any age: a direct transfer, not income. The RRSP must mature by December 31 of the year you turn 71; turning it into a RRIF is this planner\'s default, not the only option (an annuity or taking it as cash are others).'] } : { status: 'blocked', reasons: ['No RRSP balance.'] });
+            add('RRIF', 'RRSP', { status: 'notmodelled', reasons: ['Not modelled. A qualifying direct transfer of RRIF money above the yearly minimum back into an RRSP can be allowed in some cases, when the owner is not over 71 at the end of the year. This planner does not do it, and it is not shown as prohibited. The minimum itself cannot be transferred.'] });
+            if (s.quebecLira) {
+                add('Quebec LIRA', 'Quebec LIF', { status: 'eligible', reasons: ['Stays locked in; the LIF minimum (and any maximum) applies.'] });
+                add('Quebec LIRA or LIF', 'RRSP or RRIF', { status: 'blocked', reasons: ['No standard direct transfer: Quebec locked-in money stays locked in (a LIRA becomes a LIF). A taxable cash withdrawal, where one is allowed, is a different thing from a direct transfer.'] });
+            }
+            if (s.federalLocked) {
+                const r = rlifRouteCheck(s.route || {});
+                const sl = (s.route && s.route.src && SRC_LABEL[s.route.src]) || 'Federal LIRA / Bell DC pension';
+                const dl = (s.route && routeDest(s.route.dest)) ? routeDest(s.route.dest).label : 'a named RRSP or RRIF';
+                add(sl, 'its own RLIF, then ' + dl + ' (up to 50%)', r);
+            }
+            if (s.bell) {
+                const r = bellExitCheck(s.bell);
+                add('Bell DC pension', 'LIRA/LIF (leaving the pension)', { status: 'notmodelled', reasons: ['Not modelled: this planner does not move Bell pension money into a LIRA or LIF, and a confirmed eligible date does not make it spendable. Bell money moves only through the named Bell-to-RLIF route.'] });
+                add('Bell DC pension', 'RRSP or RRIF', { status: 'blocked', reasons: ['Not a direct move: it goes to a locked-in account first.'] });
+            }
+            return out;
+        }
+        // Ranking: only feasible, complete scenarios compete; best = the most left to family after tax.
+        // c: {id, funded:boolean, incomplete:[...], estate:number}. Returns ids ranked, rejected [{id, why}].
+        function rank(cands) {
+            const ranked = [], rejected = [];
+            cands.forEach(c => {
+                if (c.incomplete && c.incomplete.length) rejected.push({ id: c.id, why: 'incomplete: ' + c.incomplete.join(', ') });
+                else if (c.blocked) rejected.push({ id: c.id, why: c.blocked });
+                else if (!c.funded) rejected.push({ id: c.id, why: 'does not fund your spending' });
+                else ranked.push(c);
+            });
+            ranked.sort((a, b) => b.estate - a.estate);
+            return { ranked: ranked.map(c => c.id), rejected: rejected };
+        }
+        return { RRSP_MATURITY_AGE, ROUTE_DESTS, routeDest, isLegacyDest, rlifRouteCheck, accountList, STATUS_LABEL, minAgeJan1, rrifMinimumDue, rrspMustMature, daysBetween, rlifUnlockCheck, bellExitCheck, moveList, rank };
+    })();
 
     // ---- Account ledger: one list of accounts, each reconciled every year: start + contributions + transfers in + growth - transfers out - withdrawals = end ----
     // Built after a run from the same rows and the same transfer record the timeline, year cards and CSVs read. Growth is computed here with the engine's own
@@ -258,33 +322,3 @@
         document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
         document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
         document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';
-
-        document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
-        document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
-        document.getElementById('optimizerMode').value = p.optimizerMode ?? 'auto'; if (window.syncStartAgeFields) window.syncStartAgeFields();
-        document.getElementById('qppStartAge').value = p.qppStartAge ?? 65;
-        document.getElementById('oasStartAge').value = p.oasStartAge ?? 65;
-
-        document.getElementById('spouseQppMonthlyAmt').value = p.spouseQppMonthlyAmt ?? 1000;
-        document.getElementById('spouseOasMonthlyAmt').value = p.spouseOasMonthlyAmt ?? 762.50;
-        document.getElementById('spouseQppStartAge').value = p.spouseQppStartAge ?? 65;
-        document.getElementById('spouseOasStartAge').value = p.spouseOasStartAge ?? 65;
-        document.getElementById('spouseRregopSalary').value = p.spouseRregopSalary ?? 0;
-        document.getElementById('spouseRetirementAge').value = p.spouseRetirementAge ?? 65;
-        document.getElementById('spouseRregopStartYear').value = p.spouseRregopStartYear ?? 2010;
-        document.getElementById('spouseTfsa').value = p.spouseTfsa ?? 0;
-        document.getElementById('spouseContribTfsa').value = p.spouseContribTfsa ?? 0;
-
-        document.getElementById('returnPre').value = p.returnPre ?? 6.0;
-        document.getElementById('returnModel').value = p.returnModel ?? 'flat';
-        document.getElementById('returnPost').value = p.returnPost ?? 4.5;
-        document.getElementById('mcAvgReturn').value = p.mcAvgReturn ?? 4.5;
-        document.getElementById('mcVolatility').value = p.mcVolatility ?? 10.0;
-        portfolioStats = validatePortfolioStats(p.portfolioStats);
-        updateMcVolAvailability();
-        document.getElementById('mcVolBasis').value = p.mcVolBasis || 'recent';
-        document.getElementById('mcVolSource').value = p.mcVolSource || 'manual';
-        document.getElementById('mcRepeatable').checked = !!p.mcRepeatable;
-        applyMcVolSource();
-        document.getElementById('customSeqType').value = p.customSeqType ?? 'bear_early';
-        document.getElementById('customFallbackReturn').value = p.customFallbackReturn ?? 4.5;

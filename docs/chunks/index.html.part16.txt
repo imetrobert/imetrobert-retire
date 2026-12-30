@@ -1,4 +1,44 @@
-[index.html lines 4776-5177; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4782-5182; generated piece: copy FIND text from here; the change file names index.html]
+
+    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
+    function syncSavedResults() {
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            const r = resultsSummary();
+            if (cur && cur.id && r) {
+                cur.results = r;
+                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
+                const all = getAllProfiles();
+                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
+            }
+        } catch (e) { /* the status line below still tells the truth about what is stored */ }
+        updateSaveStatus();
+    }
+
+    function updateSaveStatus() {
+        const el = document.getElementById('saveResultsStatus');
+        if (!el) return;
+        updateCloudNote();
+        const nameBox = document.getElementById('resultsProfileName');
+        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
+        let cur = null;
+        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
+        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
+        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
+        if (cur.savedExplicitly && cur.dirty) {
+            el.style.color = '#a16207';
+            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
+            return;
+        }
+        if (cur.savedExplicitly) {
+            el.style.color = '#166534';
+            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
+                '. Your profile setup and these results are under "Manage Saved Profiles".';
+        } else {
+            el.style.color = '#a16207';
+            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
+        }
+    }
 
     function showSaveBadge(msg) {
         const badge = document.getElementById('saveBadge');
@@ -360,44 +400,3 @@
     //
     // Each account's draw is split into pieces by the step that drew it, so
     // the four purposes always add back to that account's draw exactly.
-    // ============================================================
-    const PURPOSE_ACCOUNTS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
-    function attributeWithdrawalPurposes(c) {
-        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
-        const acct = {};
-        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
-        // c.draws.rrsp is the whole RRSP / RRIF withdrawal and c.draws.rrif the RRIF part of it (drawn first).
-        const dRrif = Math.max(0, c.draws.rrif || 0);
-        const draw = k => k === 'rrsp' ? Math.max(0, (c.draws.rrsp || 0) - dRrif) : (k === 'rrif' ? dRrif : Math.max(0, c.draws[k] || 0));
-        const drawAll = Math.max(0, c.draws.rrsp || 0);
-
-        // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
-        // the draw that was sized to meet spending, and whatever the minimum forced on top.
-        ['rrsp', 'rlif', 'lira'].forEach(k => {
-            const a = acct[k], d = k === 'rrsp' ? drawAll : draw(k);
-            a.refill = Math.min(d, c.refill[k] || 0);
-            a.melt = Math.min(d - a.refill, c.melt[k] || 0);
-            const base = d - a.refill - a.melt;
-            a.need = Math.min(base, c.need[k] || 0);
-            a.forced = base - a.need;
-        });
-        {   // Split the whole RRSP / RRIF withdrawal: the yearly minimum belongs to the RRIF; the rest is shared in proportion to what each part gave.
-            const all = acct.rrsp, forcedR = Math.min(all.forced, dRrif), restR = dRrif - forcedR, base = drawAll - all.forced;
-            const fr = base > 0 ? Math.min(1, restR / base) : 0, r = acct.rrif, pl = z();
-            ['refill', 'melt', 'need'].forEach(f => { r[f] = all[f] * fr; pl[f] = all[f] * (1 - fr); });
-            r.forced = forcedR; pl.forced = all.forced - forcedR;
-            acct.rrif = r; acct.rrsp = pl;
-        }
-        acct.ftq.need = draw('ftq');
-        {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
-            const a = acct.nonReg, d = draw('nonReg');
-            a.event = Math.min(d, c.eventNonReg || 0);
-            a.refill = Math.min(d - a.event, c.refillNonReg || 0);
-            a.gap = Math.min(d - a.event - a.refill, c.gapNonReg || 0);
-            a.need = d - a.event - a.refill - a.gap;
-        }
-        {   // TFSA: the event draw, then the after-tax gap-fill.
-            const a = acct.tfsa, d = draw('tfsa');
-            a.event = Math.min(d, c.eventTfsa || 0);
-            a.gap = d - a.event;
-        }

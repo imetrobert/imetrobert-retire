@@ -1,4 +1,90 @@
-[index.html lines 9924-10167; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9995-10253; generated piece: copy FIND text from here; the change file names index.html]
+    function finish(box, html) {
+        box.innerHTML = html;
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    const note = function () { return Array.prototype.map.call(arguments, t => '<span class="note-text">' + t + '</span>').join(''); };
+    const unit = () => {
+        const p = lastExportProfile;
+        return (p && (p.inflationMode || 'none') !== 'none') ? "All amounts are in today's dollars." : 'All amounts are in dollars.';
+    };
+
+    // ---- 1. Start ages ----
+    window.ptStartAges = function () {
+        const box = $('ptBoxStart'), c = ctx(box); if (!c) return;
+        const combos = [{ q: c.q, o: c.o, mine: true }];
+        [60, 65, 70].forEach(q => [65, 70].forEach(o => { if (!(q === c.q && o === c.o)) combos.push({ q: q, o: o }); }));
+        const ms = combos.map(k => metrics(sim(c, null, k.q, k.o), c.p));
+        const rows = combos.map((k, i) => [PEN + ' ' + k.q + ' · OAS ' + k.o + (k.mine ? ' (your plan)' : ''), money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].left), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Start ages', 'Lifetime tax', 'Money lasts', 'Savings left', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Highlighted = the most left to your family after tax among the options where your spending is still fully funded.', 'A later start pays more each month for fewer years. Your spouse’s start ages stay as entered.', unit()) + '</div>');
+    };
+
+    // ---- 2. Withdrawal strategies ----
+    window.ptStrategies = function () {
+        const box = $('ptBoxStrat'), c = ctx(box); if (!c) return;
+        const p = c.p, minPen = Math.min(c.q, c.o);
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
+        const altOrder = p.taxFundingOrder === 'tfsa' ? 'nonreg' : 'tfsa';
+        const defs = [{ label: 'Your plan as entered', over: {} },
+            { label: altOrder === 'tfsa' ? 'Spend the TFSA before non-registered savings' : 'Spend non-registered savings before the TFSA', over: { taxFundingOrder: altOrder } }];
+        [10000, 20000, 30000].forEach(x => defs.push({ label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end }, extra: x }));
+        if ((p.tfsaMaxMode || 'off') === 'off') {
+            defs.push({ label: 'Top up the TFSA each year from non-registered savings', over: { tfsaMaxMode: 'nonreg' } });
+            defs.push({ label: 'Top up the TFSA each year with extra RRSP/RRIF withdrawals', over: { tfsaMaxMode: 'registered' } });
+        }
+        let ms = defs.map(d => metrics(sim(c, d.over), p));
+        // One combined row: the best extra-withdrawal level together with the other funding order.
+        let bx = -1; defs.forEach((d, i) => { if (d.extra && ms[i].short === null && (bx < 0 || ms[i].estate > ms[bx].estate)) bx = i; });
+        if (bx >= 0) {
+            const d = { label: money(defs[bx].extra) + ' extra a year, and ' + (altOrder === 'tfsa' ? 'TFSA first' : 'non-registered first'), over: Object.assign({}, defs[bx].over, { taxFundingOrder: altOrder }) };
+            defs.push(d); ms.push(metrics(sim(c, d.over), p));
+        }
+        const rows = defs.map((d, i) => [d.label, money(ms[i].tax), lastsTxt(ms[i]), money(ms[i].death), money(ms[i].estate)]);
+        finish(box, '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'Money lasts', 'Tax at death', 'Left to family after tax'], rows, bestIdx(ms)) +
+            note('Extra RRSP/RRIF withdrawals run from age ' + start + ' to ' + end + '.', 'They default to the years before your pensions start; set your own window under Extra RRSP/LIF withdrawals.', 'Highlighted = most left to your family after tax while spending is still fully funded.', 'To use a strategy, change that setting in your plan and recalculate.', unit()) + '</div>');
+    };
+
+    // ---- 2b. Account-move strategies (a small, fixed set; nothing is applied or saved) ----
+    // Fixed across every row: returns, inflation, lifespan and spending. Rejected rows are listed, never ranked: unfunded,
+    // unlawful or unconfirmed moves, and plans missing an assumption.
+    window.ptAccountMoves = function () {
+        const box = $('ptBoxMoves'), c = ctx(box); if (!c) return;
+        const p = c.p, esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+        const defs = [{ id: 'base', label: 'Your plan as entered (baseline)', over: {} },
+            { id: 'none', label: 'No optional transfers (RRIF only when you turn 71)', over: { rrifConvList: [], rrifConvAge: 71, rrifConvAmt: 0, rlifUnlockEnabled: false, rlifDest: 'pool' } }];
+        const first = Math.max(55, Math.ceil(p.currentAge));
+        // Timing rows change only WHEN the remaining RRSP is moved. A RRIF that is already open keeps its opening balance, its
+        // opening year, its minimum and its owner/spouse-age choice (those settings are not overridden here).
+        const legacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);
+        const rrifNow = p.rrifAlready === 'on' ? (legacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
+        const rrspOnly = Math.max(0, p.currentRrsp - rrifNow);
+        if (p.cmpOptRrif === 'on' && rrspOnly > 0) {
+            [60, 65, 70].filter(a => a >= first && a <= 71).forEach(a => defs.push({ id: 'all' + a, label: 'Move all of the remaining RRSP into a RRIF at ' + a, over: { rrifConvList: [{ age: a, amt: 0 }] } }));
+            if (65 >= first) defs.push({ id: 'half65', label: 'Move half of the remaining RRSP at 65, the rest at 71', over: { rrifConvList: [{ age: 65, amt: Math.round(rrspOnly / 2) }] } });
+        }
+        const lockedBal = (p.liraBalance || 0) + (bellHasFunds(p) ? Math.max(1, p.bellDcBalance || 0) : 0);
+        if (p.cmpOptLif === 'on' && (p.liraBalance || 0) > 0) [55, 60, 65, 70].filter(a => a >= first || a >= p.targetAge).forEach(a => defs.push({ id: 'lif' + a, label: 'Open the LIF at ' + a, over: { lifOpenAge: a } }));
+        // Federal unlock routes: each row names the source and the receiving account. A route is never ranked: its RLIF limits are an unverified assumption.
+        const routeWhy = (ro) => { const ck = ACCT_RULES.rlifRouteCheck(ro); return ck.label + ': ' + ck.reasons.join(' '); };
+        const reliesUnlock = 'Scenario only: needs confirmation: this run moves money through the federal RLIF route. The RLIF\'s own withdrawal limits and the qualifying direct transfer are not verified by this planner';
+        if (p.cmpOptRlif === 'on' && lockedBal > 0) {
+            const srcs = [];
+            if (bellHasFunds(p)) srcs.push(['bell', 'from the Bell pension']);
+            if (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec') srcs.push(['lira', 'from the LIRA']);
+            if (p.liraBalance > 0 && p.liraJurisdiction === 'quebec') srcs.push(['lira', 'from the Quebec LIRA']);
+            const dests = [['rrsp:existing', 'to your existing RRSP'], ['rrsp:new', 'to a new RRSP'], ['rrif:existing', 'to your existing RRIF'], ['rrif:new', 'to a new RRIF']];
+            srcs.forEach(sr => dests.forEach(d => {
+                const over = { rlifUnlockEnabled: true, rlifSrc: sr[0], rlifDest: d[0] };
+                defs.push({ id: 'rlif:' + sr[0] + ':' + d[0], label: 'Unlock ' + (p.rlifUnlockPct || 50) + '% ' + sr[1] + ' ' + d[1] + ' (via its own RLIF)', over: over, route: true, blocked: routeWhy(routeInputOf(p, over)) });
+            }));
+        }
+        if (p.cmpOptExtra === 'on') {
+            const minPen = Math.min(c.q, c.o), start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge, end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
+            [10000, 20000].forEach(x => defs.push({ id: 'x' + x, label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year (ages ' + start + ' to ' + end + ')', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end } }));
+        }
+        const bellConfirmed = p.bellExitConfirmed === 'on' && !!p.bellExitDate;
         const legacyBlock = (p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined) && p.currentRrsp > 0) ? 'older plan: confirm how much of the RRSP/RRIF balance is the RRIF (Step 2)' : '';
         const globalBlock = legacyBlock;
         const seen = {};
@@ -172,74 +258,3 @@
         document.head.appendChild(pg);
         document.body.classList.add('print-onepage');
         const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
-        const cleanup = () => { document.body.classList.remove('print-onepage'); const s = $('onePagePage'); if (s) s.remove(); wasOpen.forEach(x => { x[0].open = x[1]; }); window.removeEventListener('afterprint', cleanup); };
-        window.addEventListener('afterprint', cleanup);
-        setTimeout(() => { window.print(); }, 150);
-        setTimeout(cleanup, 60000);
-    };
-    window.ptOnePageHtml = function () { return onePageHtml(); };   // used by tests
-
-    // ---- 7. Text size ----
-    const SIZES = [['Normal', 1], ['Large', 1.15], ['Extra large', 1.3]];
-    function applySize(i) {
-        const s = SIZES[i] || SIZES[0];
-        document.body.style.zoom = s[1] === 1 ? '' : String(s[1]);
-        const l = $('tsLabel'); if (l) { l.textContent = s[0]; l.setAttribute('data-i', String(i)); }
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    window.cycleTextSize = function () {
-        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
-        i = (i + 1) % SIZES.length;
-        try { localStorage.setItem('qcrp_textsize', String(i)); } catch (e) { /* ignore */ }
-        applySize(i);
-    };
-    window.ptInitTextSize = function () {
-        let i = 0; try { i = (parseInt(localStorage.getItem('qcrp_textsize'), 10) || 0); } catch (e) { /* ignore */ }
-        applySize(i);
-    };
-
-    // ---- 8. Life-event presets (amounts are examples; every field stays editable) ----
-    const PRESETS = {
-        car:   { once: true, name: 'Replace the car', amount: 35000, off: 8 },
-        reno:  { once: true, name: 'Home renovation or major repairs', amount: 40000, off: 10 },
-        move:  { once: true, name: 'Moving or downsizing costs', amount: 20000, off: 12 },
-        help:  { once: true, name: 'Help a child or grandchild', amount: 25000, off: 5 },
-        care:  { once: false, name: 'Long-term care (home help or residence)', amount: 60000, from: 85, to: 0 },
-        travel: { once: false, name: 'Travel in the early retirement years', amount: 10000, off: 0, len: 10 },
-        health: { once: false, name: 'Health costs not covered by insurance', amount: 5000, from: 75, to: 0 }
-    };
-    window.ptAddPreset = function () {
-        const k = $('presetSel').value, d = PRESETS[k], msg = $('presetMsg');
-        if (!d) { msg.textContent = 'Pick an event first.'; return; }
-        const ret = parseFloat($('targetAge').value) || 65, life = parseFloat($('lifeExpectancy').value) || 90;
-        const pre = d.once ? 'event' : 'recur';
-        let n = 0;
-        for (let i = 1; i <= 10; i++) {
-            if (!$(pre + i + 'Name').value.trim() && !(parseFloat($(pre + i + 'Amount').value) > 0)) { n = i; break; }
-        }
-        if (!n) { msg.textContent = 'All 10 rows are in use. Clear one first.'; return; }
-        const set = (id, v) => { const e = $(id); e.value = v; e.dispatchEvent(new Event('input', { bubbles: true })); };
-        set(pre + n + 'Name', d.name);
-        set(pre + n + 'Amount', d.amount);
-        if (d.once) set('event' + n + 'Age', Math.min(life, ret + d.off));
-        else {
-            const from = d.from !== undefined ? Math.max(d.from, ret) : ret + (d.off || 0);
-            set('recur' + n + 'StartAge', Math.min(from, life));
-            set('recur' + n + 'EndAge', d.len ? Math.min(life, from + d.len - 1) : life);
-        }
-        const card = $((d.once ? 'eventCard' : 'recurCard') + n);
-        if (card && typeof setCardCollapsed === 'function') { try { setCardCollapsed(card, false); } catch (e) { /* ignore */ } }
-        if (card && card.scrollIntoView) card.scrollIntoView({ block: 'center' });
-        msg.textContent = 'Added as ' + (d.once ? 'event ' : 'yearly cost ') + n + '. The amount is an example in today’s dollars: change it and the age to fit you.';
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    };
-
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', window.ptInitTextSize); else window.ptInitTextSize();
-})();
-
-
-</script>
-<script src="statements.js" defer></script>
-<script src="account.js" defer></script>
-</body>
-</html>
