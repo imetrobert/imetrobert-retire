@@ -1,0 +1,296 @@
+Change file: the Dec 30 planner pass, done by Instinct instead of free Claude. Three things: a plain ordered "This year, in order" action list at the top of every year card (built from the row the engine already produced, the simulation is untouched), a plan with no everyday spending target no longer reads "You are on track", and the results state that income tax uses indexed brackets and credits. Adds scripts/test_year_actions.py, which covers all three plus both RRIF conversion cases (the plan choosing an early conversion, and the default conversion at the legal age-71 deadline). Personal planner only.
+
+@@@ FILE: index.html
+@@@ FIND
+            </div></details>
+
+            <h3 class="section-title">What to do each year</h3>
+            <div class="seg" role="group" aria-label="Schedule view">
+                <button type="button" class="seg-btn active" id="segCards" onclick="setScheduleView('cards')">Year plan</button>
+                <button type="button" class="seg-btn" id="segTable" onclick="setScheduleView('table')">Detailed table</button>
+@@@ REPLACE
+            </div></details>
+
+            <h3 class="section-title">What to do each year</h3>
+            <p class="note-text" id="bracketIndexNote">Income tax in this section is worked out year by year on <strong>indexed brackets and credits</strong>: the federal and Quebec brackets, the basic personal amounts and the other credits are raised with inflation each year, so a later year is not today's brackets applied to tomorrow's dollars.</p>
+            <div class="seg" role="group" aria-label="Schedule view">
+                <button type="button" class="seg-btn active" id="segCards" onclick="setScheduleView('cards')">Year plan</button>
+                <button type="button" class="seg-btn" id="segTable" onclick="setScheduleView('table')">Detailed table</button>
+@@@ END
+@@@ FIND
+    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
+    function heroIcon(level) {
+        if (level === 'all') return '';
+        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
+        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
+        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Spendable income falls short' : 'Some risk';
+@@@ REPLACE
+    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
+    function heroIcon(level) {
+        if (level === 'all') return '';
+        if (level === 'none') return '';   // no everyday spending target: no verdict icon
+        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
+        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
+        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Spendable income falls short' : 'Some risk';
+@@@ END
+@@@ FIND
+            '</svg>';
+    }
+
+    function yearCardsHtml(rows, p, annualTarget) {
+        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
+        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
+@@@ REPLACE
+            '</svg>';
+    }
+
+    // Plain "do this, in this order" list for one year. Built only from the row the engine already produced,
+    // so it never changes the simulation: every line is a move the plan already makes.
+    function yearActionList(r, p) {
+        const M = v => fmtNum(v);
+        const has = v => Math.round(v || 0) !== 0;
+        const out = [];
+        // 1. Moves between accounts: the decisions. Withdrawals are the consequence.
+        if (has(r.homeSaleNet)) out.push('Sell the home: ' + M(r.homeSaleNet) + ' net comes in this year.');
+        if (r.rrifOpenedThisYear) out.push(r.age >= 71
+            ? 'Open your RRIF: an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
+            : 'Open your RRIF now: this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
+        if (has(r.rrifConvThisYear)) out.push('Move ' + M(r.rrifConvThisYear) + ' from your RRSP into your RRIF. No tax on the switch.');
+        if (has(r.rlifToRrsp)) out.push('Unlock ' + M(r.rlifToRrsp) + ' from your RLIF into your RRSP (a scenario that still needs confirming).');
+        if (has(r.rlifToRrif)) out.push('Unlock ' + M(r.rlifToRrif) + ' from your RLIF into your RRIF (a scenario that still needs confirming).');
+        if (r.lifOpenedThisYear) out.push('Open your LIF: that is where the locked-in money starts paying you (a scenario that still needs confirming).');
+        if (has(r.rlifTransferThisYear)) out.push('Unlock ' + M(r.rlifTransferThisYear) + ' of your locked-in money into an unlocked RRSP / RRIF. No tax on the transfer, and it needs confirming.');
+        (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').forEach(x => {
+            out.push((x.kind === 'direct' ? 'Transfer ' : 'Move ') + M(x.out) + ' into its own RLIF (a scenario that still needs confirming).');
+        });
+        // 2. What to take out, account by account.
+        const TAKE = [['rrspOnlyDraw', 'your RRSP'], ['rrifDraw', 'your RRIF'], ['rlifUnlockedDraw', 'your unlocked RRSP / RRIF'], ['liraDraw', 'your LIF / LIRA'], ['nonRegDraw', 'your non-registered savings'], ['ftqDraw', 'your FTQ fund'], ['tfsaDraw', 'your TFSA']];
+        TAKE.forEach(t => { if (has(r[t[0]])) out.push('Take ' + M(r[t[0]]) + ' out of ' + t[1] + '.'); });
+        if (has(r.bellDraw)) out.push('Take ' + M(r.bellDraw) + ' from your Bell account.');
+        // 3. What goes back in.
+        if (has(r.tfsaContribution)) out.push('Move ' + M(r.tfsaContribution) + ' into your TFSA.');
+        const toNon = Math.max(0, (r.reinvested || 0) - (r.tfsaContribution || 0));
+        if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
+        return out;
+    }
+
+    function yearCardsHtml(rows, p, annualTarget) {
+        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
+        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'],
+@@@ END
+@@@ FIND
+            if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
+            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
+            const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
+            const body =
+                '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
+                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
+                routeHtml + lockHtml +
+@@@ REPLACE
+            if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
+            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and LIF/LIRA withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
+            const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
+            const acts = yearActionList(r, p);
+            const actsHtml = acts.length ? ('<div class="yp-do"><h5>This year, in order</h5><ol style="margin:6px 0 0 18px; padding:0;">' + acts.map(a => '<li style="margin:2px 0;">' + a + '</li>').join('') + '</ol></div>') : '';
+            const body = actsHtml +
+                '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
+                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
+                routeHtml + lockHtml +
+@@@ END
+@@@ FIND
+        const dollars = infl ? (p.showRealDollars ? "today's dollars" : 'future dollars') : "today's dollars";
+        const perN = ({ weekly: 52, yearly: 1 })[p.spendFrequency] || 12;
+        const lastRow = rows.filter(r => r.age <= p.lifeExpectancy).slice(-1)[0];
+        const todayNote = (infl && !p.showRealDollars && !short && rows.length && lastRow)
+            ? '<p class="hero-note">In future dollars that is ' + fmtNum(rows[0].actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + rows[0].age + ' and ' + fmtNum(lastRow.actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + lastRow.age + ': the same buying power as ' + spendTxt + ' today.</p>' : '';
+        const mc = (p.returnModel === 'montecarlo' && lastAuditMeta && lastAuditMeta.monteCarlo) ? lastAuditMeta.monteCarlo : null;
+        lastResultsArgs = [finalRun, p, taxRules, qppAge, oasAge];
+        const judgeOn = !!mc && !p.hhRole;
+        const byAll = judgeOn && mcJudge === 'all';
+        const pctAll = mc ? Math.round(mc.successRate * 100) : 0;
+        const level = byAll ? 'all' : (short ? 'short' : 'ok');
+        const badgeTxt = level === 'ok' ? 'You are on track' : (level === 'risk' ? 'Some risk' : 'Needs a change');
+        // All-markets view is neutral on purpose: no verdict, tick or X; the person judges it against their own risk tolerance.
+        const judgeHtml = judgeOn ? '<div class="mc-judge"><span>Judge the plan by</span>' +
+            '<button type="button" class="' + (byAll ? '' : 'on') + '" onclick="mcSetJudge(\'run\')">This run</button>' +
+@@@ REPLACE
+        const dollars = infl ? (p.showRealDollars ? "today's dollars" : 'future dollars') : "today's dollars";
+        const perN = ({ weekly: 52, yearly: 1 })[p.spendFrequency] || 12;
+        const lastRow = rows.filter(r => r.age <= p.lifeExpectancy).slice(-1)[0];
+        const todayNote = (infl && !p.showRealDollars && !short && rows.length && lastRow && annualTarget > 0)
+            ? '<p class="hero-note">In future dollars that is ' + fmtNum(rows[0].actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + rows[0].age + ' and ' + fmtNum(lastRow.actualNetTakeHome / perN) + '/' + freqWord(p.spendFrequency) + ' at ' + lastRow.age + ': the same buying power as ' + spendTxt + ' today.</p>' : '';
+        const mc = (p.returnModel === 'montecarlo' && lastAuditMeta && lastAuditMeta.monteCarlo) ? lastAuditMeta.monteCarlo : null;
+        lastResultsArgs = [finalRun, p, taxRules, qppAge, oasAge];
+        const judgeOn = !!mc && !p.hhRole;
+        const byAll = judgeOn && mcJudge === 'all';
+        const pctAll = mc ? Math.round(mc.successRate * 100) : 0;
+        // No everyday spending target means there is nothing to measure the plan against, so the results give no verdict.
+        const noTarget = !(annualTarget > 0);
+        const level = byAll ? 'all' : (short ? 'short' : 'ok');
+        const badgeTxt = noTarget ? 'No spending target set' : level === 'ok' ? 'You are on track' : (level === 'risk' ? 'Some risk' : 'Needs a change');
+        // All-markets view is neutral on purpose: no verdict, tick or X; the person judges it against their own risk tolerance.
+        const judgeHtml = judgeOn ? '<div class="mc-judge"><span>Judge the plan by</span>' +
+            '<button type="button" class="' + (byAll ? '' : 'on') + '" onclick="mcSetJudge(\'run\')">This run</button>' +
+@@@ END
+@@@ FIND
+        hero.innerHTML =
+            '<div class="hero' + (level !== 'ok' && level !== 'all' ? ' short' : '') + '">' +
+            (byAll ? '' : '<span class="hero-badge">' + badgeTxt + '</span>') +
+            '<h2 class="hero-h ' + level + '">' + heroIcon(level) + '<span>' + (byAll ? 'Your plan works in ' + pctAll + '% of markets' : short ? 'Spendable income falls short at age ' + shortfall.age : 'Your money lasts to age ' + p.lifeExpectancy) + '</span></h2>' +
+            '<p>' + (byAll ? 'Judged across all ' + mc.trials + ' simulated markets, not just this run.</p><p class="hero-advice">As a guide, under 70% is high risk and 90% or more is comfortable. What is right for you depends on how much risk you are comfortable with.' : short
+                ? 'Your ' + spendTxt + ' target can’t be fully met from age ' + shortfall.age + ' (take-home drops to ' + fmtNum(shortRowShown.actualNetTakeHome) + ' a year in ' + dollars + '). You could spend a little less, retire later, or save more.'
+                : 'You can spend ' + spendTxt + ' every year' + (infl ? ', rising with inflation' : '') + '.') + '</p>' +
+            (byAll ? '' : todayNote) +
+@@@ REPLACE
+        hero.innerHTML =
+            '<div class="hero' + (level !== 'ok' && level !== 'all' ? ' short' : '') + '">' +
+            (byAll ? '' : '<span class="hero-badge">' + badgeTxt + '</span>') +
+            '<h2 class="hero-h ' + (noTarget ? 'all' : level) + '">' + heroIcon(noTarget ? 'none' : level) + '<span>' + (noTarget ? 'No everyday spending target yet' : byAll ? 'Your plan works in ' + pctAll + '% of markets' : short ? 'Spendable income falls short at age ' + shortfall.age : 'Your money lasts to age ' + p.lifeExpectancy) + '</span></h2>' +
+            '<p>' + (noTarget ? 'You have not entered an everyday spending amount, so there is nothing to test the plan against yet. Enter it in Step 2 under Everyday spending, and the planner can say what lasts and what runs out.' : byAll ? 'Judged across all ' + mc.trials + ' simulated markets, not just this run.</p><p class="hero-advice">As a guide, under 70% is high risk and 90% or more is comfortable. What is right for you depends on how much risk you are comfortable with.' : short
+                ? 'Your ' + spendTxt + ' target can’t be fully met from age ' + shortfall.age + ' (take-home drops to ' + fmtNum(shortRowShown.actualNetTakeHome) + ' a year in ' + dollars + '). You could spend a little less, retire later, or save more.'
+                : 'You can spend ' + spendTxt + ' every year' + (infl ? ', rising with inflation' : '') + '.') + '</p>' +
+            (byAll ? '' : todayNote) +
+@@@ END
+
+@@@ NEW FILE: scripts/test_year_actions.py
+#!/usr/bin/env python3
+"""Per-year action list, the no-spending-target wording, and the indexed-bracket note (2026-12-30).
+
+Covers the three items from the Dec 30 planner audit:
+ 1. every year card opens with a plain "This year, in order" list of the moves the plan makes;
+ 2. a plan with no everyday spending target gives no verdict instead of "You are on track";
+ 3. the results say, in the results themselves, that tax uses indexed brackets and credits.
+
+Synthetic figures only (public repo).
+
+Run: python3 scripts/test_year_actions.py   (needs: pip install playwright)
+WHEN THIS GOES RED: grep "yearActionList", "noTarget", "bracketIndexNote" in index.html.
+"""
+import os, re
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+bad, notes = [], []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+def setv(pg, id_, v):
+    pg.evaluate("([i,v])=>{const e=document.getElementById(i); if(!e) return; e.value=v; e.dispatchEvent(new Event('input',{bubbles:true})); e.dispatchEvent(new Event('change',{bubbles:true}));}", [id_, v])
+
+
+def hero(pg):
+    return pg.inner_text('#heroSummary')
+
+
+def finite(txt):
+    return not re.search(r'NaN|undefined|Infinity|\[object', txt)
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE); pg.wait_for_function("typeof getProfileData==='function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+
+    # --- 2. No everyday spending target: no verdict ---
+    pg.evaluate("showStep(2)")
+    pg.evaluate("document.getElementById('currentAge').value=60; document.getElementById('targetAge').value=65")
+    setv(pg, 'spendAmount', '0')
+    setv(pg, 'currentRrsp', '300000'); setv(pg, 'currentTfsa', '50000')
+    pg.evaluate("calculateRetirementPlan()")
+    t0 = hero(pg)
+    chk(finite(t0), 'zero spending: no NaN/undefined in the summary')
+    chk('on track' not in t0.lower(), 'zero spending must not read "You are on track": %r' % t0[:160])
+    chk('spending target' in t0.lower(), 'zero spending must say there is no spending target: %r' % t0[:160])
+
+    # --- 3. Indexed-bracket note lives in the results ---
+    note = pg.evaluate("(()=>{const e=document.getElementById('bracketIndexNote'); return e? e.innerText : '';})()")
+    chk('indexed brackets' in note.lower(), 'the results must state that tax uses indexed brackets: %r' % note[:160])
+
+    # --- 1. A real plan: every year card opens with an ordered action list ---
+    pg.evaluate("showStep(3)")
+    setv(pg, 'lifeExpectancy', '90')
+    pg.evaluate("showStep(2)")
+    setv(pg, 'spendAmount', '3000')
+    setv(pg, 'currentRrsp', '400000')
+    pg.evaluate("calculateRetirementPlan()")
+    cards = pg.evaluate("document.getElementById('yearCards') ? document.getElementById('yearCards').innerText : ''")
+    chk('This year, in order' in cards, 'the year cards must show the per-year action list')
+    chk(finite(cards), 'action lists: no NaN/undefined')
+    lists = pg.evaluate("Array.from(document.querySelectorAll('#yearCards .yp-do ol')).length")
+    chk(lists > 5, 'more than a few years should carry an action list, got %r' % lists)
+
+    # The RRSP-to-RRIF move must be named in the year the plan makes it, and only there.
+    conv = pg.evaluate("""(()=>{
+        const out=[];
+        document.querySelectorAll('#yearCards details.yp').forEach(d=>{
+            const t=d.innerText||'';
+            if(/from your RRSP into your RRIF/.test(t)) out.push(d.id);
+        });
+        return out;
+    })()""")
+    chk(len(conv) >= 1, 'the RRSP to RRIF move must appear in an action list')
+    notes.append('RRSP to RRIF named in: %s' % conv)
+
+    # Take-outs are named per account, with a number, never a blank.
+    take = pg.evaluate("""(()=>{
+        const d=document.querySelector('#yearCards details.yp');
+        if(!d) return '';
+        return d.innerText;
+    })()""")
+    chk(re.search(r'Take \$[\d,]+ out of', take) or re.search(r'Take \$[\d,]+ from', take),
+        'an action line should name the account and the amount: %r' % take[:200])
+
+    # --- The RRIF-opening line must never claim a deadline that has not arrived ---
+    conv_card = pg.evaluate("""(()=>{
+        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP into your RRIF/.test(x.innerText||''));
+        return d ? {id:d.id, txt:d.innerText} : null;
+    })()""")
+    chk(conv_card is not None, 'a conversion year card exists')
+    if conv_card:
+        age = int(conv_card['id'].split('-')[-1])
+        txt = conv_card['txt']
+        if age < 71:
+            chk('early conversion' in txt, 'a conversion before 71 must be called an early conversion, not a deadline (age %d): %r' % (age, txt[:200]))
+            chk('must be closed or turned into a RRIF' not in txt, 'no deadline language before age 71 (age %d)' % age)
+        else:
+            chk('by the end of the year you turn 71' in txt, 'at 71 the deadline must be named (age %d): %r' % (age, txt[:200]))
+
+    # --- Forced default: with the recommendation off the RRSP becomes a RRIF at 71, and the line must say so ---
+    pg.evaluate("showStep(1)")
+    pg.evaluate("const c=document.getElementById('rrifRecommend'); if(c){c.checked=false;} if(typeof rrifUi==='function') rrifUi();")
+    pg.evaluate("showStep(2)")
+    setv(pg, 'spendAmount', '3000'); setv(pg, 'currentRrsp', '400000')
+    pg.evaluate("calculateRetirementPlan()")
+    forced = pg.evaluate("""(()=>{
+        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP into your RRIF/.test(x.innerText||''));
+        return d ? {id:d.id, txt:d.innerText} : null;
+    })()""")
+    chk(forced is not None, 'with the recommendation off the RRSP still converts at the legal deadline')
+    if forced:
+        chk(forced['id'].endswith('-71'), 'with the recommendation off the conversion happens at 71, got %r' % forced['id'])
+        chk('by the end of the year you turn 71' in forced['txt'], 'the forced conversion names the age-71 deadline: %r' % forced['txt'][:200])
+
+    chk(not errs, 'no page errors: %s' % errs[:3])
+    br.close()
+
+for n in notes:
+    print('NOTE:', n)
+if bad:
+    print('FAILED (%d):' % len(bad))
+    for b in bad:
+        print(' -', b)
+    raise SystemExit(1)
+print('all year-action checks passed')
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+
+- 2026-12-30 [Instinct]: three fixes from the Dec 30 planner audit, all in `index.html`, plus `scripts/test_year_actions.py`. (1) Every year card now opens with a plain ordered list, "This year, in order", built by `yearActionList(r, p)` from the row the engine already produced (moves first: RRIF conversion, RLIF unlock, LIF opening, named routes; then the take-outs per account; then what goes back into the TFSA or non-registered savings). It reads the simulation, it does not change it. (2) A plan with no everyday spending target no longer reads "You are on track": no badge verdict, no check icon, a heading "No everyday spending target yet" and one sentence pointing to Step 2, and the future-dollars note is suppressed because "$0/month" says nothing. (3) The results section states in its own words that income tax is worked out on indexed brackets and credits, so a later year is not today's brackets applied to tomorrow's dollars. Test: `scripts/test_year_actions.py` (Playwright, synthetic figures) checks all three plus no NaN/undefined in the lists; `test_planner_edges.py`, `test_planner_golden.py` and `test_tax.py` still pass. Nothing here touches the tax engine or any figure. Correction after review: the RRIF-opening line used to say the RRSP "has reached the conversion deadline" at any age, which is false when the strategy converts early (the legal deadline is the end of the year you turn 71). It now says "an RRSP must be closed or turned into a RRIF by the end of the year you turn 71" at 71 and later, and "this is an early conversion, before the age-71 deadline" before that; the locked-in lines (open your LIF, unlock the RLIF) now carry "a scenario that still needs confirming"; and the no-target heading uses the neutral heading colour instead of the green "money lasts" one.
+@@@ END
