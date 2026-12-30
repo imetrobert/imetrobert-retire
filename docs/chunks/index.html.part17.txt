@@ -1,4 +1,139 @@
-[index.html lines 5309-5576; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5175-5527; generated piece: copy FIND text from here; the change file names index.html]
+
+        // Spending-sized draws: living costs first, the registered part of an event after.
+        const order = ['rrif', 'rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
+        const needTotal = order.reduce((t, k) => t + acct[k].need, 0);
+        const eventFromNeed = Math.min(needTotal, Math.max(0, c.eventRegisteredNeed || 0));
+        let incomeLeft = needTotal - eventFromNeed;
+        order.forEach(k => {
+            const inc = Math.min(acct[k].need, incomeLeft);
+            incomeLeft -= inc;
+            acct[k].income = inc;
+            acct[k].eventNeed = acct[k].need - inc;
+        });
+
+        // The tax bill is paid from cash beyond spending, so cash beyond spending is "tax" until
+        // the bill is covered, in this order: pension income above everyday spending, the gap-fill
+        // draws, forced minimums, the planned melt-down, then TFSA top-ups. Only what is left
+        // after the tax bill genuinely left the account without being spent — that is the
+        // transfer. A gap-fill draw larger than the tax went to living costs (an account ran
+        // short), so that remainder is income, not tax.
+        const taxBill = Math.max(0, c.tax || 0);
+        let taxLeft = Math.max(0, taxBill - Math.max(0, c.pensionExcess || 0));
+        const sumOf = f => PURPOSE_ACCOUNTS.reduce((t, k) => t + acct[k][f], 0);
+        const gapTotal = acct.nonReg.gap + acct.tfsa.gap;
+        const gapToTax = Math.min(gapTotal, taxLeft);
+        taxLeft -= gapToTax;
+        const forcedTotal = sumOf('forced');
+        const forcedToTax = Math.min(forcedTotal, taxLeft);
+        taxLeft -= forcedToTax;
+        const meltTotal = sumOf('melt');
+        const meltToTax = Math.min(meltTotal, taxLeft);
+        taxLeft -= meltToTax;
+        const refillTotal = sumOf('refill');
+        const refillToTax = Math.min(refillTotal, taxLeft);
+
+        const dest = [];
+        if ((c.reinvestToTfsa || 0) > 0.5) dest.push('TFSA');
+        if ((c.reinvestToNonReg || 0) > 0.5) dest.push('Non-reg');
+        const out = {};
+        PURPOSE_ACCOUNTS.forEach(k => {
+            const a = acct[k];
+            const share = (mine, total, used) => (total > 0 ? mine * used / total : 0);
+            const gapTax = share(a.gap, gapTotal, gapToTax);
+            const forcedTax = share(a.forced, forcedTotal, forcedToTax);
+            const meltTax = share(a.melt, meltTotal, meltToTax);
+            const refillTax = share(a.refill, refillTotal, refillToTax);
+            const forcedSurplus = a.forced - forcedTax, meltLeft = a.melt - meltTax, refillLeft = a.refill - refillTax;
+            const o = {
+                income: a.income + (a.gap - gapTax),
+                event: a.event + a.eventNeed,
+                tax: gapTax + forcedTax + meltTax + refillTax,
+                transfer: forcedSurplus + meltLeft + refillLeft,
+                tags: [],
+                taxTags: []
+            };
+            if (meltLeft > 0.5) o.tags.push('melt-down');
+            if (refillLeft > 0.5) o.tags.push('→ TFSA');
+            if (forcedSurplus > 0.5) o.tags.push(dest.length ? 'surplus → ' + dest.join(' / ') : 'above spending need');
+            if (meltTax > 0.5) o.taxTags.push('tax on melt-down');
+            // Guard: whatever float dust is left goes where it belongs by construction, and the
+            // four always add back to the draw.
+            Object.keys(o).forEach(f => { if (typeof o[f] === 'number' && o[f] < 0 && o[f] > -1e-6) o[f] = 0; });
+            const sum = o.income + o.event + o.tax + o.transfer, d = draw(k);
+            if (Math.abs(sum - d) > 1e-6) o.income += d - sum;
+            out[k] = o;
+        });
+        const eventTotal = PURPOSE_ACCOUNTS.reduce((t, k) => t + out[k].event, 0);
+        out.eventNames = eventTotal > 0.5 ? (c.eventNames || []).slice() : [];
+        out.rlifUnlock = c.rlifUnlock || 0;
+        out.reinvestToTfsa = c.reinvestToTfsa || 0;
+        out.reinvestToNonReg = c.reinvestToNonReg || 0;
+        return out;
+    }
+
+    // Round parts to whole dollars so they add to the (rounded) total shown for the cell.
+    function roundToTotal(values, total) {
+        const target = Math.round(total);
+        const out = values.map(v => Math.floor(Math.max(0, v) + 1e-9));
+        let diff = target - out.reduce((a, b) => a + b, 0);
+        const byFraction = values.map((v, i) => ({ i, f: Math.max(0, v) - out[i] })).sort((a, b) => b.f - a.f);
+        for (let k = 0; diff > 0 && byFraction.length; k++, diff--) out[byFraction[k % byFraction.length].i]++;
+        for (let k = 0; diff < 0 && k < 1000; k++, diff++) {
+            let big = 0; out.forEach((v, i) => { if (v > out[big]) big = i; });
+            if (out[big] > 0) out[big]--;
+        }
+        return out;
+    }
+
+    function scalePurposes(pu, f) {
+        const o = {};
+        Object.keys(pu).forEach(k => {
+            const v = pu[k];
+            if (PURPOSE_ACCOUNTS.indexOf(k) >= 0) {
+                o[k] = { income: v.income * f, event: v.event * f, tax: v.tax * f, transfer: v.transfer * f, tags: v.tags, taxTags: v.taxTags };
+            } else if (typeof v === 'number') o[k] = v * f;
+            else o[k] = v;
+        });
+        return o;
+    }
+
+
+    // ---- Withdrawal purposes: the table's expandable detail ----
+    const DRAW_FIELD = { rrsp: 'rrspOnlyDraw', rrif: 'rrifDraw', rlif: 'rlifUnlockedDraw', lira: 'liraDraw', nonReg: 'nonRegDraw', ftq: 'ftqDraw', tfsa: 'tfsaDraw' };
+    const PURPOSE_LABEL = { income: 'Income', event: 'Event', tax: 'Tax', transfer: 'Transfer' };
+
+    // Whole-dollar parts that add to the cell's displayed total.
+    function purposeParts(r, key) {
+        const pu = r.purposes && r.purposes[key];
+        if (!pu) return null;
+        const v = roundToTotal([pu.income, pu.event, pu.tax, pu.transfer], r[DRAW_FIELD[key]] || 0);
+        return { income: v[0], event: v[1], tax: v[2], transfer: v[3], tags: pu.tags || [], taxTags: pu.taxTags || [] };
+    }
+    function purposeLineHtml(kind, amount, note) {
+        return '<div class="pl pl-' + kind + '"><span class="pl-k">' + PURPOSE_LABEL[kind] + '</span><span class="pl-v">' + fmtNum(amount) + '</span>' +
+            (note ? '<span class="pl-n">' + escHtml(note) + '</span>' : '') + '</div>';
+    }
+    // One withdrawal cell: the total, as before. When there is something to say about it, it also
+    // carries the purpose breakdown (hidden until the cell, its year, or the whole table is expanded).
+    function drawCellHtml(r, key) {
+        const draw = r[DRAW_FIELD[key]] || 0;
+        const pu = r.purposes;
+        const unlock = key === 'lira' && pu && pu.rlifUnlock > 0.5;
+        if (!pu || (Math.round(draw) <= 0 && !unlock)) return '<td class="col-income">(' + fmtNum(draw) + ')</td>';
+        let lines = '';
+        if (Math.round(draw) > 0) {
+            const parts = purposeParts(r, key);
+            if (parts.income > 0) lines += purposeLineHtml('income', parts.income, '');
+            if (parts.event > 0) lines += purposeLineHtml('event', parts.event, pu.eventNames.join(', '));
+            if (parts.tax > 0) lines += purposeLineHtml('tax', parts.tax, parts.taxTags.join(', '));
+            if (parts.transfer > 0) lines += purposeLineHtml('transfer', parts.transfer, parts.tags.join(', '));
+        }
+        // Not a withdrawal (nothing leaves the registered plan), so it sits apart from the four purposes and their total.
+        if (unlock) lines += '<div class="pl pl-info"><span class="pl-k">RLIF unlock</span><span class="pl-v">' + fmtNum(pu.rlifUnlock) + '</span><span class="pl-n">move to unlocked RRIF · not a withdrawal</span></div>';
+        return '<td class="col-income has-purposes" onclick="togglePurposeCell(this)" title="Tap to see what this withdrawal is for">(' + fmtNum(draw) +
+            ') <span class="pchev">▸</span><div class="purpose-detail">' + lines + '</div></td>';
+    }
     function ageCellHtml(r) {
         const pu = r.purposes;
         const any = pu && (PURPOSE_KEYS.some(k => Math.round(r[DRAW_FIELD[k]] || 0) > 0) || pu.rlifUnlock > 0.5);
@@ -217,53 +352,3 @@
             else rlifFrozen = 'Not modelled: you hold an RLIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
         }
         let rrifBaseExists = false, rrifNewExists = false;   // which RRIF accounts exist: 'rrif' (yours / opened by a planned transfer) and 'rrif-new' (opened by the unlock route)
-        const rrspExistsAtStart = (p.currentRrsp - (rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal)) > 0 || (p.contribRrsp || 0) > 0;
-        const allXfers = [];   // THE transfer record: every account-to-account move the run makes (the timeline, CSVs, year cards, Setup and the ledger all read it)
-        let simRlifUnlocked = 0; // receives the tax-free 50% transfer out of a federal LIRA/LIF
-        let rlifTransferDone = false, rlifTransferAge = null, rlifTransferAmount = 0;
-        // RRSP vs RRIF. simRrsp is the whole "RRSP / RRIF" balance; simRrifPart is the part of it that is already a RRIF.
-        // Only that part has a yearly minimum, is free of withholding up to the minimum, and counts as pension income from 65.
-        // The rest is a plain RRSP: no minimum, withheld in full, never pension income.
-        let simRrifPart = rrifPartFuture;
-        let rrifFullDone = preFullDone;
-        const rrifConvList = rrifConvListOf(p), rrifConvDone = rrifConvDonePre.slice();
-        let rrifExistsSim = preRrifExists || rrifPartFuture > 0.5;
-        rrifBaseExists = rrifExistsSim;
-
-        let cgRatio = (p.nonRegCapitalGainsPct / 100) * 0.50;
-        // Capital gains are TRACKED: the account starts with the unrealized-gain share you
-        // entered (so cost base = balance x (1 - gain%)), the cost base only rises when you
-        // add money or reinvest taxed income, and each sale realizes the CURRENT gain share
-        // (1 - cost base / balance). Gains therefore keep growing as the account grows.
-        const cgTracked = (p.cgMethod || 'tracked') === 'tracked';
-        let nonRegACB = Math.min(nonRegFuture, p.currentNonReg * (1 - p.nonRegCapitalGainsPct / 100) + (p.contribNonReg || 0) * yearsToRet + preInject);   // after-tax cash moved in during working years is all cost base
-        let totalTaxesPaidToday = preTaxToday;
-        let depletionAge = null, totalTaxesPaid = preTaxSum, totalClawback = preClaw, totalWithholdingTax = 0, totalPortfolioRemaining = 0;
-        let eventLog = [];
-        // TFSA contribution room for surplus reinvestment: starts empty,
-        // gains the annual limit each year (2026: $7,000, held flat in
-        // today's dollars) plus last year's TFSA withdrawals (re-added the
-        // following January). Surplus beyond room goes to non-registered.
-        const TFSA_ANNUAL_LIMIT = 7000;
-        // TFSA room at retirement = the room you enter (default 0: your TFSA is assumed already
-        // maxed when you retire). From then on each year adds that year's new allowance,
-        // estimated as $7,000 indexed to inflation and rounded to $500 (x2 for a couple).
-        const tfsaPersons = p.calcMode === 'couple' ? 2 : 1;
-        const tfsaLimitAtAge = (age) => (inflOn ? Math.round(TFSA_ANNUAL_LIMIT * idxAtAge(age) / 500) * 500 : TFSA_ANNUAL_LIMIT) * tfsaPersons;
-        let tfsaRoom = Math.max(0, p.tfsaRoomNow || 0), lastTfsaDraw = 0;
-        let gisPrevInc = null; // last year's income without OAS (GIS test)
-        let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
-        let scheduleRows = [];
-        let lastYearLossSim = false;   // lower-spending rule: was last year's market return below zero?
-        const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
-
-        // Route timing: the transfer runs only in the modeled calendar year that matches the entered unlock date AND the entered age. It is never moved to the first retirement year.
-        const yrOfDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return null; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? y : null; };
-        const routeTiming = (() => {
-            if (!routeMode || !p.rlifUnlockEnabled || !(p.rlifUnlockPct > 0)) return null;
-            const entAge = p.rlifUnlockAgeEntered > 0 ? p.rlifUnlockAgeEntered : p.rlifUnlockAge;
-            const ageYr = currentYear + Math.round(entAge - p.currentAge), uY = yrOfDate(p.rlifUnlockDate), dY = yrOfDate(p.rlifDepositDate), bY = yrOfDate(p.bellExitDate);
-            const firstYr = currentYear + Math.round(p.targetAge - p.currentAge), lastYr = firstYr + Math.min(50, retDuration) - 1, dueYear = uY !== null ? uY : ageYr;
-            let why = '';
-            const provNoDates = provRun && p.rlifSrc === 'bell';   // provisional: no Bell dates are entered or invented, so the dated Bell gates do not apply
-            const dateSet = d => String(d || '').trim() !== '';

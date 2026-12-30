@@ -1,4 +1,35 @@
-[index.html lines 6413-6596; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 6383-6597; generated piece: copy FIND text from here; the change file names index.html]
+        const estAlone = (p.calcMode !== 'couple') && (p.livesAlone !== 'no');
+        const idxEnd = idxAtAge(estAge);
+        const taxRulesEnd = scaleTaxRules(taxRulesBase, idxEnd);
+        const estClaw = (inc) => Math.max(0, Math.min(estOasPP, (inc - taxRulesEnd.oasClawbackThreshold) * taxRulesEnd.oasClawbackRate));
+        const estClawBase = estClaw(estBase), estClawDeath = estClaw(estBase + estDeemed);
+        const estTaxBase = calculateTax(Math.max(0, estBase - estClawBase), estAge, 0, taxRulesEnd, { alone: estAlone }).totalTax;
+        const estTaxDeath = calculateTax(Math.max(0, estBase + estDeemed - estClawDeath), estAge, 0, taxRulesEnd, { alone: estAlone }).totalTax;
+        const estTax = p.hhRollover ? 0 : Math.max(0, (estTaxDeath - estTaxBase) + (estClawDeath - estClawBase));
+        const estate = {
+            age: estAge,
+            registeredBalances: estRegistered,
+            nonRegGainIncluded: estNonRegGain,
+            deemedIncome: estDeemed,
+            taxAtDeath: estTax,
+            effectiveRate: estDeemed > 0 ? estTax / estDeemed : 0,
+            portfolioAtEnd: endPortfolio,
+            inflationIndexAtEnd: idxEnd,
+            afterTaxEstateToday: (endPortfolio - estTax) / idxEnd,
+            taxAtDeathToday: estTax / idxEnd,
+            portfolioAtEndToday: endPortfolio / idxEnd,
+            afterTaxEstate: endPortfolio - estTax
+        };
+
+        // Account ledger + the one transfer record (annotated with before/after balances), built before the timeline so every view reads the same numbers.
+        scheduleRows.forEach(r => { (r.xfers || []).forEach(x => allXfers.push(x)); });
+        const acctLedger = buildAccountLedger(p, { bellIllus: bellIllusOnRun, rows: scheduleRows, owner: acctOwner, quebec: p.liraJurisdiction === 'quebec', yearsToRet, retAge: p.targetAge, lifOpenAge: Math.max(55, Math.round(p.lifOpenAge || 0)), lifElected: p.lifOpenAge > 0, periods: periodsPerYear, currentYear,
+            start: { rrsp: rrifLegacyAll ? 0 : Math.max(0, p.currentRrsp - rrifTodayBal), rrif: rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal, lira: p.liraBalance || 0, bell: p.bellDcBalance || 0, lifheld: p.lifHeldBal || 0, rlif: p.rlifOpenBal || 0, legacyAllRrif: rrifLegacyAll },
+            pre: { rate: preRate, block: needPre, contribRrsp: (p.contribRrsp || 0) * yearsToRet, contribLira: (p.contribLira || 0) * yearsToRet, contribBell: (p.contribBellDc || 0) * yearsToRet, conv: preAcc.conv, wd: preAcc.wd, gRrsp: preAcc.gRrsp, gRrif: preAcc.gRrif } });
+        // Timeline of account moves (same list feeds the on-screen timeline, the year cards and the CSV): Open, then Transfer, then Withdraw.
+        scheduleRows.forEach(r => {
+            const yr = currentYear + Math.round(r.age - p.currentAge);
             const ev = (type, source, dest, amount, extra) => acctTimeline.push(Object.assign({ year: yr, age: r.age, owner: acctOwner, phase: 'retired', type, source, dest, amount, required: 0, optional: 0, rrspLeft: r.simRrspOnly || 0, netTo: '', reason: '' }, extra));
             const spendTo = 'Spending and tax; any surplus is reinvested (TFSA room first, then non-registered)';
             const routeX = (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct' && x.from === 'rlif'), routeOpens = routeX.filter(x => x.kind === 'direct' && x.opensDest);

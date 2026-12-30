@@ -1,4 +1,4 @@
-[index.html lines 7610-7891; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7611-7917; generated piece: copy FIND text from here; the change file names index.html]
     function guardCount() {
         const g = document.getElementById('guardrails'), out = document.getElementById('guardCount'); if (!g || !out) return 0;
         const off = el => { for (let n = el; n && n !== g; n = n.parentElement) { if (n.hidden || (n.style && n.style.display === 'none')) return true; } return false; };
@@ -101,6 +101,7 @@
     // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
     function heroIcon(level) {
         if (level === 'all') return '';
+        if (level === 'none') return '';   // no everyday spending target: no verdict icon
         const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
         const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
         const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Spendable income falls short' : 'Some risk';
@@ -149,6 +150,36 @@
             '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">Age ' + rows[0].age + '</text>' +
             '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">Age ' + rows[n - 1].age + ' · ' + fmtCompact(vals[n - 1]) + '</text>' +
             '</svg>';
+    }
+
+    // Plain "do this, in this order" list for one year. Built only from the row the engine already produced,
+    // so it never changes the simulation: every line is a move the plan already makes.
+    function yearActionList(r, p) {
+        const M = v => fmtNum(v);
+        const has = v => Math.round(v || 0) !== 0;
+        const out = [];
+        // 1. Moves between accounts: the decisions. Withdrawals are the consequence.
+        if (has(r.homeSaleNet)) out.push('Sell the home: ' + M(r.homeSaleNet) + ' net comes in this year.');
+        if (r.rrifOpenedThisYear) out.push(r.age >= 71
+            ? 'Open your RRIF: an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
+            : 'Open your RRIF now: this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
+        if (has(r.rrifConvThisYear)) out.push('Move ' + M(r.rrifConvThisYear) + ' from your RRSP into your RRIF. No tax on the switch.');
+        if (has(r.rlifToRrsp)) out.push('Unlock ' + M(r.rlifToRrsp) + ' from your RLIF into your RRSP (a scenario that still needs confirming).');
+        if (has(r.rlifToRrif)) out.push('Unlock ' + M(r.rlifToRrif) + ' from your RLIF into your RRIF (a scenario that still needs confirming).');
+        if (r.lifOpenedThisYear) out.push('Open your LIF: that is where the locked-in money starts paying you (a scenario that still needs confirming).');
+        if (has(r.rlifTransferThisYear)) out.push('Unlock ' + M(r.rlifTransferThisYear) + ' of your locked-in money into an unlocked RRSP / RRIF. No tax on the transfer, and it needs confirming.');
+        (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').forEach(x => {
+            out.push((x.kind === 'direct' ? 'Transfer ' : 'Move ') + M(x.out) + ' into its own RLIF (a scenario that still needs confirming).');
+        });
+        // 2. What to take out, account by account.
+        const TAKE = [['rrspOnlyDraw', 'your RRSP'], ['rrifDraw', 'your RRIF'], ['rlifUnlockedDraw', 'your unlocked RRSP / RRIF'], ['liraDraw', 'your LIF / LIRA'], ['nonRegDraw', 'your non-registered savings'], ['ftqDraw', 'your FTQ fund'], ['tfsaDraw', 'your TFSA']];
+        TAKE.forEach(t => { if (has(r[t[0]])) out.push('Take ' + M(r[t[0]]) + ' out of ' + t[1] + '.'); });
+        if (has(r.bellDraw)) out.push('Take ' + M(r.bellDraw) + ' from your Bell account.');
+        // 3. What goes back in.
+        if (has(r.tfsaContribution)) out.push('Move ' + M(r.tfsaContribution) + ' into your TFSA.');
+        const toNon = Math.max(0, (r.reinvested || 0) - (r.tfsaContribution || 0));
+        if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
+        return out;
     }
 
     function yearCardsHtml(rows, p, annualTarget) {
@@ -275,9 +306,3 @@
             const moveTot = toTfsa + toNon + unlock;
             // ---- Account-first "Do this" view ----
             const AB = {};
-            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
-            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
-            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
-            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
-            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
-            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
