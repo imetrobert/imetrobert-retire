@@ -1,4 +1,110 @@
-[index.html lines 9402-9702; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9373-9652; generated piece: copy FIND text from here; the change file names index.html]
+    function openExpenses() {
+        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct, lean: (i.lean === null || i.lean === undefined) ? '' : i.lean })) }; }
+        while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
+        const sh = buildExpSheet();
+        document.getElementById('expErr').hidden = true;
+        { const sb = document.getElementById('expShareBox'); if (sb) { sb.hidden = !(expShareMode() || hhIsCouple()); document.getElementById('expShareMsg').textContent = ''; const cp = hhIsCouple(); document.getElementById('expShareNote').hidden = cp; document.getElementById('expCoupleNote').hidden = !cp; document.getElementById('expAllPctLbl').textContent = cp ? 'My share of all expenses (%), the rest is my spouse\'s' : 'My share of all expenses (%)'; } }
+        { const hb = document.getElementById('expHhBox'); if (hb) { hb.hidden = !hhIsCouple(); document.getElementById('expRec').textContent = ''; } }
+        document.getElementById('expStopBtn').style.display = expState().on ? '' : 'none';
+        expRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeExp() { const sh = document.getElementById('expSheet'); if (sh) sh.classList.remove('open'); }
+    function expCancel() { expDraft = null; closeExp(); }
+    function expToEvents() { closeExp(); showStep(7); }   // the draft is kept, so reopening the list shows it again
+    // Paste a list (one "name amount" per line, e.g. copied from a spreadsheet): adds a row per line with a positive amount.
+    function expPasteRows() {
+        const box = document.getElementById('expPaste'), msg = document.getElementById('expPasteMsg'); let added = 0, skipped = 0;
+        String(box.value || '').split(/\r?\n/).forEach(line => {
+            const t = line.replace(/CA\$|\$/g, '').replace(/\u00a0/g, ' ').trim(); if (!t) return;
+            const m = t.match(/^(.*?)[\s]+(\d[\d,]*(?:\.\d+)?)$/);
+            const amt = m ? parseFloat(m[2].replace(/,/g, '')) : NaN, name = m ? m[1].trim() : '';
+            if (!name || !(amt > 0)) { skipped++; return; }
+            expDraft.items.push({ name: name.charAt(0).toUpperCase() + name.slice(1), amount: String(amt), freq: expDefFreq() }); added++;
+        });
+        expDraft.items = expDraft.items.filter(i => String(i.name).trim() || parseFloat(i.amount) > 0);
+        box.value = ''; expRender(); expUpdateTotal();
+        msg.textContent = added ? 'Added ' + added + ' expense' + (added === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' line' + (skipped === 1 ? '' : 's') + ' skipped: no name or a zero amount).' : '.') : 'Nothing added. Use one line per expense: the name, then the amount.';
+    }
+    function expAddRow() { expDraft.items.push({ name: '', amount: '', freq: expDefFreq() }); expRender(); const r = document.querySelectorAll('#expList .en'); if (r.length) r[r.length - 1].focus(); }
+    function expRender() {
+        const list = document.getElementById('expList'); list.innerHTML = '';
+        expDraft.items.forEach((it, idx) => {
+            const row = document.createElement('div'); row.className = 'exp-row';
+            const n = document.createElement('input'); n.type = 'text'; n.className = 'en'; n.maxLength = 60; n.value = it.name; n.placeholder = 'Expense (e.g. Groceries)';
+            n.oninput = () => { it.name = n.value; };
+            const a = document.createElement('input'); a.type = 'number'; a.className = 'ea'; a.min = '0'; a.step = 'any'; a.inputMode = 'decimal'; a.value = it.amount; a.placeholder = 'Amount ($)';
+            a.oninput = () => { it.amount = a.value; expUpdateTotal(); };
+            const fq = document.createElement('select'); fq.className = 'ef'; fq.setAttribute('aria-label', 'How often this is billed');
+            [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['yearly', 'Yearly']].forEach(o => { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fq.appendChild(op); });
+            fq.value = expFreqOf(it, 'monthly'); fq.onchange = () => { it.freq = fq.value; expUpdateTotal(); };
+            const x = document.createElement('button'); x.type = 'button'; x.className = 'secondary'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove');
+            x.onclick = () => { expDraft.items.splice(idx, 1); expRender(); };
+            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw);
+            if (leanOnNow()) { const l = document.createElement('input'); l.type = 'number'; l.className = 'el'; l.min = '0'; l.step = 'any'; l.inputMode = 'decimal'; l.value = (it.lean === null || it.lean === undefined) ? '' : it.lean; l.placeholder = 'Lean ($)'; l.setAttribute('aria-label', 'Amount in a lean year'); l.oninput = () => { it.lean = l.value; expUpdateTotal(); }; row.appendChild(l); } row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
+        });
+        expUpdateTotal();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function expUpdateTotal() {
+        const sm = expShareMode(), cp = hhIsCouple(), u = expDraft.freq, w = freqWord(u), all = expTotal(expDraft.items, u), mine = expSpend(expDraft.items, u);
+        let showAll = sm && Math.abs(all - mine) > 0.004;
+        const sr = document.getElementById('expSplitRow');
+        if (cp) {
+            const auto = HH.shareAuto || 50; let m = 0; expDraft.items.forEach(i => { const pc = hhPctClamp(i.pct); m += Math.max(0, parseFloat(i.amount) || 0) * expMult(expFreqOf(i, u)) * (pc === null ? auto : pc) / 100; });
+            m = Math.round(m / expMult(u) * 100) / 100;
+            sr.hidden = false; document.getElementById('expSplitMe').textContent = hhLabel('me') + ': ' + expMoney(m); document.getElementById('expSplitSp').textContent = hhLabel('sp') + ': ' + expMoney(Math.round((all - m) * 100) / 100);
+        } else if (sr) sr.hidden = true;
+        document.getElementById('expAllRow').hidden = !showAll;
+        document.getElementById('expAllLbl').textContent = 'Household total per ' + w;
+        document.getElementById('expAll').textContent = expMoney(all);
+        document.getElementById('expTotLbl').textContent = (showAll ? 'Your share per ' : cp ? 'Household total per ' : 'Total per ') + w;
+        document.getElementById('expTotal').textContent = expMoney(mine);
+        document.getElementById('expErr').hidden = true;
+        leanSheetUpdate();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function expCommit() {
+        const items = expClean(expDraft.items, expDraft.freq);
+        if (!items.length) { document.getElementById('expErr').hidden = false; return; }
+        EXP = { on: true, freq: expDraft.freq, items: items };
+        expDraft = null; closeExp(); expSync();
+        const amt = document.getElementById('spendAmount');
+        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }
+
+    // ---- Lower spending after a losing year ----
+    // Optional rule (Step 2, under the spending field): in the year AFTER a year whose market return was below zero,
+    // everyday spending is cut by leanPct %. It goes back to normal once a year is not a loss; Life events are not cut and the
+    // first plan year is never cut. Saved as leanOn ('on'/'off') and leanPct. With an expense list, each expense may carry a
+    // lean-year amount (item.lean, same frequency); the lean total is checked against the reduced target and flagged until it fits.
+    // Single-person plans only. Engine: leanFrac(p) in runSimulation (row fields leanCut, leanSaved). Recipe 21 in docs/common-edits.md.
+    function leanFrac(p) { return (p && p.leanOn === 'on' && p.calcMode !== 'couple') ? Math.min(50, Math.max(0, parseFloat(p.leanPct) || 0)) / 100 : 0; }
+    function leanOnNow() { const c = document.getElementById('leanOn'); return !!c && c.checked && !hhIsCouple(); }
+    function leanPctNow() { const e = document.getElementById('leanPct'); return Math.min(50, Math.max(0, e ? (parseFloat(e.value) || 0) : 0)); }
+    function leanHasNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(parseFloat(v)); }
+    function leanExpTotal(items, unit, useLean) {
+        const share = expShareMode(); let t = 0;
+        (items || []).forEach(i => {
+            const a = Math.max(0, (useLean && i && leanHasNum(i.lean)) ? parseFloat(i.lean) : (parseFloat(i && i.amount) || 0));
+            const pc = (share && i && leanHasNum(i.pct)) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100;
+            t += a * expMult(expFreqOf(i, unit)) * pc / 100;
+        });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function leanCheck(items, unit) {
+        const normal = leanExpTotal(items, unit, false), target = Math.round(normal * (1 - leanPctNow() / 100) * 100) / 100, lean = leanExpTotal(items, unit, true), gap = Math.round((lean - target) * 100) / 100;
+        return { normal: normal, target: target, lean: lean, gap: gap, fits: gap <= Math.max(1, target * 0.005) };
+    }
+    function leanFlagHtml(c, unit, fillFn, editBtn) {
+        if (c.fits) return '<div style="color:#166534;"><span>✓ Your lean-year expense amounts fit the lean-year spending.</span></div>';
+        return '<div style="color:#92400e;"><strong><span>Lean-year check:</span></strong> <span>your lean-year expenses add up to</span> <b>' + expMoney(c.lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span><span>, which is</span> <b>' + expMoney(c.gap) + '</b> <span>over the lean-year spending. Lower some expenses until they fit.</span></div>'
+            + '<div style="margin-top:6px;">' + (editBtn ? '<button type="button" class="secondary" onclick="openExpenses()">Edit expense list</button> ' : '') + '<button type="button" class="secondary" onclick="' + fillFn + '()">' + 'Cut every expense by ' + leanPctNow() + '%</button></div>';
+    }
     function leanUi() {
         const box = document.getElementById('leanBox'), f = document.getElementById('leanFields'), on = document.getElementById('leanOn');
         if (!box || !f || !on) return;
@@ -173,130 +279,3 @@
         document.body.appendChild(sh);
         return sh;
     }
-    function openOtherIncome() {
-        if (!oiDraft) oiDraft = Object.assign({}, OI.list);
-        const sh = buildOiSheet();
-        document.getElementById('oiErr').hidden = true;
-        document.getElementById('oiStopBtn').style.display = OI.on ? '' : 'none';
-        oiRender();
-        sh.classList.add('open');
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function closeOi() { const sh = document.getElementById('oiSheet'); if (sh) sh.classList.remove('open'); }
-    function oiCancel() { oiDraft = null; closeOi(); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOi(); });
-    function oiFill() {
-        const v = parseFloat(document.getElementById('oiFillVal').value), r = oiRange();
-        if (!r || !isFinite(v) || v < 0) return;
-        for (let a = r.start; a <= r.end; a++) oiDraft[a] = v;
-        oiRender();
-    }
-    function oiRender() {
-        const r = oiRange(), list = document.getElementById('oiList'); list.innerHTML = '';
-        document.getElementById('oiRangeNote').textContent = r
-            ? 'Ages ' + r.start + ' to ' + r.end + ', from the ages you entered in Steps 1 and 3 (you are ' + r.cur + ' today). Change them there to change this list.'
-            : 'First enter your age today and the age you retire in Step 1, and the age to plan until in Step 3. The list is built from them.';
-        document.getElementById('oiBasisNote').textContent = document.getElementById('otherIncBasis').value === 'year'
-            ? 'Amounts are in the dollars of each year: they are not raised for inflation.'
-            : 'Amounts are in today\'s dollars: the plan raises them for inflation each year. You can change this on the card.';
-        if (!r) { oiUpdateTotal(); return; }
-        for (let a = r.start; a <= r.end; a++) {
-            const row = document.createElement('div'); row.className = 'oi-row';
-            const ag = document.createElement('span'); ag.className = 'oi-a'; ag.textContent = 'Age ' + a;
-            const yr = document.createElement('span'); yr.className = 'oi-y'; yr.textContent = String(r.year + (a - r.cur));
-            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
-            inp.setAttribute('aria-label', 'Income expected at age ' + a);
-            const cur = parseFloat(oiDraft[a]); inp.value = cur > 0 ? cur : '';
-            inp.oninput = () => { oiDraft[a] = inp.value; oiUpdateTotal(); };
-            row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
-        }
-        oiUpdateTotal();
-    }
-    function oiUpdateTotal() {
-        const t = oiTotal(oiDraft || {}, oiRange());
-        document.getElementById('oiTotal').textContent = oiMoney(t.total);
-        document.getElementById('oiErr').hidden = true;
-    }
-    function oiCommit() {
-        const r = oiRange(), list = oiClean(oiDraft);
-        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
-        OI = { on: true, list: list };
-        oiDraft = null; closeOi(); oiUi();
-        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
-    }
-
-    function showInfo(title, html) {
-        let sh = document.getElementById('infoSheet');
-        if (!sh) {
-            sh = document.createElement('div'); sh.id = 'infoSheet';
-            sh.innerHTML = '<div class="bd" onclick="closeInfo()"></div><div class="sh" role="dialog" aria-modal="true"><h3></h3><div class="tx"></div><button type="button" class="x secondary" onclick="closeInfo()">Got it</button></div>';
-            document.body.appendChild(sh);
-        }
-        sh.querySelector('h3').textContent = title || 'More info';
-        sh.querySelector('.tx').innerHTML = html;
-        sh.classList.add('open');
-    }
-    function closeInfo() { const sh = document.getElementById('infoSheet'); if (sh) sh.classList.remove('open'); }
-    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeInfo(); closeExp(); } });
-    function initInfoNotes() {
-        document.querySelectorAll('.note-text').forEach(n => {
-            if (n.id || n.dataset.info || n.closest('#infoSheet')) return;
-            const txt = (n.textContent || '').trim();
-            if (txt.length <= 90) return;
-            let title = 'More info', prev = n.previousElementSibling;
-            for (let i = 0; i < 6 && prev; i++, prev = prev.previousElementSibling) {
-                if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
-            }
-            if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
-            // Two notes in a row share one button: the second is added to the first one's pop-up.
-            const prevBtn = n.previousElementSibling;
-            if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
-                prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
-                n.dataset.info = '1'; n.remove(); return;
-            }
-            const holder = document.createElement('div');
-            holder.innerHTML = '<p>' + n.innerHTML + '</p>';
-            const btn = document.createElement('button');
-            btn.type = 'button'; btn.className = 'info-btn';
-            btn._holder = holder;
-            btn.innerHTML = '<i class="info-i">i</i> Why this matters';
-            btn.addEventListener('click', () => showInfo(title, holder.innerHTML));
-            n.dataset.info = '1';
-            n.replaceWith(btn);
-        });
-        // Wordy blue/green banners become one-line expandable tips.
-        document.querySelectorAll('.question-step .verify-banner').forEach(b => {
-            if (b.dataset.tip) return; b.dataset.tip = '1';
-            const st = b.querySelector('strong:not([id])');
-            const head = st ? st.textContent.trim().replace(/\.$/, '') : 'Good to know';
-            if (st) st.remove();
-            const d = document.createElement('details'); d.className = 'tipbox';
-            d.innerHTML = '<summary>ⓘ ' + head + '</summary><div>' + b.innerHTML + '</div>';
-            b.replaceWith(d);
-        });
-    }
-
-    function initUi() {
-        // Number pads: decimals for money, plain digits for ages (returns can be negative, so they keep the full keypad).
-        document.querySelectorAll('input[type="number"]').forEach(i => {
-            if (/eturn|Volatil/i.test(i.id)) return;
-            i.setAttribute('inputmode', /Age|Year|Expectancy/i.test(i.id) ? 'numeric' : 'decimal');
-        });
-        initCollapsibles();
-        initInfoNotes();
-        document.addEventListener('click', e => {
-            const m = document.getElementById('toolMenu');
-            if (m && !m.hasAttribute('hidden') && !e.target.closest('#toolMenu') && !e.target.closest('#menuBtn')) closeMenu();
-        });
-        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeMenu(); });
-        updateStepper(1);
-    }
-    initUi();
-</script>
-
-<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
-<style id="taxByTypeCss">.tax-by-type{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.tax-by-type th{text-align:left;color:#475569;font-weight:700;border-bottom:1px solid #cbd5e1;padding:6px 4px}.tax-by-type td{padding:6px 4px;border-bottom:1px solid #e2e8f0;color:#1e293b}.tax-by-type th:nth-child(n+2),.tax-by-type td:nth-child(n+2){text-align:right;white-space:nowrap}.tax-by-type tr.tot td{font-weight:800;border-top:2px solid #94a3b8;border-bottom:none}.tax-by-type tr.claw td{color:#b45309;font-size:12px;border-bottom:none}</style>
-<style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
-<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}</style>
-<script id="autoAgeJs">
-(function(){
