@@ -36,6 +36,7 @@ If something breaks (red check, wrong result, no access): `docs/if-something-bre
 - Form data: `getProfileData`, `populateForm`, `MONEY_FIELDS`. Pop-up notes: `showInfo`, `initInfoNotes`.
 - Hard-coded: `TFSA_ANNUAL_LIMIT`, 50% capital-gains inclusion, RRIF 1/(90-age) before 71, QPP/OAS factors.
 - Version string: `APP_VERSION` and the `<title>`.
+- Step 2 accounts redesign (in progress, 2026-12-30): `docs/step2-account-picker.md` - read it before touching Step 2's account cards or the picker.
 
 ## Before and after any edit
 1. Make the change in one place (see recipes). 2. `python3 scripts/check_planner.py` must say OK.
