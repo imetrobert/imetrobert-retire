@@ -1,0 +1,170 @@
+@@@ FILE: index.html
+@@@ FIND
+            </div>
+            <div id="plannerChose" class="chose-line" hidden></div>
+@@@ REPLACE
+            </div>
+            <div id="resultsNavWrap" class="results-nav-wrap" hidden><nav id="resultsNav" class="results-nav" aria-label="Sections of this page"></nav></div>
+            <div id="plannerChose" class="chose-line" hidden></div>
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+details.guardrails{margin:14px 0;border:2px dashed #7c3aed;border-radius:14px;background:#f5f3ff}
+@@@ REPLACE
+.results-nav-wrap{position:sticky;top:0;z-index:6;margin:6px 0 2px;background:rgba(255,255,255,.96);border-bottom:1px solid #e2e8f0;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.results-nav-wrap[hidden]{display:none}
+.results-nav{display:flex;gap:8px;overflow-x:auto;padding:10px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.results-nav::-webkit-scrollbar{display:none}
+.results-nav-wrap.rn-more::after{content:'';position:absolute;top:0;right:0;bottom:0;width:46px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),rgba(255,255,255,.98) 66%)}
+.results-nav-wrap.rn-more::before{content:'\203A';position:absolute;right:7px;top:50%;transform:translateY(-50%);z-index:1;pointer-events:none;font-size:19px;font-weight:700;line-height:1;color:#64748b}
+.results-nav-chip{flex:0 0 auto;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.results-nav-chip:active{background:#e2e8f0}
+details.guardrails{margin:14px 0;border:2px dashed #7c3aed;border-radius:14px;background:#f5f3ff}
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            if (step <= 3) updateProgress();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+@@@ REPLACE
+            if (step <= 3) updateProgress();
+            // The Results page is drawn just after this runs, which cancels a smooth scroll part-way, so it lands at
+            // the top outright and again on the next frame (2026-12-30).
+            if (step === 4) { window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, 0)); }
+            else window.scrollTo({ top: 0, behavior: 'smooth' });
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+    }
+@@@ REPLACE
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+    }
+
+    // A small menu at the top of the Results page (2026-12-30): one chip per section that is actually on the page,
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Pension estimate'], ['rrifRecCard', 'RRIF strategy'],
+        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+        const wrap = document.getElementById('resultsNavWrap');
+        const items = [];
+        for (const [id, fallback] of RESULTS_SECTIONS) {
+            const el = document.getElementById(id);
+            if (!el || el.offsetParent === null) continue;
+            items.push([el, fallback]);   // a short, steady name for the menu, not the section's own sentence
+        }
+        nav.innerHTML = items.length < 2 ? '' : items.map(([el, label], i) => {
+            if (!el.id) el.id = 'resSection' + i;
+            return '<button type="button" class="results-nav-chip" onclick="resultsNavGo(\'' + el.id + '\')">' +
+                label.replace(/[<>&"]/g, '') + '</button>';
+        }).join('');
+        nav.hidden = nav.innerHTML === '';
+        if (wrap) wrap.hidden = nav.hidden;
+        if (!resultsNavWired) {
+            resultsNavWired = true;
+            nav.addEventListener('scroll', resultsNavEdge, { passive: true });
+            window.addEventListener('resize', resultsNavEdge);
+        }
+        resultsNavEdge();
+    }
+    // The row is wider than a phone, so while there is more of it to the right the wrapper carries a fade and an
+    // arrow at its right edge (2026-12-30). They go away once the last chip is in view, so they never cover one.
+    function resultsNavEdge() {
+        const nav = document.getElementById('resultsNav'), wrap = document.getElementById('resultsNavWrap');
+        if (!nav || !wrap) return;
+        const more = !nav.hidden && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
+        wrap.classList.toggle('rn-more', more);
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        const nav = document.getElementById('resultsNav');
+        const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
+        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });
+    }
+@@@ END
+
+@@@ NEW FILE: scripts/test_results_nav.py
+#!/usr/bin/env python3
+"""Results page: it lands at the top, and a section menu at the top jumps to each part (2026-12-30).
+Run: python3 scripts/test_results_nav.py (needs playwright). CI runs it.
+
+Robert, 30 December 2026: "when the results page loads it should land at the top with a submenu to select the section
+on the page to anchor to", then "Make it clear visually you can scroll right on the header". This proves all three: a
+plan shown from a scrolled position leaves the page at the top, the menu lists the sections that are actually on the
+page and each chip jumps to its section, and the row shows a sideways hint while there is more of it to the right.
+Synthetic figures only (public repo).
+WHEN THIS GOES RED: grep "resultsNav", "buildResultsNav", "resultsNavGo", "rn-more" in index.html.
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+bad = []
+def check(ok, msg):
+    if not ok: bad.append(msg)
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(viewport={'width': 390, 'height': 800}); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+    pg.wait_for_function("typeof calculateRetirementPlan === 'function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+    pg.evaluate("""() => { const s = (i, v) => { const e = document.getElementById(i); if (e) e.value = v; };
+        s('currentAge', 58); s('targetAge', 62); s('lifeExpectancy', 92); s('currentRrsp', 612345);
+        s('currentTfsa', 90000); s('spendAmount', 5000); }""")
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(700)
+
+    # 1. it lands at the top of the page
+    pg.evaluate("window.scrollTo(0, 1500)")
+    pg.wait_for_timeout(150)
+    check(pg.evaluate("window.scrollY") > 500, 'the page really was scrolled before showing the plan again')
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(700)
+    check(pg.evaluate("window.scrollY") == 0, 'showing a plan lands at the top of the results page')
+
+    # 2. the menu is there, lists real sections, and jumps to them
+    n = pg.evaluate("document.querySelectorAll('#resultsNav .results-nav-chip').length")
+    check(n >= 2, f'the section menu lists the sections on the page (found {n})')
+    if n >= 2:
+        tid = pg.evaluate("""() => { const chips = [...document.querySelectorAll('#resultsNav .results-nav-chip')];
+            const last = chips[Math.min(2, chips.length - 1)]; const m = /resultsNavGo\('([^']+)'\)/.exec(last.getAttribute('onclick') || '');
+            last.click(); return m ? m[1] : null; }""")
+        pg.wait_for_timeout(1100)
+        check(tid is not None, 'each menu chip names the section it jumps to')
+        check(pg.evaluate("window.scrollY") > 0, 'a menu chip scrolls the page')
+        if tid:
+            top = pg.evaluate("(i) => { const el = document.getElementById(i); return el ? Math.round(el.getBoundingClientRect().top) : null; }", tid)
+            check(top is not None and -40 <= top <= 160, f'the jumped-to section sits at the top of the screen (top={top})')
+
+    # 3. the row says it can be scrolled sideways: hint while there is more to the right, gone at the end
+    over = pg.evaluate("""() => { const n = document.getElementById('resultsNav');
+        return n ? Math.round(n.scrollWidth - n.clientWidth) : 0; }""")
+    check(over > 40, f'the chip row is wider than the phone, as designed (overflow {over}px)')
+    if over > 40:
+        check(pg.evaluate("document.getElementById('resultsNavWrap').classList.contains('rn-more')"),
+              'the row shows a fade and an arrow while there is more of it to the right')
+        pg.evaluate("""() => { const n = document.getElementById('resultsNav'); n.scrollLeft = n.scrollWidth;
+            n.dispatchEvent(new Event('scroll')); }""")
+        pg.wait_for_timeout(250)
+        check(not pg.evaluate("document.getElementById('resultsNavWrap').classList.contains('rn-more')"),
+              'the sideways hint clears once the last chip is in view, so it never covers one')
+    check(not errs, 'no page errors: ' + '; '.join(errs[:3]))
+    br.close()
+
+if bad:
+    print('FAILED'); [print(' -', b) for b in bad]; sys.exit(1)
+print('OK - the results page lands at the top, carries a section menu that jumps to each part, and shows the row scrolls sideways.')
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the Results page lands at the top and carries a section menu (change file results-nav-01). Robert's request: it kept the scroll position of the previous step, and he wanted a submenu at the top to jump to a section. showStep now scrolls outright for step 4 (a smooth scroll was being cancelled by the plan being drawn just after), and a sticky row of chips under the heading lists the sections that are on the page, rebuilt after every render, each one jumping to its card with the header height allowed for. Robert then asked for it to be obvious the row scrolls sideways, so while there is more of it to the right the row carries a fade and a chevron at its right edge, which clear once the last chip is in view. Test: scripts/test_results_nav.py.
+@@@ END
