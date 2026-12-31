@@ -1,4 +1,49 @@
-[index.html lines 7083-7341; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7043-7331; generated piece: copy FIND text from here; the change file names index.html]
+        const products = fields => {
+            let combos = [{}];
+            fields.forEach(c => {
+                const next = [];
+                combos.forEach(base => c.options.forEach(op => { const o2 = Object.assign({}, base); o2[c.key] = op[0]; next.push(o2); }));
+                combos = next;
+            });
+            return combos;
+        };
+        // Only options that still fund the spending can win; among them the most left after tax, then the least tax.
+        const bestOf = scored => {
+            const funded = scored.filter(x => x.m.short === null);
+            const pool = funded.length ? funded : scored.slice().sort((a, b) => (b.m.short || 999) - (a.m.short || 999)).slice(0, 1);
+            pool.sort((a, b) => (b.m.estate - a.m.estate) || (a.m.tax - b.m.tax));
+            return pool[0];
+        };
+        const picks = [];
+        const live = AUTO_CHOICES.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+        // 1. The three TFSA choices interact, so they are compared together; the two money-source choices next.
+        [[AUTO_CHOICES[0], AUTO_CHOICES[1], AUTO_CHOICES[2]], [AUTO_CHOICES[3], AUTO_CHOICES[4]]].forEach(group => {
+            const g = group.filter(c => onAutoKeys.indexOf(c.key) >= 0);
+            if (!g.length) return;
+            const scored = [];
+            products(g).forEach(over => { if (used < 32) { scored.push({ over: over, m: run(over) }); used++; } });
+            if (!scored.length) return;
+            const win = bestOf(scored);
+            g.forEach(c => { p[c.key] = win.over[c.key]; });
+        });
+        // 2. Polish: no single choice can be improved with everything else as chosen. This is what makes the pick
+        //    honest when one choice changes what another is worth.
+        for (let pass = 0; pass < 2; pass++) {
+            let moved = false;
+            live.forEach(c => {
+                const scored = c.options.map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+                used += scored.length;
+                const best = bestOf(scored);
+                if (best.value !== p[c.key]) { p[c.key] = best.value; moved = true; }
+            });
+            if (!moved) break;
+        }
+        // 3. The card, read from the plan that will actually run.
+        const finalM = run({});
+        live.forEach(c => {
+            const alts = c.options.filter(op => op[0] !== p[c.key]).map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
+            const bestAlt = alts.length ? alts.slice().sort((a, b) => ((a.m.short === null ? 1 : 0) - (b.m.short === null ? 1 : 0)) || (b.m.estate - a.m.estate))[0] : null;
             const text = (c.options.find(op => op[0] === p[c.key]) || [null, p[c.key]])[1];
             picks.push({ key: c.key, label: c.label, value: p[c.key], text: text,
                 gain: bestAlt ? Math.round((finalM.estate - bestAlt.m.estate) * 100) / 100 : 0,
@@ -68,7 +113,7 @@
             const prov = provOn ? rr(() => runSimulation(Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: p.bellProvDest || '', rlifUnlockEnabled: true }), chosenQppAge, chosenOasAge, taxRules, true)) : null;
             const annualT = getAnnualNetNeed(p);
             lastBellRuns = { conservative: conservative, illus: illus, prov: prov, dated: dated, token: ++bellRunToken };
-            bellCmp = { token: bellRunToken, realRoute: realRoute, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
+            bellCmp = { token: bellRunToken, realRoute: realRoute, proposed: !!(finalRun.routeTiming && finalRun.routeTiming.proposed), proposedDates: (finalRun.routeTiming && finalRun.routeTiming.proposed) ? { exit: finalRun.routeTiming.exit, deposit: finalRun.routeTiming.deposit, unlock: finalRun.routeTiming.unlock, age: finalRun.routeTiming.age, spouse: finalRun.routeTiming.spouse } : null, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
                 provAsked: p.bellProvOptIn === 'on', provAvail: avail, provDestMissing: provOn && !(ACCT_RULES.routeDest(p.bellProvDest || '')), mode: 'none' };
         } else lastBellRuns = null;
         finalRun.bellCmp = bellCmp;
@@ -243,18 +288,3 @@
 
         const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
         const retDuration = Math.max(0, p.lifeExpectancy - p.targetAge);
-
-        let summaryHtml = `
-            <p><strong>Plan type:</strong> ${p.hhRole ? 'Household member (own plan, share of household spending)' : (p.calcMode === 'couple' ? 'Joint Household (You &amp; Your Spouse)' : 'One person')}</p>
-            ${(p.inflationMode || 'none') === 'none'
-                ? `<p><strong>All figures in today's constant dollars (no inflation):</strong> this projection assumes the return rates you entered are already inflation-adjusted (real), so spending, pensions, and tax brackets are held flat throughout. If you entered nominal (headline) returns instead, this plan is more optimistic than reality.</p>`
-                : `<p><strong>Inflation is ON:</strong> your spending, QPP/OAS and tax parameters rise each year, and the table is shown in ${p.showRealDollars ? "today's dollars" : 'future dollars (the amounts you will actually see)'}.</p>`}
-            <p><strong>Tax rules used:</strong> Combined Federal &amp; Quebec progressive brackets with proper non-refundable credits (BPA, age amount, pension income amount) and the 16.5% Quebec federal abatement — rates dated ${taxRules.verifiedDate}. Edit anytime via "⚙️ Tax &amp; Benefit Rules".</p>
-            <p><strong>Selected Start Ages:</strong> Your QPP Age <span class="highlight">${chosenQppAge}</span> | Your OAS Age <span class="highlight">${chosenOasAge}</span>${p.calcMode === 'couple' ? ` | Spouse QPP Age <span class="highlight">${p.spouseQppStartAge}</span> | Spouse OAS Age <span class="highlight">${p.spouseOasStartAge}</span>` : ''}</p>
-            <p><strong>Retirement Horizon:</strong> ${p.alreadyRetired ? `<strong>Already retired</strong> — projecting from age ${p.targetAge}` : `In <strong>${yearsToRet} years</strong> at age ${p.targetAge}`} (Duration: ${retDuration} yrs to age ${p.lifeExpectancy}).</p>
-            <p><strong>Target Annual Net Take-Home Spend:</strong> <span class="highlight">$${getAnnualNetNeed(p).toLocaleString()} / year</span> ($${p.spendAmount.toLocaleString()}/${freqShort(p.spendFrequency)}, paid out ${p.spendFrequency})</p>
-            <p><strong>Total Estimated Lifetime Tax (estimate):</strong> $${Math.round(finalRun.totalTaxesPaid).toLocaleString()}${inflationOnForSummary ? ' (≈ $' + Math.round(finalRun.totalTaxesPaidToday).toLocaleString() + ' in today\'s dollars)' : ''} | <strong>Total Estimated OAS Clawback:</strong> $${Math.round(finalRun.totalClawback).toLocaleString()}</p>
-            <p>🏡 <strong>Estate at age ${finalRun.taxAtDeath.age}:</strong> portfolio $${Math.round(finalRun.taxAtDeath.portfolioAtEnd).toLocaleString()} → estimated tax at death $${Math.round(finalRun.taxAtDeath.taxAtDeath).toLocaleString()} (${(finalRun.taxAtDeath.effectiveRate * 100).toFixed(0)}% of the $${Math.round(finalRun.taxAtDeath.deemedIncome).toLocaleString()} taxable at death — registered accounts plus non-registered gains; the TFSA passes tax-free) → <strong>about $${Math.round(finalRun.taxAtDeath.afterTaxEstate).toLocaleString()} left for family</strong>${inflationOnForSummary ? ' (≈ $' + Math.round(finalRun.taxAtDeath.afterTaxEstateToday).toLocaleString() + ' in today\'s dollars)' : ''}.</p>
-            ${inflationSummaryHtml}
-            <p><strong>🔶 Total Withholding Tax (estimate):</strong> $${Math.round(finalRun.totalWithholdingTax).toLocaleString()} — deducted immediately at each lump-sum withdrawal above that account's minimum; already counted toward the lifetime tax figure above, not on top of it.</p>
-        `;

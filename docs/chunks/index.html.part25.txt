@@ -1,4 +1,43 @@
-[index.html lines 7554-7735; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7550-7754; generated piece: copy FIND text from here; the change file names index.html]
+        const fm = v => '$' + Math.round(v).toLocaleString('en-US');
+        const acctHtml = accts.length ? '<div style="margin-top:8px;"><strong>Your accounts (each tracked separately, never merged)</strong>' + accts.map(a => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(a.label) + '</b> [' + esc2(a.id) + '] ' + fm(a.balance) + ': ' + esc2(a.rules) + '</div>').join('') + '</div>' : '';
+        let routeHtml = '';
+        if (p.rlifUnlockEnabled) {
+            const dest = ACCT_RULES.routeDest(p.rlifDest), ck = ACCT_RULES.rlifRouteCheck(rr);
+            const tr = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
+            routeHtml = '<div style="margin-top:8px;"><strong>Your unlock route: ' + esc2(ck.label) + '</strong><div class="note-text" style="display:block;margin:2px 0;">' + (dest ? esc2((rr.src === 'bell' ? 'Bell pension' : 'LIRA') + ' → its own RLIF → ' + dest.label) : 'No receiving account named yet') + '. ' + ck.reasons.map(esc2).join(' ') + '</div>' +
+                (tr.length ? '<div class="note-text" style="display:block;margin:2px 0;">From your last calculated plan: ' + tr.map(x => esc2(x.year + ': ' + (x.srcId || x.from) + ' → ' + (x.dstId || x.to) + ' ' + fm(x.amount) + ' (source keeps ' + fm(x.srcAfter) + ', destination holds ' + fm(x.dstAfter) + ')')).join('; ') + '</div>' : '') + '</div>';
+        }
+        const bi = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellIncome) || null;
+        if (bellHasFunds(p) || (bi && bi.hasBell)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell Retirement Income (in-plan variable benefit): Not modelled.</b> ' + esc2(bi ? bi.reason : 'Not modelled. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan\'s own variable benefit, not for an external LIF or RLIF. Bell\'s own terms still need confirmation. Its withdrawals are not counted as spendable cash.') + (p.bellIncomeElection === 'on' ? ' You marked that you plan to take it, so your plan funds spending from other accounts only.' : '') + '</div>';
+        const nmH = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.lifHeldNotModelled) || '';
+        if (nmH) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIF you hold: Not modelled.</b> ' + esc2(nmH) + '</div>';
+        if ((p.liraBalance || 0) > 0 && !(p.lifOpenAge > 0)) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>LIRA with no LIF age:</b> treated as a LIRA that pays nothing. Older saved plans may have assumed it paid out; the planner does not guess. Enter a LIF opening age, or a LIF you already hold, to change that.</div>';
+        const nmR = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.rlifNotModelled) || '';
+        if (nmR) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>RLIF: Not modelled.</b> ' + esc2(nmR) + '</div>';
+        const ba = (typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.bellAccess) || null;
+        if (ba && ba.hasBell) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>Bell pension (deferred, pays nothing)' + (ba.status === 'unconfirmed' ? '; Bell-to-RLIF route not confirmed' : '; eligible date confirmed') + '</b> ' + esc2(ba.reason) + '</div>';
+        const sk = (p.rlifUnlockEnabled && typeof lastFinalRun !== 'undefined' && lastFinalRun && lastFinalRun.routeSkipped) ? lastFinalRun.routeSkipped : null;
+        if (sk) routeHtml += '<div class="note-text" style="display:block;margin:2px 0;"><b>No transfer in your last calculated plan (' + esc2(sk.year) + '):</b> ' + esc2(sk.reason) + '</div>';
+        box.innerHTML = acctHtml + routeHtml + groups.map(g => {
+            const items = list.filter(m => m.status === g[0]);
+            if (!items.length) return '';
+            return '<div style="margin-top:8px;"><strong>' + g[1] + '</strong>' + items.map(m => '<div class="note-text" style="display:block;margin:2px 0;"><b>' + esc2(m.from) + ' → ' + esc2(m.to) + '</b>' + (m.reasons.length ? ': ' + m.reasons.map(esc2).join(' ') : '') + '</div>').join('') + '</div>';
+        }).join('');
+        box.setAttribute('data-moves', list.map(m => m.from + '>' + m.to + ':' + m.status).join('|'));
+    }
+    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { if (e.target && e.target.closest && e.target.closest('[data-step="2"]')) renderMoves(); }));
+    document.addEventListener('DOMContentLoaded', renderMoves);
+
+    const ACCT_COLS = ['Year', 'Age', 'Owner', 'Move', 'From', 'To', 'Amount', 'Required part', 'Extra part', 'Jan 1 RRIF balance', 'Age used', 'Factor', 'Income tax on it', 'OAS recovery tax on it', 'Withheld at source', 'Net cash', 'Net cash goes to', 'RRSP left at year end', 'Source balance after', 'Destination balance after', 'Why'];
+    function acctTimelineTable(run) {
+        const tl = (run && run.acctTimeline) || [], R = v => (v === null || v === undefined || v === '') ? '' : Math.round(v);
+        return tl.map(e => [e.year, Math.round(e.age), e.owner, e.type, e.source, e.dest, Math.round(e.amount), Math.round(e.required || 0), Math.round(e.optional || 0),
+            R(e.jan1), (e.ageUsed === undefined || e.ageUsed === null) ? '' : e.ageUsed, (e.factor === undefined || e.factor === null) ? '' : (e.factor * 100).toFixed(2) + '%',
+            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.tax || 0) : 'See Est. Tax in the Detailed table'),
+            e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.clawback || 0) : 'See OAS Clawback in the Detailed table'),
+            R(e.withheld), e.type !== 'Withdraw' ? '' : (e.phase === 'working' ? Math.round(e.cash) : 'See Net Spend in the Detailed table'), e.netTo || '', R(e.rrspLeft), R(e.srcAfter), R(e.dstAfter), e.reason || '']);
+    }
     function acctRenderTimeline() {
         const box = document.getElementById('acctTimelineBox'); if (!box) return;
         if (!lastFinalRun) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
@@ -164,20 +203,4 @@
         let text = JSON.stringify(out, null, 1);
         text = text.replace('"__ROWS__"', '[\n' + rows.map(r => ' ' + JSON.stringify(r)).join(',\n') + '\n ]');
         return text;
-    }
-
-    function copyAuditExport() {
-        const statusEl = document.getElementById('auditExportStatus');
-        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
-        const text = buildAuditExportText();
-        const box = document.getElementById('auditExportBox');
-        box.style.display = 'block';
-        box.value = text;
-        box.focus();
-        box.select();
-        box.setSelectionRange(0, text.length);
-        let copied = false;
-        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
-        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
-        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
     }

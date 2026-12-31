@@ -1,4 +1,4 @@
-[index.html lines 6821-7082; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 6823-7042; generated piece: copy FIND text from here; the change file names index.html]
 
     // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
     function mcRunBannerHtml(p, run, mc, finals) {
@@ -86,7 +86,10 @@
         const hasDated = !!(cmp.realRoute && cmp.dated);
         const datedMoved = !!(hasDated && cmp.dated && lastBellRuns && lastBellRuns.token === cmp.token ? (lastBellRuns.dated.acctTransfers || []).some(t => t.kind === 'to-rlif') : (hasDated && cmp.dated && cmp.dated.bellMovedToRlif > 0.5));
         const datedWhy = hasDated && cmp.dated ? (cmp.dated.routeSkipped || 'the route did not run') : '';
-        ban.innerHTML = hasDated && datedMoved
+        const pr = cmp.proposed ? cmp.proposedDates : null;
+        ban.innerHTML = pr
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b45309; background:#fffbeb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Bell transfer out, proposed by the planner.</b> <b>Assumed, pending Bell confirmation.</b> The dates are the planner\'s: leave Bell ' + bellEsc(pr.exit) + ', the money into its own federal RLIF on ' + bellEsc(pr.deposit) + ', and the one-time 50% unlock on ' + bellEsc(pr.unlock) + ' at age ' + bellEsc(pr.age) + ', inside the federal 60-day window' + (pr.spouse === 'yes' ? '; your spouse or partner\'s signed consent is required before the unlock' : '') + '. Bell has not confirmed this route in writing, so this is a scenario you can compare, not an instruction. Nothing is assumed to be withdrawn from the pension itself.</div>'
+            : hasDated && datedMoved
             ? '<div class="bell-assume" role="note" style="border:1px solid #1d4ed8; background:#eff6ff; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Confirmed dated Bell route.</b> This forecast moves Bell money only through the route and dates you entered and the plan administrator confirmed (Step 2). It contains no assumed Bell withdrawals. The deferred case and the planning estimate below do not run that route.</div>'
             : hasDated
             ? '<div class="bell-assume" role="note" style="border:2px solid #b91c1c; background:#fef2f2; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Dated route: no move, needs confirmation.</b> No Bell transfer was modelled in this forecast. What is missing or blocking it: ' + bellEsc(datedWhy) + ' A Bell eligibility date alone is not confirmation that the route ran; Bell stays deferred and pays nothing here.' + '</div>'
@@ -216,48 +219,3 @@
             return m;
         };
         let used = 0;
-        const products = fields => {
-            let combos = [{}];
-            fields.forEach(c => {
-                const next = [];
-                combos.forEach(base => c.options.forEach(op => { const o2 = Object.assign({}, base); o2[c.key] = op[0]; next.push(o2); }));
-                combos = next;
-            });
-            return combos;
-        };
-        // Only options that still fund the spending can win; among them the most left after tax, then the least tax.
-        const bestOf = scored => {
-            const funded = scored.filter(x => x.m.short === null);
-            const pool = funded.length ? funded : scored.slice().sort((a, b) => (b.m.short || 999) - (a.m.short || 999)).slice(0, 1);
-            pool.sort((a, b) => (b.m.estate - a.m.estate) || (a.m.tax - b.m.tax));
-            return pool[0];
-        };
-        const picks = [];
-        const live = AUTO_CHOICES.filter(c => onAutoKeys.indexOf(c.key) >= 0);
-        // 1. The three TFSA choices interact, so they are compared together; the two money-source choices next.
-        [[AUTO_CHOICES[0], AUTO_CHOICES[1], AUTO_CHOICES[2]], [AUTO_CHOICES[3], AUTO_CHOICES[4]]].forEach(group => {
-            const g = group.filter(c => onAutoKeys.indexOf(c.key) >= 0);
-            if (!g.length) return;
-            const scored = [];
-            products(g).forEach(over => { if (used < 32) { scored.push({ over: over, m: run(over) }); used++; } });
-            if (!scored.length) return;
-            const win = bestOf(scored);
-            g.forEach(c => { p[c.key] = win.over[c.key]; });
-        });
-        // 2. Polish: no single choice can be improved with everything else as chosen. This is what makes the pick
-        //    honest when one choice changes what another is worth.
-        for (let pass = 0; pass < 2; pass++) {
-            let moved = false;
-            live.forEach(c => {
-                const scored = c.options.map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
-                used += scored.length;
-                const best = bestOf(scored);
-                if (best.value !== p[c.key]) { p[c.key] = best.value; moved = true; }
-            });
-            if (!moved) break;
-        }
-        // 3. The card, read from the plan that will actually run.
-        const finalM = run({});
-        live.forEach(c => {
-            const alts = c.options.filter(op => op[0] !== p[c.key]).map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
-            const bestAlt = alts.length ? alts.slice().sort((a, b) => ((a.m.short === null ? 1 : 0) - (b.m.short === null ? 1 : 0)) || (b.m.estate - a.m.estate))[0] : null;
