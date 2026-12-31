@@ -1,0 +1,225 @@
+@@@ FILE: index.html
+@@@ FIND
+    const CC_STATE = {}, CC_CLOSED_BY_DEFAULT = ['retCalendar'];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_CLOSED_BY_DEFAULT.indexOf(card.id) >= 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+@@@ REPLACE
+    // Every section of the results opens closed (2026-12-30): the page reads as a list of headings, and a heading
+    // opens on a tap or when the section menu jumps to it, which keeps a long plan from looking crowded.
+    const CC_STATE = {}, CC_OPEN_BY_DEFAULT = [];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            head.addEventListener('click', flip);
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+@@@ END
+@@@ FIND
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+@@@ REPLACE
+    // A chip in the section menu opens the section it jumps to (2026-12-30): every section starts closed, so a jump that
+    // left it closed would land on a heading and show nothing. Opening happens before the scroll, so the target is
+    // measured at its expanded height and the page does not drift under the reader.
+    function ccOpen(el) {
+        if (!el) return false;
+        const card = el.classList && el.classList.contains('cc-card') ? el : (el.querySelector ? el.querySelector('.cc-card') : null);
+        if (!card || !card.classList.contains('cc-closed')) return false;
+        const h = card.querySelector(':scope > .cc-head');
+        if (!h) return false;
+        h.click();
+        return true;
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        ccOpen(el);
+@@@ END
+
+@@@ NEW FILE: scripts/test_summary_collapsed.py
+"""The results page opens as a list of sections (summary-collapsed-01).
+
+A long plan used to open with every card expanded, which read as a wall. Every section the section menu offers now starts
+closed, a heading opens on a tap, and a chip in the menu opens the section it jumps to, so the jump never lands on a
+closed heading. This test keeps all three true.
+
+Synthetic figures only (public repo). Run: python3 scripts/test_summary_collapsed.py
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+bad = []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    pg = br.new_page(viewport={'width': 390, 'height': 900})
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE)
+    pg.wait_for_function("typeof calculateRetirementPlan === 'function'", timeout=30000)
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+    pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+    pg.evaluate("""() => { const set=(i,v)=>{const e=document.getElementById(i); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+        set('currentAge',58); set('targetAge',60); set('lifeExpectancy',92);
+        set('currentRrsp',780000); set('currentTfsa',60000); set('spendAmount',3200); }""")
+    pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(1600)
+
+    out = pg.evaluate("""() => {
+        const secs = ['heroSummary','rrifRecCard','nextActions','yearCards','planByYear'];
+        const state = secs.map(id => { const el = document.getElementById(id);
+            if (!el || !el.children.length) return null;
+            const card = el.classList.contains('cc-card') ? el : el.querySelector('.cc-card');
+            return {id: id, folded: !!(card && card.classList.contains('cc-closed'))};
+        }).filter(Boolean);
+        const anyOpen = [...document.querySelectorAll('.question-step[data-step="4"] .cc-card')]
+            .filter(c => !c.classList.contains('cc-closed')).length;
+        return {sections: state, openCards: anyOpen};
+    }""")
+    for s in out['sections']:
+        chk(s['folded'], 'section %s starts folded' % s['id'])
+    chk(out['openCards'] == 0, 'no card on the page starts open (%d open)' % out['openCards'])
+
+    chips = pg.evaluate("""() => {
+        const res = [];
+        [...document.querySelectorAll('#resultsNav .results-nav-chip')].forEach(ch => {
+            const id = ch.getAttribute('onclick').match(/'([^']+)'/)[1];
+            const el = document.getElementById(id);
+            const card = el && (el.classList.contains('cc-card') ? el : el.querySelector('.cc-card'));
+            if (!card) { res.push({id: id, card: false}); return; }
+            if (!card.classList.contains('cc-closed')) card.querySelector(':scope > .cc-head').click();
+            const before = card.classList.contains('cc-closed');
+            ch.click();
+            res.push({id: id, card: true, before: before, after: card.classList.contains('cc-closed')});
+        });
+        return res;
+    }""")
+    withcard = [c for c in chips if c['card']]
+    chk(len(withcard) >= 4, 'most chips point at a section that can fold (%d)' % len(withcard))
+    for c in withcard:
+        chk(c['before'] and not c['after'], 'the %s chip opens its section' % c['id'])
+
+    manual = pg.evaluate("""() => {
+        const card = [...document.querySelectorAll('.question-step[data-step="4"] .cc-card')][0];
+        const h = card.querySelector(':scope > .cc-head');
+        if (!card.classList.contains('cc-closed')) h.click();
+        const closed = card.classList.contains('cc-closed');
+        h.click(); const open = !card.classList.contains('cc-closed');
+        h.click(); const closedAgain = card.classList.contains('cc-closed');
+        return {closed: closed, open: open, closedAgain: closedAgain,
+                aria: h.getAttribute('aria-expanded'), role: h.getAttribute('role')};
+    }""")
+    chk(manual['closed'] and manual['open'] and manual['closedAgain'], 'a heading still opens and closes by hand: %r' % manual)
+    chk(manual['role'] == 'button', 'the heading is a button for a screen reader')
+    br.close()
+
+if bad:
+    print('FAILED (%d):' % len(bad))
+    for b in bad:
+        print(' - ' + b)
+    sys.exit(1)
+print('all summary-collapse checks passed')
+@@@ END
+
+@@@ FILE: scripts/test_lif_rlif_moves.py
+@@@ FIND
+    pg.wait_for_timeout(700)
+    return pg.evaluate("""()=>{
+@@@ REPLACE
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+    pg.wait_for_timeout(700)
+    return pg.evaluate("""()=>{
+@@@ END
+@@@ FILE: scripts/test_tax_by_type.py
+@@@ FIND
+    pg.evaluate("calculateRetirementPlan()")
+
+
+@@@ REPLACE
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+
+
+@@@ END
+@@@ FILE: scripts/test_year_action_plan.py
+@@@ FIND
+    pg.evaluate("calculateRetirementPlan()")
+
+
+@@@ REPLACE
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+
+
+@@@ END
+@@@ FILE: scripts/test_rrif_recommend.py
+@@@ FIND
+        card = lambda: pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
+@@@ REPLACE
+        def card():
+            pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+            return pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the results page opens as a list of sections (change file summary-collapsed-01). Every section the
+  section menu offers now starts folded, with its own heading as the tap target and the existing chevron as the sign that
+  it opens; a tap still opens and closes it by hand. A chip in the section menu opens the section it jumps to before it
+  scrolls, so a jump never lands on a closed heading, and it opens before the scroll so the target is measured at its
+  expanded height. Sections that already held a collapsible card were left to that card, so nothing folds twice. Reason:
+  Robert said the summary page looked crowded. No number, no calculation and no wording changed.
+@@@ END
