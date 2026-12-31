@@ -1,0 +1,208 @@
+@@@ FILE: index.html
+@@@ FIND
+                <h4>Defined-benefit (DB) pension</h4>
+                <span class="note-text">A DB pension pays a set amount for life, so the planner models it as pension income with an indexing percentage, not as a balance. There is nothing to add here: enter the yearly amount where the planner asks for pension income, and set how much of inflation it keeps up with. This box exists so every account type has its own place in the list.</span>
+                <button type="button" class="secondary" onclick="jumpToCard('rregopIndexPct')">Open the pension income setting</button>
+@@@ REPLACE
+                <h4>Defined-benefit (DB) pension</h4>
+                <span class="note-text">A DB pension pays a set amount for life, so the planner models it as pension income with an indexing percentage, not as a balance. Fill in the amount and when it starts; leave it at 0 if you have none. <b>Your statement is the source of truth</b> for every number on this card.</span>
+                <div class="row">
+                    <div>
+                        <label for="ownDbAmount">Yearly pension at retirement (today's dollars)</label>
+                        <input type="number" id="ownDbAmount" value="0" step="500" min="0">
+                    </div>
+                    <div>
+                        <label for="ownDbStartMode">When it starts (recommended: let the planner decide)</label>
+                        <select id="ownDbStartMode">
+                            <option value="auto" selected>Let the planner decide</option>
+                            <option value="age">At an age I set</option>
+                        </select>
+                    </div>
+                </div>
+                <label for="ownDbStartAge">Age it starts (used only when the line above says "at an age I set")</label>
+                <input type="number" id="ownDbStartAge" value="65" min="45" max="90" step="1">
+                <div class="row">
+                    <div>
+                        <label for="ownDbIndexPct">How much of inflation it keeps up with (%)</label>
+                        <input type="number" id="ownDbIndexPct" value="0" min="0" max="100" step="5">
+                    </div>
+                    <div>
+                        <label for="ownDbReductionPct">Early-retirement reduction (%)</label>
+                        <input type="number" id="ownDbReductionPct" value="0" min="0" max="60" step="1">
+                    </div>
+                </div>
+                <label for="ownDbSurvivorPct">Pension that would pass to your spouse if you die first (%)</label>
+                <select id="ownDbSurvivorPct">
+                    <option value="0" selected>Not modelled</option>
+                    <option value="50">50%</option>
+                    <option value="60">60%</option>
+                    <option value="66">66 2/3%</option>
+                    <option value="100">100%</option>
+                </select>
+                <span class="note-text"><b>Assumptions until your statement confirms them:</b> the indexation and the early-retirement reduction are yours to set, and nothing is added to the plan while the amount is 0. The survivor share is recorded here, but the first-death card still models a survivor pension from her public-sector plan only; your own DB survivor share is the next step. <b>Enter the amount once:</b> if it is already in "Other income during retirement", move it here rather than in both places, or leave this at 0.</span>
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        document.getElementById('spouseRregopSurvivorPct').value = String(p.spouseRregopSurvivorPct ?? 0);
+@@@ REPLACE
+        document.getElementById('spouseRregopSurvivorPct').value = String(p.spouseRregopSurvivorPct ?? 0);
+        document.getElementById('ownDbAmount').value = p.ownDbAmount ?? 0;
+        document.getElementById('ownDbStartMode').value = p.ownDbStartMode ?? 'auto';
+        document.getElementById('ownDbStartAge').value = p.ownDbStartAge ?? 65;
+        document.getElementById('ownDbIndexPct').value = p.ownDbIndexPct ?? 0;
+        document.getElementById('ownDbReductionPct').value = p.ownDbReductionPct ?? 0;
+        document.getElementById('ownDbSurvivorPct').value = String(p.ownDbSurvivorPct ?? 0);
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            spouseRregopSurvivorPct: (function () { const e = document.getElementById('spouseRregopSurvivorPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
+@@@ REPLACE
+            spouseRregopSurvivorPct: (function () { const e = document.getElementById('spouseRregopSurvivorPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
+            ownDbAmount: (function () { const e = document.getElementById('ownDbAmount'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.max(0, v); })(),
+            ownDbStartMode: (document.getElementById('ownDbStartMode') || {}).value || 'auto',
+            ownDbStartAge: (function () { const e = document.getElementById('ownDbStartAge'); const v = e ? parseFloat(e.value) : 65; return isNaN(v) ? 65 : Math.min(90, Math.max(45, v)); })(),
+            ownDbIndexPct: (function () { const e = document.getElementById('ownDbIndexPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
+            ownDbReductionPct: (function () { const e = document.getElementById('ownDbReductionPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(60, Math.max(0, v)); })(),
+            ownDbSurvivorPct: (function () { const e = document.getElementById('ownDbSurvivorPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY;
+@@@ REPLACE
+            // His own defined-benefit pension (2026-12-30): a set amount for life from the age the card names, cut by
+            // the early-retirement reduction the card names, keeping up with the share of inflation the card names.
+            // At 0 nothing is added, so every plan already entered shows exactly what it showed before.
+            let ownDbInc = 0;
+            if (p.ownDbAmount > 0) {
+                const dbAge = (p.ownDbStartMode === 'age') ? (parseFloat(p.ownDbStartAge) || p.targetAge) : p.targetAge;
+                if (currentAgeSim >= dbAge) {
+                    ownDbInc = p.ownDbAmount * (1 - ((parseFloat(p.ownDbReductionPct) || 0) / 100));
+                    if (inflOn) {
+                        const kDb = Math.max(0, dbAge - p.currentAge);
+                        let fDb = inflationIndex(p, kDb, taxRulesBase);
+                        const shareDb = ((parseFloat(p.ownDbIndexPct) || 0) / 100);
+                        for (let j = 1; j <= Math.max(0, currentAgeSim - dbAge); j++) fDb *= (1 + shareDb * inflationRateForYear(p, kDb + j, taxRulesBase));
+                        ownDbInc *= fDb;
+                    }
+                }
+            }
+            let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY + ownDbInc;
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop, otherInc: otherIncY, gisInc: gisIncY, bellDraw, bellIncAssumed: bellIllusOnRun ? 1 : 0, bellAfterTax: bellDraw > 0 ? bellDraw * (1 - (standardTaxable > 0 ? Math.min(1, taxPaid / standardTaxable) : 0)) : 0, bellIncCap: capBell, simBellBal: simBell, clawback: yearClawback,
+@@@ REPLACE
+                qppInc, oasIncGross, oasIncNet, pensionInc: annualRregop + ownDbInc, otherInc: otherIncY, gisInc: gisIncY, bellDraw, bellIncAssumed: bellIllusOnRun ? 1 : 0, bellAfterTax: bellDraw > 0 ? bellDraw * (1 - (standardTaxable > 0 ? Math.min(1, taxPaid / standardTaxable) : 0)) : 0, bellIncCap: capBell, simBellBal: simBell, clawback: yearClawback,
+@@@ END
+
+@@@ NEW FILE: scripts/test_own_db_card.py
+#!/usr/bin/env python3
+"""The defined-benefit pension card is real, and adds nothing until it is filled in (2026-12-30).
+Run: python3 scripts/test_own_db_card.py (needs playwright). CI runs it.
+
+Robert, 30 December 2026: his Bell pension is the DC one, so this card exists for anyone with a defined-benefit
+pension. It used to be a stub that pointed at the spouse's indexation field. This test proves:
+  1. the card starts empty and changes nothing (a plan entered before this card shows the same numbers);
+  2. an amount appears in pension income only from the age the card names;
+  3. the early-retirement reduction and the indexation follow the card;
+  4. "Let the planner decide" starts it at the age the person plans to retire.
+Synthetic figures only (public repo).
+WHEN THIS GOES RED: grep "ownDbAmount", "ownDbInc" in index.html.
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+bad = []
+def check(ok, msg):
+    if not ok: bad.append(msg)
+
+def series(pg, over):
+    """Pension income year by year with the card set as given."""
+    return pg.evaluate("""(o) => {
+        const rules = getTaxRules();
+        const p = Object.assign({}, getProfileData(), { calcMode: 'single' }, o);
+        const ch = hhChooseAges(p, rules);
+        const run = runSimulation(p, ch.q, ch.o, rules, true);
+        const rows = run.scheduleRows || [];
+        return { ages: rows.map(r => Math.round(r.age)), pens: rows.map(r => Math.round(r.pensionInc || 0)) };
+    }""", over)
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+    pg.wait_for_function("typeof getProfileData === 'function' && typeof hhSwitch === 'function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+
+    # 1. the card starts empty
+    check(pg.evaluate("document.getElementById('ownDbAmount').value") == '0', 'the DB amount starts at 0')
+    check(pg.evaluate("document.getElementById('ownDbStartMode').value") == 'auto',
+          'it starts on "Let the planner decide (recommended)"')
+    check(pg.evaluate("document.getElementById('ownDbSurvivorPct').value") == '0', 'the survivor share starts unmodelled')
+
+    pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+    pg.evaluate("""document.getElementById('currentAge').value = 55;
+                   document.getElementById('targetAge').value = 62;
+                   document.getElementById('lifeExpectancy').value = 90;
+                   document.getElementById('currentRrsp').value = 300000;
+                   document.getElementById('currentTfsa').value = 0;""")
+    pg.evaluate("calculateRetirementPlan()")
+    base = {'currentAge': 55, 'targetAge': 62, 'lifeExpectancy': 90, 'currentRrsp': 300000,
+            'ownDbAmount': 0, 'ownDbStartMode': 'auto', 'ownDbStartAge': 65,
+            'ownDbIndexPct': 0, 'ownDbReductionPct': 0, 'ownDbSurvivorPct': 0}
+
+    none = series(pg, base)
+    check(all(v == 0 for v in none['pens']), 'at 0 the plan shows no DB pension: %s' % none['pens'][:5])
+
+    # 2. an amount appears from the age the card names
+    at65 = series(pg, dict(base, ownDbAmount=30000, ownDbStartMode='age', ownDbStartAge=65))
+    paying = [(a, v) for a, v in zip(at65['ages'], at65['pens']) if v > 0]
+    check(len(paying) > 0, 'a DB amount shows up in pension income')
+    if paying:
+        check(paying[0][0] == 65, 'it starts exactly at the age the card names (first paying age %s)' % paying[0][0])
+        # the amount is entered in today's dollars and paid at the price level of its start year, like every other
+        # amount in this planner, so the check is that it is the right ORDER and that the card moves it as it says.
+        check(paying[0][1] > 20000, 'it pays a real amount (%s)' % paying[0][1])
+
+    # 3. the reduction and the indexation follow the card
+    cut = series(pg, dict(base, ownDbAmount=30000, ownDbStartMode='age', ownDbStartAge=65, ownDbReductionPct=20))
+    cutpay = [v for v in cut['pens'] if v > 0]
+    if cutpay and paying:
+        ratio = cutpay[0] / paying[0][1]
+        check(abs(ratio - 0.8) < 0.01, 'a 20%% early-retirement reduction pays 80%% of it (ratio %.3f)' % ratio)
+    idx = series(pg, dict(base, ownDbAmount=30000, ownDbStartMode='age', ownDbStartAge=65, ownDbIndexPct=100))
+    idxpay = [v for v in idx['pens'] if v > 0]
+    check(len(idxpay) > 1 and idxpay[-1] > idxpay[0], 'with full indexation the amount rises over time (%s -> %s)' % (idxpay[:1], idxpay[-1:]))
+    flat = series(pg, dict(base, ownDbAmount=30000, ownDbStartMode='age', ownDbStartAge=65, ownDbIndexPct=0))
+    flatpay = [v for v in flat['pens'] if v > 0]
+    check(len(set(flatpay)) == 1, 'with no indexation it stays flat (%s)' % sorted(set(flatpay))[:3])
+
+    # 4. "Let the planner decide" starts it at the retirement age
+    auto = series(pg, dict(base, ownDbAmount=30000, ownDbStartMode='auto'))
+    autopay = [(a, v) for a, v in zip(auto['ages'], auto['pens']) if v > 0]
+    check(autopay and autopay[0][0] == 62, 'on "let the planner decide" it starts at the age planned for retirement (%s)' % (autopay[:1]))
+
+    # 5. the card is saved with the plan
+    pg.evaluate("""document.getElementById('ownDbAmount').value = 30000;
+                   document.getElementById('ownDbStartMode').value = 'age';
+                   document.getElementById('ownDbStartAge').value = 65;""")
+    pg.evaluate("calculateRetirementPlan()")
+    saved = pg.evaluate("() => { const p = getProfileData(); return [p.ownDbAmount, p.ownDbStartMode, p.ownDbStartAge]; }")
+    check(saved == [30000, 'age', 65], 'the card is saved with the plan: %s' % saved)
+
+    check(not errs, 'no page errors: ' + '; '.join(errs[:3]))
+    br.close()
+
+if bad:
+    print('FAILED'); [print(' -', b) for b in bad]; sys.exit(1)
+print('OK - the DB card is real: empty changes nothing, an amount starts at the age set, the reduction and indexation follow the card, and it saves with the plan.')
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the DB pension card is a real card now (change file db-card-full-01). It used to be a stub that pointed at the spouse's indexation field. It now takes the yearly amount, when it starts (default: the age you plan to retire, "Let the planner decide"), how much of inflation it keeps up with, an early-retirement reduction, and a survivor share, each labelled as an assumption until the statement confirms it, with the statement named as the source of truth and a line telling the user to enter the amount once and not also in other income. The engine adds it to pension income from its start age, reduced and indexed as the card says; at 0 every existing plan is unchanged. Test: scripts/test_own_db_card.py.
+@@@ END
