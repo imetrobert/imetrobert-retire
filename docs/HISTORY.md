@@ -204,3 +204,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   Bell" (blank = the planner proposes it). Once Bell's DC income rules and its keep-at-Bell rules are known, the planner
   compares the two instead of assuming. Tests: scripts/test_bell_route_proposal.py, scripts/test_step2_guardrails.py,
   scripts/test_bell_illustration.py.
+- 2026-12-31 [Instinct]: the Bell card shows the transfer-out route as a picture instead of describing it (change file
+  rlif-card-cleanup-03). Three steps in a row: the whole balance leaves Bell, it goes into a new federal RLIF the planner
+  opens for it, and inside the federal 60-day window up to 50% moves straight into his RRSP (the one he has today, or a new
+  one if that balance is empty by then), with the rest staying in the RLIF under LIF-style limits. The route carries an
+  "Assumed, pending Bell confirmation" badge, and the paragraph under it now says why the planner assumes it and what
+  changes once Bell's written rules arrive (it then weighs the income fund managed at Bell against moving all or a share
+  out, and recommends the split). Wording only: no number, no rule and no field changed, and the two inputs on the card
+  (balance and yearly contribution) are untouched.
