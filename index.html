@@ -1467,6 +1467,15 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                         </div>
                     </div>
                     <span class="note-text">Retiring before she qualifies for an unreduced pension cuts a public-sector pension for life: 0.5% a month (6% a year) for every month early, measured to the first of the three tests she would have met. Left on "not applied", the plan shows the pension with no reduction, as it always has.</span>
+                    <label for="spouseRregopSurvivorPct">Pension that passes to you if she dies first (%)</label>
+                    <select id="spouseRregopSurvivorPct">
+                        <option value="0" selected>Not modelled (what this planner has always shown)</option>
+                        <option value="50">50% &mdash; the RREGOP rule: death at 55 or later, while she could retire</option>
+                        <option value="60">60%</option>
+                        <option value="66">66 2/3%</option>
+                        <option value="100">100%</option>
+                    </select>
+                    <span class="note-text">A survivor pension is a second pension paid to the spouse for life after the member dies, and it is usually a share of the member's own. Retraite Qu&eacute;bec's rule for these plans is 50% of the pension she would have received, for a death at 55 or later while she was eligible for an immediate pension. <b>Assumption until her statement confirms it:</b> nothing is added to the plan while this stays at "not modelled", and her statement is the source of truth for the share.</span>
                     <label for="rregopQppDropPct">Drop at 65 for QPP coordination (%)</label>
                     <input type="number" id="rregopQppDropPct" value="15" min="0" max="60" step="1">
                     <span class="note-text">When she turns 65 her public-sector pension drops because the QPP pension starts. This planner has always used 15%; the real amount depends on her QPP and is on her statement.</span>
@@ -3965,6 +3974,7 @@ The numbers in that example are placeholders from a prior year — replace every
         document.getElementById('spouseRregopReduction').value = p.spouseRregopReduction ?? 'none';
         document.getElementById('spouseRrpeRules').value = p.spouseRrpeRules ?? 'auto';
         document.getElementById('rregopQppDropPct').value = p.rregopQppDropPct ?? 15;
+        document.getElementById('spouseRregopSurvivorPct').value = String(p.spouseRregopSurvivorPct ?? 0);
         document.getElementById('spouseTfsa').value = p.spouseTfsa ?? 0;
         document.getElementById('spouseContribTfsa').value = p.spouseContribTfsa ?? 0;
 
@@ -4770,6 +4780,7 @@ The numbers in that example are placeholders from a prior year — replace every
             spouseRregopReduction: document.getElementById('spouseRregopReduction').value || 'none',
             spouseRrpeRules: document.getElementById('spouseRrpeRules').value || 'auto',
             rregopQppDropPct: (function () { const v = parseFloat(document.getElementById('rregopQppDropPct').value); return isNaN(v) ? 15 : v; })(),
+            spouseRregopSurvivorPct: (function () { const e = document.getElementById('spouseRregopSurvivorPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
             spouseTfsa: parseFloat(document.getElementById('spouseTfsa').value) || 0,
             spouseContribTfsa: parseFloat(document.getElementById('spouseContribTfsa').value) || 0,
 
@@ -6012,7 +6023,10 @@ The numbers in that example are placeholders from a prior year — replace every
             // early-retirement reduction (if the card asks for it) applies to every year, and the QPP-coordination
             // cut applies only for the years she is actually 65+ — all evaluated fresh against her own age.
             let annualRregop = 0;
-            if (baseAnnualRregop > 0 && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
+            // Household mode: the public-sector pension inside this run is the SPOUSE's, so it stops at the first
+            // death. What continues, if her card names a survivor share, is added further down (2026-12-30).
+            const spousePensionEnded = !!(p.hhSurv && yr >= p.hhSurv.yr);
+            if (baseAnnualRregop > 0 && !spousePensionEnded && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
                 annualRregop = baseAnnualRregop * (1 - rregopReductionPct / 100);
                 if (pensionSpouseAge >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
                 if (inflOn) {
@@ -6139,6 +6153,16 @@ The numbers in that example are placeholders from a prior year — replace every
 
             // Household mode: from the first death, the survivor also gets the QPP survivor pension (hhRollover sets govSurv, in today's dollars).
             if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
+
+            // Household mode: from the first death, the survivor also receives the survivor share of the deceased's
+            // public-sector pension (Retraite Quebec: 50% of the pension the member would have received, for life, on a
+            // death at 55 or later while she was eligible). The share is set on her card; at 0 nothing is added, which
+            // is what this planner showed before. Her plan indexes only part of inflation, so the payment grows at that
+            // same share of inflation from the death year on (2026-12-30).
+            if (p.hhSurv && p.hhSurv.pensionSurv && yr >= p.hhSurv.yr) {
+                const iSurv = p.hhSurv.pensionIdx || p.hhSurv.idx || 1, grown = Math.max(1, idxY / iSurv);
+                annualRregop += p.hhSurv.pensionSurv * iSurv * Math.pow(grown, (p.hhSurv.pensionIdxPct ?? 50) / 100);
+            }
 
             // Other income the user expects (work, rental, business): taxed as ordinary income, not pension income.
             let otherIncY = 0;
@@ -9617,7 +9641,7 @@ The numbers in that example are placeholders from a prior year — replace every
     function hhYearSnap(run, i) {
         const r = run && run.scheduleRows && run.scheduleRows[i]; if (!r) return null;
         const f = r.inflationIndex || 1, gov = (r.qppInc || r.cppInc || 0);
-        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, age: r.age };
+        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, pens: (r.pensionInc || 0) / f, age: r.age };
     }
     function hhRollover(rules) {
         const A = HH.plans.me, B = HH.plans.sp, nA = A.run.scheduleRows.length, nB = B.run.scheduleRows.length;
@@ -9635,9 +9659,31 @@ The numbers in that example are placeholders from a prior year — replace every
             sv.govSurv = Math.max(0, Math.min(0.6 * deadGov, (rules.govSurvivorMaxMonthly || 0) * 12, (rules.govCombinedMaxMonthly || 0) * 12 - ownGov));
             sv.ownGov = ownGov;
         } catch (err) { sv.govSurv = 0; }
+        // Her public-sector pension also pays a survivor share, if her card names one (2026-12-30). It comes from the
+        // pension she was actually receiving in the death year, in today's dollars, so the survivor's own run gets it
+        // from the first death on, and her plan's indexation travels with it.
+        try {
+            // Her card lives on the SURVIVOR's form in household mode (that is where the couple's household enters
+            // the spouse's plan), so the share is read from the survivor's profile first, then the deceased's.
+            const dP = (HH.plans[dead] && HH.plans[dead].p) || {};
+            const lP = (HH.plans[live] && HH.plans[live].p) || {};
+            const sPct = Math.min(100, Math.max(0, parseFloat(lP.spouseRregopSurvivorPct ?? dP.spouseRregopSurvivorPct ?? 0)));
+            // The pension lives in the run of the person who models it: in household mode each run carries the
+            // SPOUSE's public-sector pension, so the survivor's own run is the one holding it in the death year.
+            // The first year alone (row d) is the year the share starts, so the pension she would have received that
+            // year is the right base; the year before is only a fallback for a plan that ends at the death.
+            const liveRowP = HH.plans[live].run.scheduleRows[d] || HH.plans[live].run.scheduleRows[d - 1] || {};
+            const deadRowP = HH.plans[dead].run.scheduleRows[d] || HH.plans[dead].run.scheduleRows[d - 1] || {};
+            const dRowP = (liveRowP.pensionInc || 0) > 0 ? liveRowP : deadRowP;
+            const iP = dRowP.inflationIndex || 1;
+            const deadPension = (dRowP.pensionInc || 0) / iP;
+            sv.pensionSurv = (deadPension > 0 && sPct > 0) ? deadPension * sPct / 100 : 0;
+            sv.pensionIdxPct = (lP.rregopIndexPct ?? dP.rregopIndexPct ?? 50);
+            sv.pensionIdx = iP;   // the price level of the death year: the share starts at her pension of that year
+        } catch (err) { sv.pensionSurv = 0; }
         const S = hhRerun(HH.plans[live], rules, { hhSurv: sv });
         HH.plans[dead] = D; HH.plans[live] = S; HH.prof.me = HH.plans.me.p; HH.prof.sp = HH.plans.sp.p;
-        HH.rollInfo = { govSurv: sv.govSurv || 0, before: hhYearSnap(HH.plans[live].run, d - 1), after: hhYearSnap(S.run, d), dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+        HH.rollInfo = { govSurv: sv.govSurv || 0, pensionSurv: sv.pensionSurv || 0, before: hhYearSnap(HH.plans[live].run, d - 1), after: hhYearSnap(S.run, d), dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
     }
     function hhSurvivorTable(inf, fmt) {
         const b = inf.before, a = inf.after; if (!b || !a) return '';
@@ -9645,8 +9691,12 @@ The numbers in that example are placeholders from a prior year — replace every
         return '<div class="hh-status"><b>If one of you dies: the survivor\'s year before and after</b> (today\'s dollars)</div>'
             + '<table class="sched-table" style="width:100%"><tr><th></th><th>As a couple (age ' + b.age + ')</th><th>Alone (age ' + a.age + ')</th></tr>'
             + row('Money to spend after tax', b.take, a.take) + row('Income tax', b.tax, a.tax) + row('OAS paid back', b.claw, a.claw)
-            + row('QPP (with survivor pension)', b.gov, a.gov) + row('OAS', b.oas, a.oas) + '</table>'
-            + '<div class="hh-status">Alone, all income is taxed on one return, so tax and the OAS clawback usually rise. The survivor pension is 60% of the deceased\'s QPP, capped so the two pensions together stay under the legal maximum.</div>';
+            + row('QPP (with survivor pension)', b.gov, a.gov) + row('OAS', b.oas, a.oas)
+            + (((b.pens || 0) > 0 || (a.pens || 0) > 0) ? row('Workplace pension (with survivor share)', b.pens || 0, a.pens || 0) : '') + '</table>'
+            + '<div class="hh-status">Alone, all income is taxed on one return, so tax and the OAS clawback usually rise. The QPP survivor pension is 60% of the deceased\'s QPP, capped so the two pensions together stay under the legal maximum.</div>'
+            + (((inf.pensionSurv || 0) > 0)
+                ? '<div class="hh-status">The workplace pension also passes a survivor share: <b>' + fmt(inf.pensionSurv) + ' a year</b> in today\'s dollars, for life, keeping up with the share of inflation her plan indexes.</div>'
+                : '<div class="hh-status">No workplace pension passes to the survivor. A defined-contribution pension is an account, not a pension for life: the whole balance rolls over as savings, already counted above.</div>');
     }
     function hhSetRoll() {
         HH.roll = document.getElementById('hhRollChk').checked ? 'on' : 'off';
