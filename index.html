@@ -755,8 +755,8 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                     <label><input type="checkbox" id="pickCrcd" data-acct="crcd" onchange="acctPickToggle(this)"><span>CRCD shares (Capital régional et coopératif Desjardins)</span></label>
                     <label><input type="checkbox" id="pickNonreg" data-acct="nonreg" onchange="acctPickToggle(this)"><span>Non-registered savings</span></label>
                     <label><input type="checkbox" id="pickLif" data-acct="lif" onchange="acctPickToggle(this)"><span>LIF (life income fund)</span></label>
-                    <label><input type="checkbox" id="pickRrif" data-acct="rrif" onchange="acctPickToggle(this)"><span>RRIF (you already hold one)</span></label>
-                    <label><input type="checkbox" id="pickRlif" data-acct="rlif" onchange="acctPickToggle(this)"><span>Federal RLIF (you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickRrif" data-acct="rrif" onchange="acctPickToggle(this)"><span>RRIF (if you already hold one)</span></label>
+                    <label><input type="checkbox" id="pickRlif" data-acct="rlif" onchange="acctPickToggle(this)"><span>Federal RLIF (if you already hold one)</span></label>
                     <label><input type="checkbox" id="pickFhsa" data-acct="fhsa" onchange="acctPickToggle(this)"><span>FHSA (first-home savings account)</span></label>
                 </div>
                 <div class="note-text" id="acctPickNote" style="margin-top:4px;"></div>
@@ -905,7 +905,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                     </div>
 </div>
                 <span class="note-text">Bell Canada is federally regulated, so a Bell DC pension typically locks into a <strong>federal</strong> LIRA/LIF on leaving the plan, not a Quebec-jurisdiction one. Jurisdiction affects unlocking rules and maximum withdrawal %.</span>
-                <label for="liraJurisdiction">Who regulates your LIRA? (Bell pension is always federal)</label>
+                <label for="liraJurisdiction">Who regulates your LIRA?</label>
                 <select id="liraJurisdiction" onchange="toggleRlifBlock()">
                     <option value="federal">Federal (typical for a Bell Canada DC pension)</option>
                     <option value="quebec">Quebec-regulated</option>
@@ -10456,8 +10456,18 @@ The numbers in that example are placeholders from a prior year — replace every
                 if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
             }
             if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
-            // Two notes in a row share one button: the second is added to the first one's pop-up.
-            const prevBtn = n.previousElementSibling;
+            // Two notes in a row share one button: the second is added to the first one's pop-up. A note that sits
+            // directly after a wrapper holding the card's first note (the LIRA card: the balance note lives inside
+            // .have-row, the jurisdiction note sits on the row itself) belongs to the same card, so it joins that
+            // button instead of stacking a second "Why this matters" under the first.
+            let prevBtn = n.previousElementSibling;
+            if (!(prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder)) {
+                // Same card only, and only a button that comes before this note: the LIRA card's jurisdiction note
+                // sits on the row while the balance note lives inside .have-row, so they never look adjacent.
+                const card = n.closest('.asset-row') || n.parentElement;
+                const chip = card && card.querySelector ? card.querySelector('.info-btn') : null;
+                if (chip && chip._holder && (chip.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) prevBtn = chip;
+            }
             if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
                 prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
                 n.dataset.info = '1'; n.remove(); return;
