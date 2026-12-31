@@ -332,7 +332,7 @@ def main():
             if 'Bell Retirement Income (in-plan variable benefit): Not modelled' not in tx: bad.append('case 22b: %s lacks the Bell Retirement Income Not modelled heading' % where)
             for need in ('14.8', 'Registered Plans technical manual', 'not for an external LIF or RLIF', 'terms still need confirmation', 'nil before the year the member turns 72', 'not counted as spendable cash'):
                 if need not in tx: bad.append('case 22b: %s lacks %r: %s' % (where, need, tx[:300]))
-        if 'Bell DC pension → LIRA/LIF' not in setup_t or 'does not move Bell pension money' not in setup_t: bad.append('case 22b: the Bell-to-LIF move row should read Not modelled %s' % setup_t[:300])
+        if 'Bell DC pension → locked-in RRSP or LIF' not in setup_t or 'does not move Bell pension money' not in setup_t: bad.append('case 22b: the Bell-to-LIF move row should read Not modelled %s' % setup_t[:300])
         # A confirmed date: both panels name the actual date, say the scenario depends on its own deposit and unlock, and never talk about the next January.
         for dtv in ('2020-01-01', '%d-06-15' % (CY0 + 3)):
             plan(dict(BELL, bellExitConfirmed='on', bellExitDate=dtv)); pg.evaluate("renderMoves()")

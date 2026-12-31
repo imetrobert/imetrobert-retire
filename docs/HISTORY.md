@@ -224,3 +224,18 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   (a RRIF, a LIF, an RLIF) now carries a "what is a ...?" link that shows that same glossary entry in place, over the page,
   with one tap to the whole glossary: the text lives once, on the Money step. Wording and help text only: no number, no rule
   and no field changed.
+- 2026-12-31 [Instinct]: account vocabulary, a comprehensive glossary, and jurisdiction tags (change file
+  account-terms-and-glossary-01). The locked-in account is now called a locked-in RRSP wherever the planner speaks: the account
+  picker and its card, the generated sentences ("Open your LIF, replacing your locked-in RRSP (now closed)", "opens no LIF and
+  keeps your locked-in RRSP locked"), the year-card and ledger labels, the RLIF destination option, the account-move timeline,
+  the summary and route text, the schedule and CSV headers (LIRA/LIF Draw becomes Locked-in Draw) and the technical details.
+  LIRA survives only where the account is Quebec money, which is its name there: the card's Quebec option, the Quebec route
+  rows, and the glossary line that says Quebec and Ontario call the same account a LIRA. New: the glossary under the account
+  picker now covers every account the planner knows, in four groups: registered savings and income accounts (RRSP, TFSA, FHSA,
+  RRIF, LIF, RLIF); locked-in and employer money (locked-in RRSP, Bell DC pension, defined-benefit pension including RREGOP,
+  DPSP, VRSP, PRPP); savings outside a registered plan (non-registered, FTQ fund, Fondaction, CRCD shares, annuity); and two
+  entries that are deliberately not accounts (QPP and OAS). Every entry states the locked-or-unlocked contrast first, then the
+  minimum and maximum rules and what unlocks what, and ends with a where-it-applies line checked against OSFI, Retraite Quebec
+  and FSRA Ontario. A plan line that opens an account he has never had carries a "what is a ...?" link that shows that same
+  entry in place, with one tap to the whole glossary. The two tests that pin the old wording move with it, in this same file.
+  Wording, labels and help text only: no number, no rule, no field and no calculation changed.

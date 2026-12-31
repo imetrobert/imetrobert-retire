@@ -119,7 +119,7 @@ with sync_playwright() as pw:
     # line; the line is still the first thing above the first card.
     chk(not r['hid'] and r['t'].startswith('What the planner chose:') and r['pos'] and r['head'] in ('results-head', 'results-nav-wrap'), 'the line sits first on Results, above the first card: %s' % r)
     chk(r['rrifAge'] is not None and ('opens your RRIF at age %d' % r['rrifAge']) in r['t'], 'it names the age the results open the RRIF: %s' % r)
-    chk('opens no LIF and keeps your LIRA locked' in r['t'] and 'does not use the 50% unlock' in r['t'] and 'starts QPP at ' in r['t'] and ' and OAS at ' in r['t'], 'it names the LIF, the unlock and the QPP and OAS ages: %s' % r['t'])
+    chk('opens no LIF and keeps your locked-in RRSP locked' in r['t'] and 'does not use the 50% unlock' in r['t'] and 'starts QPP at ' in r['t'] and ' and OAS at ' in r['t'], 'it names the LIF, the unlock and the QPP and OAS ages: %s' % r['t'])
     ages = pg.evaluate("[lastAuditMeta.chosenQppAge, lastAuditMeta.chosenOasAge]")
     chk(('starts QPP at %s and OAS at %s' % tuple(ages)) in r['t'], 'the ages are the ones the plan used: %s %s' % (ages, r['t']))
     r = chose(dict(base, optimizerMode='manual', qppStartAge=64, oasStartAge=67))

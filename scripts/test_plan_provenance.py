@@ -87,8 +87,8 @@ try:
         br.close()
     opens = [r for r in rows if re.match(r'^Open your (RRIF|LIF)', r['what']) or re.match(r'^Unlock .*unlocked RLIF', r['what'])]
     check(len(opens) > 0, 'the rendered plan has at least one open-account line (%d)' % len(opens))
-    TYPE = ['keeps the money invested', 'LIRA itself cannot pay out', 'one-time federal right']
-    REPLACE = ['replacing your RRSP (now closed)', 'replacing your LIRA (now closed)']
+    TYPE = ['keeps the money invested', 'locked-in RRSP itself cannot pay out', 'one-time federal right']
+    REPLACE = ['replacing your RRSP (now closed)', 'replacing your locked-in RRSP (now closed)']
     FRESH = 'Nothing closes here'
     YEAR = ['this year', 'turn 71', 'age-71 deadline', 'year of that deposit', 'following year']
     for o in opens:
