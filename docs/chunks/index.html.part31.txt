@@ -1,224 +1,233 @@
-[index.html lines 8953-9175; generated piece: copy FIND text from here; the change file names index.html]
-
-        // What this plan actually does, from its own run. The forecast first; then the provisional Bell scenario, which is
-        // the only place Bell money moves today, labelled as the assumption it is; then a plain "nothing unlocked".
-        const unlocked = run.rlifTransferAmount || 0, uAge = run.rlifTransferAge;
-        const xfersOf = r => (r && r.acctTransfers ? r.acctTransfers : []);
-        const prov = (p.bellProvOptIn === 'on' && typeof lastBellRuns !== 'undefined' && lastBellRuns && lastBellRuns.prov) ? lastBellRuns.prov : null;
-        const pAmt = prov ? (prov.rlifTransferAmount || 0) : 0, pAge = prov ? prov.rlifTransferAge : null;
-        const bellAtExit = run.bellFuture || 0;
-        const sumX = list => list.reduce((t, x) => t + (x.amount || 0), 0);
-        const destLabel = v => { const d = ACCT_RULES.routeDest(v); return d ? d.label : 'the account you named'; };
-        let mine = '';
-        if (unlocked > 0 && uAge) {
-            const toRlif = xfersOf(run).filter(x => x.kind === 'to-rlif');
-            const srcTxt = toRlif.length ? money(sumX(toRlif)) : money(bellAtExit || unlocked * 2);
-            mine = 'In this forecast the locked-in money (' + srcTxt + ') moves into its own federal RLIF and ' + money(unlocked) + ' comes out to ' + destLabel(p.bellProvOptIn === 'on' ? p.bellProvDest : p.rlifDest) + ' at age ' + uAge + '.';
-        } else if (pAmt > 0 && pAge) {
-            const toRlif = xfersOf(prov).filter(x => x.kind === 'to-rlif');
-            mine = lifRlifTag('asm') + 'The provisional Bell scenario models this: ' + money(toRlif.length ? sumX(toRlif) : pAmt * 2) + ' into its own federal RLIF and ' + money(pAmt) + ' out to ' + destLabel(p.bellProvDest) + ' at age ' + pAge + '. It is shown beside the forecast, never as the forecast, and it assumes Bell allows the direct RLIF transfer and that the first deposit and the unlock fall in the same year.';
-        } else if (run.routeSkipped && run.routeSkipped.reason) {
-            mine = 'No move is modelled: ' + run.routeSkipped.reason;
-        } else {
-            mine = 'No unlock is modelled in this plan: the locked-in money stays locked and pays out under the LIF or RLIF limits. Tick the one-time unlock in Step 2 to see it with your numbers.';
-        }
-        return '<div class="chart-card" id="lifRlifCard"><h3>Your LIF and RLIF moves, in order</h3>' +
-            '<p class="chart-note">Each line is tagged with what it rests on: what Bell confirmed by phone on December 30, 2026, a public federal rule, or an assumption this planner takes until Bell confirms it. The ladder is Bell\'s confirmed terms first, then the public rules, then the best guess, and the guess is always shown as a guess.</p>' +
-            '<ul style="margin:6px 0 4px 0; padding-left:18px; font-size:13px; color:#1e293b; list-style:none;">' + items.join('') + '</ul>' +
-            '<p class="chart-note" style="margin-top:8px;"><b>This plan:</b> ' + (mine.indexOf('<span') === 0 ? mine : bellEsc(mine)) + '</p>' +
-            '<p class="chart-note">Not advice: the rules above are public and Bell\'s terms are verbal. Confirm the direct-to-RLIF route, the fees and the deadlines with Bell or Desjardins before you sign anything. Public rules read on osfi-bsif.gc.ca: "Unlocking funds from a pension plan or from a locked-in retirement savings plan" (the 55-and-over one-time 50% row, the 60-day window, Form 2 spouse consent, the small-balance option) and "Unlocking from restricted life income funds" (the 50% is measured on the withdrawal date), plus the Pension Members\' Guide (the transfer options on leaving, and the spouse\'s Form 3.1 consent for a transfer).</p></div>';
-    }
-    function lifRlifRender(run, p) {
-        const box = document.getElementById('lifRlifCard');
-        if (!box) return;
-        const html = lifRlifMovesHtml(run, p);
-        box.innerHTML = html;
-        box.style.display = html ? '' : 'none';
-    }
-    // ---- Where the tax comes from, by type of payment (2026-12-30) ----
-    // Tax is charged on a person's total income, never on one kind of payment, so no line here is a tax the government
-    // levies on that money alone. This splits the tax the plan already paid in proportion to the taxable income each kind
-    // of money brought that year, using that year's own tax and taxable income. Nothing is re-simulated and nothing is
-    // reordered: a dollar from any of these sources carries the same share of the year's tax. TFSA money is left out
-    // because it brings no taxable income, and the OAS payback is kept apart because it is a benefit recovery.
-    function taxByPaymentParts(r, rules) {
-        const src = [
-            ['QPP / CPP', r.qppInc || r.cppInc || 0],
-            ['OAS', r.oasIncGross || 0],
-            ['Pension income', r.pensionInc || 0],
-            ['Other income', r.otherInc || 0],
-            ['RRSP and RRIF withdrawals', (r.rrspDraw || 0) + (r.rrifDraw || 0) + (r.rlifUnlockedDraw || 0)],
-            ['LIF / LIRA withdrawals', r.liraDraw || 0],
-            ['FTQ fund', r.ftqDraw || 0]
+[index.html lines 9151-9382; generated piece: copy FIND text from here; the change file names index.html]
+    function askAiText(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
+        const r0 = rows[0] || {}, k = v => Math.round((v || 0) / 1000) * 1000;
+        const bal = (r0.simRrsp || 0) + (r0.simLira || 0) + (r0.simNonReg || 0) + (r0.simFtq || 0) + (r0.simTfsa || 0) + (r0.simRlifUnlocked || 0) + (r0.simFedDcBal || r0.simBellBal || 0);
+        const tax = rows.reduce((t, r) => t + (r.taxPaid || 0), 0), claw = rows.reduce((t, r) => t + (r.clawback || 0), 0), gis = rows.reduce((t, r) => t + (r.gisInc || 0), 0);
+        const lines = [
+            'Province: ' + (qc ? 'Quebec' : 'Ontario') + (p.calcMode === 'couple' ? ', couple' : ', single'),
+            'Age today: ' + p.currentAge + (p.alreadyRetired ? ' (already retired)' : ', retiring at ' + p.targetAge) + ', plan to age ' + p.lifeExpectancy,
+            'Everyday spending goal after tax: about $' + k((r0.targetSpend || 0)).toLocaleString('en-CA') + ' a year (' + o.dollars + ')',
+            GOV + ' starts at ' + govAge + ', OAS starts at ' + oasAge,
+            'Savings at the start of retirement (rounded): about $' + k(bal).toLocaleString('en-CA'),
+            'Employer pension in the first year: about $' + k(r0.pensionInc).toLocaleString('en-CA') + ' a year',
+            'Result: ' + (o.shortAge ? 'money runs short at age ' + o.shortAge : 'the plan is funded to age ' + p.lifeExpectancy) + (o.mc ? ', ' + Math.round(o.mc.successRate * 100) + '% of ' + o.mc.trials + ' simulated markets fund it' : ''),
+            'Lifetime income tax about $' + k(tax).toLocaleString('en-CA') + ', OAS paid back about $' + k(claw).toLocaleString('en-CA') + (gis > 0 ? ', Guaranteed Income Supplement received about $' + k(gis).toLocaleString('en-CA') : ''),
+            'Left to family after tax at the end: about $' + k(o.estate).toLocaleString('en-CA')
         ];
-        const known = src.reduce((s, x) => s + x[1], 0);
-        const base = r.splitBase || 0;
-        if (base - known > 1) src.push(['Non-registered savings and other taxable income', base - known]);
-        // The rate comes from the income the lines actually cover, so a deduction that pulls taxable income below the
-        // sources listed (the age amount, for one) cannot make the lines add up to more tax than was paid.
-        const covered = Math.max(base, known);
-        const rate = covered > 0 ? (r.taxPaid || 0) / covered : 0;
-        return src.filter(x => x[1] > 1).map(x => ({ label: x[0], amount: x[1], tax: x[1] * rate }));
+        const ask = fr
+            ? 'Voici le résumé d’un plan de retraite fait avec un planificateur en ligne (Canada). Explique-le-moi en mots simples, dis-moi les 3 points à vérifier en priorité, et donne-moi 5 questions à poser à un planificateur financier. Ne donne pas de conseil de placement précis. Réponds en français.'
+            : 'Here is the summary of a retirement plan made with an online planner (Canada). Explain it to me in plain words, tell me the 3 things to check first, and give me 5 questions to ask a financial planner. Do not give specific investment advice.';
+        return ask + '\n\n' + lines.join('\n');
     }
-    function taxByPaymentHtml(rows, p, rules) {
-        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
-        if (!rs.length) return '';
-        const acc = {};
-        rs.forEach(r => taxByPaymentParts(r, rules).forEach(o => {
-            const a = acc[o.label] = acc[o.label] || { amount: 0, tax: 0 };
-            a.amount += o.amount; a.tax += o.tax;
-        }));
-        const items = Object.keys(acc).map(k => ({ label: k, amount: acc[k].amount, tax: acc[k].tax })).sort((a, b) => b.tax - a.tax);
-        const totTax = items.reduce((s, x) => s + x.tax, 0);
-        const totAmt = items.reduce((s, x) => s + x.amount, 0);
-        const claw = rs.reduce((s, r) => s + (r.clawback || 0), 0);
-        if (!items.length) return '';
-        const pc = v => totTax > 0 ? Math.round(v / totTax * 100) : 0;
-        const rateTxt = v => totAmt > 0 ? (v / totAmt * 100).toFixed(1) + '%' : '-';
-        return '<div class="chart-card" id="taxByPayment"><h3>Where your income tax comes from</h3>' +
-            '<p class="chart-note">Each kind of money you receive over the plan, and the share of your income tax it carries. Your tax is charged on your total income, not on one kind of payment, so this splits the tax you actually pay in proportion to the taxable income each kind brings: a dollar from any of them carries the same share. Over the whole plan that is ' + rateTxt(totTax) + ' of taxable income. TFSA withdrawals are left out because they bring none.</p>' +
-            '<table class="tax-by-type"><thead><tr><th>Type of payment</th><th>Received (taxable)</th><th>Income tax</th><th>Share of tax</th></tr></thead><tbody>' +
-            items.map(x => '<tr><td>' + x.label + '</td><td>' + fmtNum(x.amount) + '</td><td>' + fmtNum(x.tax) + '</td><td>' + pc(x.tax) + '%</td></tr>').join('') +
-            '<tr class="tot"><td>All income tax</td><td>' + fmtNum(totAmt) + '</td><td>' + fmtNum(totTax) + '</td><td>100%</td></tr>' +
-            (claw > 0.5 ? '<tr class="claw"><td>OAS paid back (a benefit recovery, not income tax)</td><td></td><td>' + fmtNum(claw) + '</td><td></td></tr>' : '') +
-            '</tbody></table>' +
-            '<p class="chart-note">In a couple, each person\'s own return is counted on its own.</p></div>';
+    function askAiHtml(rows, p, govAge, oasAge, o) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        window._askAiText = askAiText(rows, p, govAge, oasAge, o);
+        return '<div class="chart-card" id="askAi"><h3>' + (fr ? 'Demander à une IA d’expliquer mon plan' : 'Ask an AI to explain my plan') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Copie un résumé sans nom, sans numéro de compte et avec des montants arrondis. Collez-le dans ChatGPT, Claude, Gemini ou une autre IA. Cette page n’envoie rien.' : 'Copies a summary with no names, no account numbers and rounded amounts. Paste it into ChatGPT, Claude, Gemini or any AI chat. This page sends nothing anywhere.') + '</p>' +
+            '<button type="button" class="save-btn" onclick="askAiCopy(this)">' + (fr ? '📋 Copier le résumé et la question' : '📋 Copy the summary and question') + '</button>' +
+            '<details style="margin-top:8px"><summary>' + (fr ? 'Voir le texte' : 'Show the text') + '</summary><pre style="white-space:pre-wrap;font-size:12px">' + window._askAiText.replace(/</g, '&lt;') + '</pre></details></div>';
     }
-    // Bar chart for the results top: one stacked bar per year, one colour per account you withdraw from that year,
-    // the year's total above the bar. Wider than the screen on purpose: it scrolls sideways (bars keep a readable width).
-    const WD_COLORS = { rrsp: '#2563eb', rrif: '#1e3a8a', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
-    function withdrawChartSvg(list, ACCS, PA, OA, pn) {
+    function askAiCopy(btn) {
+        const t = window._askAiText || '', fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const done = () => { btn.textContent = fr ? '✓ Copié : collez-le dans votre IA' : '✓ Copied: paste it into your AI chat'; };
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(done, () => { prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t); });
+        else prompt(fr ? 'Copiez ce texte :' : 'Copy this text:', t);
+    }
+    // ---- What your heirs receive (2026-12-01): the plan's estate at the end, the tax at death (registered accounts
+    // are taxed as income on the final return), and the probate cost by province. Ontario's estate administration
+    // tax is 1.5% of the estate's value above $50,000 (nothing on the first $50,000), only on assets that pass through
+    // the will: accounts with a named beneficiary and jointly owned property usually do not. Quebec: a notarial will
+    // needs no probate; other wills need a court verification with a fixed fee.
+    function estateCardHtml(te, estate, dollars) {
+        if (!te) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const qc = 'qcBpa' in getDefaultTaxRules(), m = v => fmtCompact(Math.max(0, v || 0));
+        const real = estate === te.afterTaxEstateToday, gross = real ? te.portfolioAtEndToday : te.portfolioAtEnd, tax = real ? te.taxAtDeathToday : te.taxAtDeath;
+        const eat = Math.max(0, (gross - tax) - 50000) * 0.015;
+        const row = (l, v) => '<div class="yp-row"><span>' + l + '</span><b>' + v + '</b></div>';
+        const probate = qc
+            ? (fr ? 'Au Québec, un testament notarié n’a pas besoin d’être vérifié par le tribunal. Un testament olographe ou devant témoins doit l’être (frais fixes, pas un pourcentage de la succession).'
+                  : 'In Quebec, a notarial will needs no probate. A handwritten or witnessed will must be verified by the court (a fixed fee, not a percentage of the estate).')
+            : 'Ontario estate administration tax (probate): about ' + m(eat) + ' if everything passed through the will (1.5% above $50,000). Naming a beneficiary on your RRSP/RRIF and TFSA, or a successor holder on the TFSA, usually keeps those accounts out of it.';
+        return '<div class="chart-card" id="estateCard"><h3>' + (fr ? 'Ce que vos héritiers reçoivent' : 'What your heirs receive') + '</h3>' +
+            row(fr ? 'Épargne à la fin du plan (âge ' + te.age + ')' : 'Savings at the end of the plan (age ' + te.age + ')', m(gross)) +
+            row(fr ? 'Impôt au décès (REER/FERR/FRV imposés comme revenu)' : 'Tax at death (RRSP/RRIF/LIF taxed as income)', '−' + m(tax)) +
+            row(fr ? 'Reste à la famille' : 'Left to family', m(estate)) +
+            '<p class="chart-note">' + probate + (fr ? ' Montants en ' : ' Amounts in ') + dollars + '. ' + (fr ? 'La maison et les biens hors du plan ne sont pas inclus.' : 'Your home and anything outside the plan are not included.') + '</p></div>';
+    }
+    const CARE = { verified: '2026', drugPremiumMax: 789, drugOutOfPocketMax: 1263, homeRate: 0.39, homeMax: 19500, homeMaxCouple: 39000, homeThresh: 71010, homeRed: 0.03, homeAge: 70 };   // RAMQ July 2026; Revenu Québec line 458
+    // ---- Health and care costs, and credits to claim (2026-12-01). Display only: these do not change the plan's
+    // spending. The home-care calculator uses this plan's projected income at 70. Figures in CARE, update yearly
+    // with the tax rules (hub docs/JANUARY-CHECKLIST.md).
+    // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
+    // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
+    // Every section of the results opens closed (2026-12-30): the page reads as a list of headings, and a heading
+    // opens on a tap or when the section menu jumps to it, which keeps a long plan from looking crowded.
+    // The household panel keeps its contents usable without a tap: it is a working form (person tabs, spending split,
+    // who-pays list), not a section to read. Every other results section starts folded.
+    const CC_STATE = {}, CC_OPEN_BY_DEFAULT = ['hhPanel'];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            head.addEventListener('click', flip);
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
+
+    function careCredit(cost, income, couple) {
+        const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
+        return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
+    }
+    function careCardHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, qc = 'qcBpa' in getDefaultTaxRules();
+        const r70 = rows.find(r => r.age === CARE.homeAge) || rows[rows.length - 1] || {};
+        const inc70 = (r70.splitBase || 0) / (r70.inflationIndex || 1);
+        window._careInc = inc70; window._careCouple = p.calcMode === 'couple';
+        const money = v => '$' + Math.round(v).toLocaleString('en-CA');
+        const drug = qc
+            ? (fr ? '<b>Assurance médicaments (RAMQ), dès 65 ans :</b> une prime annuelle payée avec votre déclaration, jusqu’à ' + money(CARE.drugPremiumMax) + ' par personne (moins si votre revenu est faible), plus au maximum ' + money(CARE.drugOutOfPocketMax) + ' par année à la pharmacie (franchise et coassurance). Prévoyez-le dans vos dépenses courantes si vous prenez des médicaments.'
+                  : '<b>Drug insurance (RAMQ), from 65:</b> a yearly premium paid with your tax return, up to ' + money(CARE.drugPremiumMax) + ' per person (less at low income), plus at most ' + money(CARE.drugOutOfPocketMax) + ' a year at the pharmacy (deductible and co-insurance). Include it in your everyday spending if you take medication.')
+            : '<b>Ontario Drug Benefit, from 65:</b> a $100 yearly deductible, then up to $6.11 per prescription. With a low income, apply to the Seniors Co-Payment Program: no deductible and $2 per prescription (ontario.ca/seniorscopayment).';
+        const home = qc
+            ? (fr ? '<b>Crédit pour maintien à domicile des aînés, dès 70 ans :</b> Revenu Québec rembourse ' + Math.round(CARE.homeRate * 100) + ' % des services d’aide à domicile (ménage, repas, soins, une partie du loyer en résidence pour aînés), jusqu’à ' + money(CARE.homeMax) + ' de dépenses par année (personne autonome seule), réduit au-delà de ' + money(CARE.homeThresh) + ' de revenu familial.'
+                  : '<b>Home-support credit for seniors, from 70:</b> Revenu Québec pays back ' + Math.round(CARE.homeRate * 100) + '% of home-support services (housekeeping, meals, care, part of a seniors\' residence rent), on up to ' + money(CARE.homeMax) + ' of costs a year (independent senior living alone), reduced above ' + money(CARE.homeThresh) + ' of family income.')
+            : '<b>Seniors Care at Home Tax Credit, from 70:</b> Ontario pays back 25% of eligible medical expenses (attendant care, hearing aids, mobility devices and more) up to $6,000 a year, so up to $1,500, reduced by 5% of family income over $35,000.';
+        const extra = qc
+            ? (fr ? '<b>Si vous travaillez après le début de votre rente :</b> vous cotisez encore au RRQ et chaque année de travail ajoute un supplément à votre rente.'
+                  : '<b>If you work after your pension starts:</b> you keep contributing to the QPP, and each year of work adds a supplement to your pension.')
+            : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
+        return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
+            '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
+            careResultHtml(p, inc70, fr) +
+            '<p class="chart-note">' + extra + '</p>' +
+            '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
+    }
+    // Credit worked out from the optional Step 2 field careCostAnnual (no input on the results page).
+    function careResultHtml(p, inc70, fr) {
+        const cost = Math.max(0, parseFloat(p.careCostAnnual) || 0), money = v => '$' + Math.round(v).toLocaleString('en-CA');
+        if (!(cost > 0)) return '<p class="chart-note"><span>' + (fr ? 'Pour voir le crédit estimé, entrez vos coûts prévus de soins à domicile à l’étape 2 (Argent), carte « Coûts de santé et de soins ».' : 'To see your estimated credit, enter your expected care costs in Step 2 (Money), card "Health and care costs".') + '</span></p>';
+        const cr = careCredit(cost, inc70 || 0, p.calcMode === 'couple');
+        return '<p class="chart-note" id="careOut"><b>' + (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + money(cr) + (fr ? ' par année' : ' a year') + '</b> ' +
+            (fr ? 'sur ' + money(cost) + ' de coûts par année dès 70 ans, selon le revenu de ce plan à 70 ans (' + money(inc70) + ', dollars d’aujourd’hui). Remboursé même si vous ne payez pas d’impôt.'
+                : 'on ' + money(cost) + ' of costs a year from 70, using this plan\'s income at 70 (' + money(inc70) + ', today\'s dollars). Paid even if you owe no tax.') + '</p>';
+    }
+    // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
+    // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
+    const OAS_FULL_MONTHLY = 762.50;
+    function oasPartial(years) { const y = Math.floor(Number(years) || 0); return y < 10 ? 0 : Math.round(OAS_FULL_MONTHLY * Math.min(y, 40) / 40 * 100) / 100; }
+    function oasFromYears() {
+        const y = document.getElementById('oasYearsCanada').value;
+        if (y === '' || y == null) return;
+        document.getElementById('oasMonthlyAmt').value = oasPartial(y).toFixed(2);
+    }
+    function planSummaryHtml(rows, p, PA, OA, shortAge) {
+        const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RLIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+        const has = v => Math.round(v || 0) !== 0;
+        const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
         if (!list.length) return '';
-        // Solid lines where the government pensions start (they pay part of the spending, so withdrawals drop after them)
-        const startLine = (age) => { const i = list.findIndex(r => r.age === Math.round(age)); return i > 0 ? i : -1; };
-        const iQ = startLine(PA), iO = startLine(OA);
-        const marks = [];
-        if (iQ > 0 && iQ === iO) marks.push({ i: iQ, label: pn + ' + OAS start' });
-        else { if (iQ > 0) marks.push({ i: iQ, label: pn + ' starts' }); if (iO > 0) marks.push({ i: iO, label: 'OAS starts' }); }
-        marks.sort((m1, m2) => m1.i - m2.i);
-        const BW = 30, GAP = 5, padL = 6, padR = 6, padT = marks.length ? 44 : 24, padB = 22, H = 190;
-        const n = list.length, W = padL + padR + n * BW + (n - 1) * GAP;
-        const totals = list.map(r => ACCS.reduce((t, a) => t + Math.max(0, r[a[2]] || 0), 0));
-        const maxV = Math.max.apply(null, totals.concat([1]));
-        const plotH = H - padT - padB;
-        const used = ACCS.filter(a => list.some(r => Math.round(r[a[2]] || 0) > 0));
-        let bars = '';
-        list.forEach((r, i) => {
-            const x = padL + i * (BW + GAP);
-            let yBase = H - padB;
-            used.forEach(a => {
-                const v = Math.max(0, r[a[2]] || 0);
-                if (Math.round(v) <= 0) return;
-                const hh = Math.max(1, plotH * v / maxV);
-                yBase -= hh;
-                bars += '<rect x="' + x + '" y="' + yBase.toFixed(1) + '" width="' + BW + '" height="' + hh.toFixed(1) + '" fill="' + WD_COLORS[a[0]] + '"><title>' + a[1] + ': ' + fmtNum(v) + '</title></rect>';
-            });
-            bars += '<rect class="wd-hit" x="' + (x - GAP / 2) + '" y="0" width="' + (BW + GAP) + '" height="' + H + '" fill="transparent" style="cursor:pointer" role="button" tabindex="0" aria-label="Age ' + r.age + ': show the details" onclick="goToYear(' + Math.round(r.age) + ')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();goToYear(' + Math.round(r.age) + ')}"/>' +
-                '<text class="wd-total" x="' + (x + BW / 2) + '" y="' + (yBase - 5).toFixed(1) + '" font-size="10" font-weight="700" fill="#1e293b" text-anchor="middle">' + (totals[i] > 0 ? fmtCompact(totals[i]) : '–') + '</text>' +
-                '<text x="' + (x + BW / 2) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="middle">' + r.age + '</text>';
-        });
-        marks.forEach((m, k) => {
-            const lx = padL + m.i * (BW + GAP) - GAP / 2;
-            const near = lx > W - 110;
-            bars += '<line x1="' + lx + '" y1="' + (k % 2 ? 30 : 16) + '" x2="' + lx + '" y2="' + (H - padB) + '" stroke="#0f172a" stroke-width="2"/>' +
-                '<text x="' + (near ? lx - 4 : lx + 4) + '" y="' + (k % 2 ? 38 : 24) + '" font-size="10" font-weight="700" fill="#0f172a" text-anchor="' + (near ? 'end' : 'start') + '">' + m.label + '</text>';
-        });
-        const legend = used.map(a => '<span class="wd-key"><i style="background:' + WD_COLORS[a[0]] + '"></i><span>' + a[1] + '</span></span>').join('');
-        return '<div class="wd-chart"><div class="wd-scroll"><svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Withdrawals by account for each year of the plan, ages ' + list[0].age + ' to ' + list[n - 1].age + '">' +
-            '<line x1="0" y1="' + (H - padB) + '" x2="' + W + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' + bars + '</svg></div>' +
-            '<div class="wd-legend">' + legend + '</div><div class="ps-note">Each bar is one year (the age is under it): what you take out, by account. The amount above each bar is the total for that year. Tap a bar to jump to that year’s details. Swipe sideways to see every year.</div>' + (marks.length ? '<div class="ps-note">The solid lines show when QPP and OAS start: after that, these pensions pay part of your spending, so your accounts pay less.</div>' : '') + '</div>';
+        let h = '<div class="plan-sum"><h3>Your plan in a few lines</h3>' + withdrawChartSvg(list, ACCS, PA, OA, 'QPP');
+        const tfsaUsed = list.find(r => has(r.tfsaDraw));
+        if (tfsaUsed) h += '<p class="ps-note">Your TFSA is used from age ' + tfsaUsed.age + '.</p>';
+        else if (has(list[0].simTfsa)) h += '<p class="ps-note">Your TFSA is not used: it keeps growing tax-free and is left to your family.</p>';
+        h += hsCardNote(list.find(r => r.homeSaleNet > 0), true);
+        h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
+        if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
+        return h + '</div>';
     }
 
-    // Plain-words summary of the plan at the top of the results (accounts used by age range, TFSA, government pensions).
-    // ---- Your retirement calendar (2026-12-01): dated reminders built from this plan, plus a .ics file that adds
-    // them to the phone's calendar. Years come from today's age (the plan has no birth date), so each reminder is
-    // placed early in the right year. Reminders already in the past are left out.
-    function retCalendarItems(p, govAge, oasAge) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const T = (en, f) => fr ? f : en;
-        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? T('QPP', 'RRQ') : 'CPP', OAS = T('OAS', 'PSV');
-        const now = new Date().getFullYear(), born = now - (parseInt(p.currentAge, 10) || 0), out = [];
-        const add = (year, month, title, text) => { if (year >= now) out.push({ year: year, month: month, title: title, text: text }); };
-        const govSite = qc ? T('Retraite Québec, My Account', 'Retraite Québec, Mon dossier') : 'My Service Canada Account';
-        if (!p.alreadyRetired && p.targetAge) add(born + (+p.targetAge), 1, T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
-            T('About 3 months before you retire at ' + p.targetAge + ': ask for your pension options and the forms.', 'Environ 3 mois avant votre retraite à ' + p.targetAge + ' ans : demandez vos options de rente et les formulaires.'));
-        add(born + govAge - 1, 6, T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
-            T('Apply 6 to 12 months before it starts at age ' + govAge + ' (' + govSite + ').', 'Faites la demande 6 à 12 mois avant le début à ' + govAge + ' ans (' + govSite + ').'));
-        add(born + 64, 6, T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
-            T('Service Canada usually enrols you automatically and writes the month after you turn 64. No letter? Apply online.', 'Service Canada vous inscrit habituellement d’office et vous écrit le mois suivant vos 64 ans. Pas de lettre? Faites la demande en ligne.') +
-            (oasAge > 65 ? T(' Your plan starts ' + OAS + ' at ' + oasAge + ': tell them you want to defer it.', ' Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans : indiquez que vous voulez la reporter.') : ''));
-        if (oasAge > 65) add(born + oasAge - 1, 6, T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
-        add(born + 65, 2, T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
-            T('If your income is low, GIS is paid with ' + OAS + '. File your tax return every year by April 30 so it is calculated.', 'Si votre revenu est faible, le SRG est versé avec la ' + OAS + '. Produisez votre déclaration chaque année avant le 30 avril pour qu’il soit calculé.'));
-        if (p.calcMode === 'couple' && p.spouseAge) {
-            const sb = now - (parseInt(p.spouseAge, 10) || 0), sg = parseInt(p.spouseQppStartAge || p.spouseCppStartAge, 10) || 65;
-            add(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
-            add(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
-        }
-        add(born + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
-        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) add(born + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
-        out.sort((a, b) => a.year - b.year || a.month - b.month);
-        return out;
+    // ---- Optional sale of the family home during retirement (Step 1 question homeSaleDecl, Step 2 card homeSaleCard) ----
+    // Saved as homeSaleMode (no / downsize / rent), homeSaleAge, homeSalePrice, homeSaleCostPct, homeSaleOwing, homeSaleNewPrice, homeSaleBuyPct,
+    // homeSaleSaved, homeSaleNewCost, homeSaleDest (tfsa / nonreg). Prices are in today's dollars and rise with the inflation index.
+    function hsActive(p) { return !!p && (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent'); }
+    function hsAgeEff(p) { return Math.max(Math.round(p.targetAge || 0), Math.round(parseFloat(p.homeSaleAge) || 0)); }
+    function hsNum(v) { return Math.max(0, parseFloat(v) || 0); }
+    function hsNetProceeds(p, idx) {   // net money to invest, in the sale year's dollars (never below 0)
+        const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
+        const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
+        return Math.max(0, sell - buy);
     }
-    function retCalendarHtml(p, govAge, oasAge) {
-        const items = retCalendarItems(p, +govAge || 65, +oasAge || 65);
-        if (!items.length) return '';
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const mon = fr ? ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-        window._retCal = items;
-        return '<div class="chart-card" id="retCalendar"><h3>' + (fr ? 'Votre calendrier de retraite' : 'Your retirement calendar') + '</h3>' +
-            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont approximatives (le mois exact dépend de votre date de naissance).' : 'The steps not to miss, taken from this plan. Dates are approximate (the exact month depends on your birthday).') + '</p>' +
-            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + mon[i.month - 1] + ' ' + i.year + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
-            '<button type="button" class="save-btn" onclick="retCalendarIcs()">' + (fr ? '📅 Ajouter à mon calendrier' : '📅 Add these to my calendar') + '</button></div>';
+    function hsCostDelta(p, age, idx) {   // change in yearly spending from the sale year on (+ means you spend more)
+        if (!hsActive(p) || age < hsAgeEff(p)) return 0;
+        return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
     }
-    function retCalendarIcs() {
-        const items = window._retCal || [];
-        const esc = t => String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n');
-        const pad = n => String(n).padStart(2, '0'), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
-            'DTSTART;VALUE=DATE:' + i.year + pad(i.month) + '01', 'DTEND;VALUE=DATE:' + i.year + pad(i.month) + '02',
-            'SUMMARY:' + esc(i.title), 'DESCRIPTION:' + esc(i.text), 'END:VEVENT'].join('\r\n'));
-        const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI with Robert//Retirement planner//EN', 'CALSCALE:GREGORIAN'].concat(ev, ['END:VCALENDAR']).join('\r\n');
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
-        a.download = 'retirement-calendar.ics';
-        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
+    function hsProfile() {
+        const g = id => document.getElementById(id);
+        if (!g('homeSaleDecl')) return {};
+        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
+            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
+            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'auto' ? 'auto' : (g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa') };
     }
-    // ---- Guaranteed vs market income (2026-12-01): each year's income split into money paid for life (government
-    // pensions, OAS after clawback, employer pensions, GIS) and money taken from savings, as stacked bars.
-    function incomeMixParts(r) {
-        const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
-        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
-        return { life: life, sav: sav, other: r.otherInc || 0 };
+    function hsLoad(p) {   // called by populateFormRaw
+        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
+        p = p || {};
+        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
+        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
+        set('homeSaleAge', 'homeSaleAge', 75); set('homeSalePrice', 'homeSalePrice', 700000); set('homeSaleCostPct', 'homeSaleCostPct', 5);
+        set('homeSaleOwing', 'homeSaleOwing', 0); set('homeSaleNewPrice', 'homeSaleNewPrice', 450000); set('homeSaleBuyPct', 'homeSaleBuyPct', 3);
+        set('homeSaleSaved', 'homeSaleSaved', 0); set('homeSaleNewCost', 'homeSaleNewCost', 0);
+        g('homeSaleDest').value = p.homeSaleDest === 'nonreg' ? 'nonreg' : 'tfsa';
+        hsUi();
     }
-    function incomeMixHtml(rows, p) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
-        if (!rs.length) return '';
-        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
-        const maxV = Math.max.apply(null, tot.concat([1]));
-        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
-        const y = v => (H - padB - padT) * v / maxV;
-        let bars = '';
-        rs.forEach((r, i) => {
-            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
-            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
-                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
-                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
-        });
-        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
-        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
-        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
-        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
-        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
-            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
-            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
-            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
-            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
-            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
-            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
-            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
+    function hsMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
+    function hsSummary() {
+        const m = hsMode(); if (m === 'no') return '';
+        const p = hsProfile(); return 'Age ' + hsAgeEff(Object.assign({ targetAge: 0 }, p)) + ' · ' + hsMoney(hsNetProceeds(p, 1)) + ' to invest';
     }
-
-    // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
-    // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
+    function hsUi(opened) {
+        const card = document.getElementById('homeSaleCard'); if (!card) return;
+        const m = hsMode();
+        card.style.display = m === 'no' ? 'none' : '';
+        if (m !== 'no' && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
+        document.getElementById('hsDownRows').style.display = m === 'downsize' ? '' : 'none';
+        const pv = document.getElementById('hsPreview');
+        if (m !== 'no') {
+            const p = hsProfile(), net = hsNetProceeds(p, 1), d = hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved);
+            pv.innerHTML = '<span>Left to invest after the sale (today\'s dollars):</span> <b>' + hsMoney(net) + '</b><br><span>Change in your yearly spending (today\'s dollars):</span> <b>' + (d < 0 ? '−' : '+') + hsMoney(Math.abs(d)) + '</b>';
+        } else pv.innerHTML = '';
+        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function hsCardNote(r, summary) {
+        if (!r || !(r.homeSaleNet > 0)) return '';
+        const body = '<span>Home sale at age ' + r.age + ':</span> <b>' + fmtNum(r.homeSaleNet) + '</b> <span>is invested.</span>' +
+            (r.homeSaleTfsa > 0 ? ' <span>TFSA</span> <b>' + fmtNum(r.homeSaleTfsa) + '</b>' : '') +
+            (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
+        return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
+    }
