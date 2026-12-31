@@ -1,4 +1,4 @@
-[index.html lines 3979-4362; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3967-4341; generated piece: copy FIND text from here; the change file names index.html]
 
         document.getElementById('qppMonthlyAmt').value = p.qppMonthlyAmt ?? 1000;
         document.getElementById('oasMonthlyAmt').value = p.oasMonthlyAmt ?? 762.50;
@@ -154,6 +154,17 @@
         document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
     }
 
+    // The unlock route lives in the Federal RLIF card, and it must be reachable without declaring that you already hold one
+    // (2026-12-30): the card shows when you hold one OR when there is money the route could move, which is a Bell DC balance
+    // or a federal LIRA. The picker tick keeps its real meaning: "I hold one today".
+    function rlifCardReachable() {
+        const card = document.getElementById('rlifCard');
+        if (!card) return;
+        const pick = document.getElementById('pickRlif');
+        const num = id => parseFloat((document.getElementById(id) || {}).value) || 0;
+        const jur = (document.getElementById('liraJurisdiction') || {}).value || '';
+        card.style.display = (pick && pick.checked) ? '' : 'none';   // the Money page lists what you hold today, nothing else
+    }
     function toggleRlifBlock() {
         const jurisdiction = document.getElementById('liraJurisdiction').value;
         // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
@@ -164,6 +175,7 @@
             document.getElementById('rlifUnlockEnabled').checked = false;
             toggleRlifFields();
         }
+        try { rlifCardReachable(); } catch (e) { /* the card is still loading */ }
     }
 
     // Profile-to-form handoff for the three route dates. A date input silently empties a value it cannot hold (an impossible date such as Feb 31 from an import or an old save),
@@ -198,13 +210,25 @@
     function bellIllusUi() {
         const g = id => document.getElementById(id);
         if (!g('bellProvAvail')) return;
-        const p = { rlifUnlockEnabled: g('rlifUnlockEnabled').checked, bellExitConfirmed: g('bellExitConfirmed').checked ? 'on' : '', bellExitDate: getDateField('bellExitDate'),
+        const p = { rlifUnlockEnabled: g('rlifUnlockEnabled').checked, bellExitConfirmed: RLIF_CARRIED.bellExitConfirmed, bellExitDate: RLIF_CARRIED.bellExitDate,
             bellDcBalance: parseFloat(g('bellDcBalance').value) || 0, contribBellDc: parseFloat(g('contribBellDc').value) || 0,
             targetAge: parseFloat((g('targetAge') || {}).value) || 65, currentAge: parseFloat((g('currentAge') || {}).value) || 55 };
         const a = bellProvAvailable(p);
         g('bellProvAvail').textContent = a.why;
         g('bellProvOptIn').disabled = !a.ok;
         g('bellProvDest').disabled = !a.ok;
+        // The RLIF card shows the dates the planner will use, instead of asking for them.
+        const pd = g('rlifProposedDates');
+        const srcSel = g('rlifSrc');
+        if (pd && srcSel && srcSel.value !== 'bell') {
+            pd.innerHTML = 'Choose <b>Bell DC pension</b> as the source above and name the account that receives the unlocked money, and the planner shows the dates it will use. It asks you for nothing.';
+        } else if (pd) {
+            const prop = bellRouteProposal({ currentAge: p.currentAge, targetAge: p.targetAge, calcMode: (g('calcMode') || {}).value || 'single', hhSpouse: (typeof HH !== 'undefined' && HH && HH.spouse) || null,
+                bellPlannedExitYear: (g('bellPlannedExitYear') || {}).value || '' });
+            pd.innerHTML = '<b>Dates the planner will use</b> (it works them out from the rules, so you are not asked): leave Bell <b>' + prop.exit + '</b>, into its own federal RLIF on <b>' + prop.deposit +
+                '</b>, one-time 50% unlock on <b>' + prop.unlock + '</b> at age ' + prop.age + ', inside the federal 60-day window. The earliest is the calendar year you turn 55. ' +
+                (prop.spouse === 'yes' ? 'Your spouse or partner\'s signed consent is required before the unlock.' : 'No spouse or partner is set up in your household, so no consent is modelled.');
+        }
     }
 
     function updateProgress() {
@@ -350,36 +374,3 @@
         warn.push('Past swings are not a promise: this is what these funds have done, not a forecast.');
         h += warn.map(w => '<div style="color:#a16207; margin-top:4px;">⚠ ' + escHtml(w) + '</div>').join('');
         st.innerHTML = h;
-
-        const yrs = ps.calendarYears || [];
-        let t = '';
-        if (yrs.length) {
-            t += '<table style="border-collapse:collapse; width:100%; max-width:300px;">';
-            yrs.forEach(y => {
-                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + y.year + '</td><td style="padding:2px 6px; text-align:right; font-variant-numeric:tabular-nums; color:' +
-                    (y.returnPct < 0 ? '#b91c1c' : '#047857') + ';">' + (y.returnPct >= 0 ? '+' : '') + y.returnPct + '%</td></tr>';
-            });
-            t += '</table>';
-            const ex = [];
-            if (ps.meanAnnualPct != null) ex.push('average ' + (ps.meanAnnualPct >= 0 ? '+' : '') + ps.meanAnnualPct + '%/yr');
-            if (ps.geoAnnualPct != null) ex.push('compound ' + (ps.geoAnnualPct >= 0 ? '+' : '') + ps.geoAnnualPct + '%/yr');
-            if (ps.worst12mPct != null) ex.push('worst 12 months ' + ps.worst12mPct + '%');
-            if (ex.length) t += '<div style="margin-top:4px; color:#475569;">' + ex.join(' · ') + '</div>';
-            t += '<div style="margin-top:4px; color:#64748b;">Full calendar years only, for the funds you hold today. This is the history behind the number, not the return the planner assumes — that is the Base Average Return above.</div>';
-        } else {
-            t = '<span style="color:#64748b;">Not enough full calendar years of history yet.</span>';
-        }
-        // What stands in for what, and what could not be measured at all — nothing about the number is hidden.
-        if ((ps.proxied || []).length) {
-            t += '<div style="margin-top:8px; font-weight:600;">Funds measured through a stand-in ETF</div><table style="border-collapse:collapse; width:100%;">';
-            ps.proxied.forEach(x => {
-                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + escHtml(x.name) + '</td><td style="padding:2px 6px; white-space:nowrap;">→ ' + escHtml(x.proxy) +
-                    (x.sharePct !== null ? '</td><td style="padding:2px 6px; text-align:right;">' + x.sharePct + '%' : '</td><td></td>') + '</td></tr>';
-            });
-            t += '</table>';
-        }
-        if ((ps.unmeasured || []).length) {
-            t += '<div style="margin-top:8px; font-weight:600;">Not measured</div>' + ps.unmeasured.map(u => '<div style="color:#475569;">• ' + escHtml(u) + '</div>').join('');
-        }
-        body.innerHTML = t;
-    }

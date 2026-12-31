@@ -1,4 +1,27 @@
-[index.html lines 4696-4979; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4685-4964; generated piece: copy FIND text from here; the change file names index.html]
+
+    function balRender() {
+        BAL_ACCTS.forEach(a => {
+            const el = document.getElementById(a.id);
+            if (!el) return;
+            let line = document.getElementById('balDate_' + a.id);
+            if (!line) { line = document.createElement('div'); line.id = 'balDate_' + a.id; line.className = 'bal-date'; line.style.cssText = 'font-size:12px;margin:2px 0 6px;'; el.insertAdjacentElement('afterend', line); }
+            const d = BAL.dates[a.id], v = balVal(a.id);
+            if (!balOn() || (!d && !(v > 0))) { line.textContent = ''; return; }
+            if (!d) { line.style.color = '#64748b'; line.innerHTML = '<span>No update date yet. It is set when you change this figure or import it.</span>'; return; }
+            const days = balDays(d, balIso()), old = days > BAL_STALE_DAYS && v > 0;
+            line.style.color = old ? '#b45309' : '#64748b';
+            line.innerHTML = '<span>Balance updated</span> <span>' + balDateText(d) + '</span>' + (old ? ' <span>(over a year ago, please refresh from your statement)</span>' : '');
+        });
+        document.querySelectorAll('.balBox').forEach(b => {
+            const res = b.id === 'balBoxResults', prev = b.querySelector('details.bal-det');
+            b.innerHTML = balPanelHtml(res ? 'results' : 'step2');
+            // keep the box open if the person opened it, unless the status just changed
+            const now = b.querySelector('details.bal-det');
+            if (prev && now && prev.open && prev.dataset.due === now.dataset.due) now.open = true;
+        });
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
 
     function editProfile() { showStep(1); }
 
@@ -50,7 +73,7 @@
             bellDcBalance: parseFloat(document.getElementById('bellDcBalance').value) || 0,
             contribBellDc: parseFloat(document.getElementById('contribBellDc').value) || 0,
             lifMaxPct: parseFloat(document.getElementById('lifMaxPct').value) || 0,
-            rlifUnlockEnabled: document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0),
+            rlifUnlockEnabled: bellMoveOutOn() || (document.getElementById('rlifUnlockEnabled').checked && (document.getElementById('liraJurisdiction').value === 'federal' || (parseFloat(document.getElementById('bellDcBalance').value) || 0) > 0)),
             rlifUnlockAgeEntered: parseFloat(document.getElementById('rlifUnlockAge').value) || 65,
             rlifUnlockAge: Math.max(55, parseFloat(document.getElementById('rlifUnlockAge').value) || 65, document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0)),
             rlifUnlockPct: Math.min(50, Math.max(0, parseFloat(document.getElementById('rlifUnlockPct').value) || 0)),
@@ -153,17 +176,18 @@
             rrifOpenYear: parseInt(document.getElementById('rrifOpenYear').value, 10) || 0,
             workIncomeAmt: (document.getElementById('workIncomeAmt').value === '') ? null : Math.max(0, parseFloat(document.getElementById('workIncomeAmt').value) || 0),
             lifOpenAge: parseFloat(document.getElementById('lifOpenAge').value) || 0,
-            rlifDest: document.getElementById('rlifDest').value,
-            rlifSrc: document.getElementById('rlifSrc').value || '',
+            rlifDest: EXPLICIT_RLIF_DEST || bellDestVal(),
+            rlifSrc: bellMoveOutOn() ? 'bell' : (document.getElementById('rlifSrc').value || ''),
             rlifOpenYear: (document.getElementById('rlifOpenYear').value === '') ? '' : (parseInt(document.getElementById('rlifOpenYear').value, 10) || ''),
             rlifOpenBal: (document.getElementById('rlifOpenBal').value === '') ? 0 : Math.max(0, parseFloat(document.getElementById('rlifOpenBal').value) || 0),
             rlifPriorUnlock: document.getElementById('rlifPriorUnlock').checked ? 'on' : '',
             rlifHasSpouse: document.getElementById('rlifHasSpouse').value || '',
             rlifSpouseAttest: document.getElementById('rlifSpouseAttest').checked ? 'yes' : '',
-            rlifDepositDate: getDateField('rlifDepositDate'),
-            rlifUnlockDate: getDateField('rlifUnlockDate'),
-            bellExitConfirmed: document.getElementById('bellExitConfirmed').checked ? 'on' : '',
-            bellExitDate: getDateField('bellExitDate'),
+            rlifDepositDate: RLIF_CARRIED.rlifDepositDate,
+            rlifUnlockDate: RLIF_CARRIED.rlifUnlockDate,
+            bellExitConfirmed: RLIF_CARRIED.bellExitConfirmed,
+            bellExitDate: RLIF_CARRIED.bellExitDate,
+            bellPlannedExitYear: (function () { const e = document.getElementById('bellPlannedExitYear'); return e && e.value !== '' ? (parseInt(e.value, 10) || '') : ''; })(),
             cmpOptRrif: document.getElementById('cmpOptRrif').checked ? 'on' : '', cmpOptLif: document.getElementById('cmpOptLif').checked ? 'on' : '',
             cmpOptRlif: document.getElementById('cmpOptRlif').checked ? 'on' : '', cmpOptExtra: document.getElementById('cmpOptExtra').checked ? 'on' : ''
         };
@@ -255,31 +279,3 @@
         card.appendChild(b3);
         ov.appendChild(card); document.body.appendChild(ov);
     };
-    function saveWithChoice(done) {
-        const lbl = savedScenarioLabel();
-        if (lbl === null) { done(); return; }
-        const typed = (document.getElementById('profileName').value || '').trim();
-        window.askSaveChoice(lbl, (mode, nm) => { if (!mode) return; if (mode === 'new') window.saveDetach(nm); done(); }, typed && typed !== lbl ? typed : '');
-    }
-    function saveProfileAndResults() { saveWithChoice(saveProfileAndResultsNow); }
-    function saveProfileAndResultsNow() {
-        const nameBox = document.getElementById('resultsProfileName');
-        if (nameBox) document.getElementById('profileName').value = nameBox.value.trim();
-        const profile = getProfileData();
-        profile.results = resultsSummary();
-        profile.savedExplicitly = true;
-        profile.explicitSavedMs = Date.now();
-        justSavedId = profile.id;
-        localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
-        const all = getAllProfiles();
-        all[profile.id] = profile;
-        putAllProfiles(all);
-        showSaveBadge('Profile & results saved!');
-        updateSaveStatus();
-    }
-
-    // ---- Cloud copy: optional. Saving always goes to this device first; when the cloud copy is on, every save and rename also updates it.
-    const CLOUD_KEY = 'csl_cloud_sync';
-    function cloudAvailable() { return !!(window.awrSyncPlan && window.awrCloudReady); }
-    function cloudOn() { try { return cloudAvailable() && localStorage.getItem(CLOUD_KEY) === '1'; } catch (e) { return false; } }
-    function saveScenario() { saveWithChoice(saveScenarioNow); }

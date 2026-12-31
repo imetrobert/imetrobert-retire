@@ -1,4 +1,37 @@
-[index.html lines 4363-4695; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4342-4684; generated piece: copy FIND text from here; the change file names index.html]
+
+        const yrs = ps.calendarYears || [];
+        let t = '';
+        if (yrs.length) {
+            t += '<table style="border-collapse:collapse; width:100%; max-width:300px;">';
+            yrs.forEach(y => {
+                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + y.year + '</td><td style="padding:2px 6px; text-align:right; font-variant-numeric:tabular-nums; color:' +
+                    (y.returnPct < 0 ? '#b91c1c' : '#047857') + ';">' + (y.returnPct >= 0 ? '+' : '') + y.returnPct + '%</td></tr>';
+            });
+            t += '</table>';
+            const ex = [];
+            if (ps.meanAnnualPct != null) ex.push('average ' + (ps.meanAnnualPct >= 0 ? '+' : '') + ps.meanAnnualPct + '%/yr');
+            if (ps.geoAnnualPct != null) ex.push('compound ' + (ps.geoAnnualPct >= 0 ? '+' : '') + ps.geoAnnualPct + '%/yr');
+            if (ps.worst12mPct != null) ex.push('worst 12 months ' + ps.worst12mPct + '%');
+            if (ex.length) t += '<div style="margin-top:4px; color:#475569;">' + ex.join(' · ') + '</div>';
+            t += '<div style="margin-top:4px; color:#64748b;">Full calendar years only, for the funds you hold today. This is the history behind the number, not the return the planner assumes — that is the Base Average Return above.</div>';
+        } else {
+            t = '<span style="color:#64748b;">Not enough full calendar years of history yet.</span>';
+        }
+        // What stands in for what, and what could not be measured at all — nothing about the number is hidden.
+        if ((ps.proxied || []).length) {
+            t += '<div style="margin-top:8px; font-weight:600;">Funds measured through a stand-in ETF</div><table style="border-collapse:collapse; width:100%;">';
+            ps.proxied.forEach(x => {
+                t += '<tr style="border-top:1px solid #e2e8f0;"><td style="padding:2px 6px;">' + escHtml(x.name) + '</td><td style="padding:2px 6px; white-space:nowrap;">→ ' + escHtml(x.proxy) +
+                    (x.sharePct !== null ? '</td><td style="padding:2px 6px; text-align:right;">' + x.sharePct + '%' : '</td><td></td>') + '</td></tr>';
+            });
+            t += '</table>';
+        }
+        if ((ps.unmeasured || []).length) {
+            t += '<div style="margin-top:8px; font-weight:600;">Not measured</div>' + ps.unmeasured.map(u => '<div style="color:#475569;">• ' + escHtml(u) + '</div>').join('');
+        }
+        body.innerHTML = t;
+    }
 
     // Run fn with a fixed random stream so the same inputs always give the same result (and different
     // scenarios face the same random markets). Restores the real random source afterwards.
@@ -308,27 +341,4 @@
         const box = 'border:1px solid ' + border + ';border-radius:8px;padding:10px 12px;background:' + bg + ';font-size:13px;margin:10px 0;';
         if (where === 'results') return '<div style="' + box + '">' + head + body + '</div>';
         return '<details class="bal-det" data-due="' + (due ? '1' : '0') + '" style="' + box + '"' + (due ? ' open' : '') + '><summary style="cursor:pointer;list-style-position:outside;">' + head + '</summary>' + body + '</details>';
-    }
-
-    function balRender() {
-        BAL_ACCTS.forEach(a => {
-            const el = document.getElementById(a.id);
-            if (!el) return;
-            let line = document.getElementById('balDate_' + a.id);
-            if (!line) { line = document.createElement('div'); line.id = 'balDate_' + a.id; line.className = 'bal-date'; line.style.cssText = 'font-size:12px;margin:2px 0 6px;'; el.insertAdjacentElement('afterend', line); }
-            const d = BAL.dates[a.id], v = balVal(a.id);
-            if (!balOn() || (!d && !(v > 0))) { line.textContent = ''; return; }
-            if (!d) { line.style.color = '#64748b'; line.innerHTML = '<span>No update date yet. It is set when you change this figure or import it.</span>'; return; }
-            const days = balDays(d, balIso()), old = days > BAL_STALE_DAYS && v > 0;
-            line.style.color = old ? '#b45309' : '#64748b';
-            line.innerHTML = '<span>Balance updated</span> <span>' + balDateText(d) + '</span>' + (old ? ' <span>(over a year ago, please refresh from your statement)</span>' : '');
-        });
-        document.querySelectorAll('.balBox').forEach(b => {
-            const res = b.id === 'balBoxResults', prev = b.querySelector('details.bal-det');
-            b.innerHTML = balPanelHtml(res ? 'results' : 'step2');
-            // keep the box open if the person opened it, unless the status just changed
-            const now = b.querySelector('details.bal-det');
-            if (prev && now && prev.open && prev.dataset.due === now.dataset.due) now.open = true;
-        });
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
     }

@@ -1,4 +1,32 @@
-[index.html lines 4980-5362; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4965-5344; generated piece: copy FIND text from here; the change file names index.html]
+    function saveWithChoice(done) {
+        const lbl = savedScenarioLabel();
+        if (lbl === null) { done(); return; }
+        const typed = (document.getElementById('profileName').value || '').trim();
+        window.askSaveChoice(lbl, (mode, nm) => { if (!mode) return; if (mode === 'new') window.saveDetach(nm); done(); }, typed && typed !== lbl ? typed : '');
+    }
+    function saveProfileAndResults() { saveWithChoice(saveProfileAndResultsNow); }
+    function saveProfileAndResultsNow() {
+        const nameBox = document.getElementById('resultsProfileName');
+        if (nameBox) document.getElementById('profileName').value = nameBox.value.trim();
+        const profile = getProfileData();
+        profile.results = resultsSummary();
+        profile.savedExplicitly = true;
+        profile.explicitSavedMs = Date.now();
+        justSavedId = profile.id;
+        localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
+        const all = getAllProfiles();
+        all[profile.id] = profile;
+        putAllProfiles(all);
+        showSaveBadge('Profile & results saved!');
+        updateSaveStatus();
+    }
+
+    // ---- Cloud copy: optional. Saving always goes to this device first; when the cloud copy is on, every save and rename also updates it.
+    const CLOUD_KEY = 'csl_cloud_sync';
+    function cloudAvailable() { return !!(window.awrSyncPlan && window.awrCloudReady); }
+    function cloudOn() { try { return cloudAvailable() && localStorage.getItem(CLOUD_KEY) === '1'; } catch (e) { return false; } }
+    function saveScenario() { saveWithChoice(saveScenarioNow); }
     function saveScenarioNow() {
         saveProfileAndResultsNow();
         if (!cloudOn()) return;
@@ -351,34 +379,3 @@
     function getAnnualNetNeed(p) {
         return p.spendAmount * getPeriodsPerYear(p);
     }
-
-    // Grows a balance for one year given a total amount withdrawn that year,
-    // paid out in equal installments at the START of each payout period
-    // (weekly or monthly) rather than as a single lump sum at the start of
-    // the year. More frequent, smaller withdrawals leave money invested
-    // longer on average, so they earn slightly more growth than one annual
-    // lump withdrawal — this is a closed-form equivalent of looping through
-    // each period individually (verified against a brute-force loop).
-    function growWithPeriodicWithdrawals(balance, annualDraw, yearRate, periodsPerYear) {
-        if (balance <= 0 && annualDraw >= 0) return 0; // empty account: nothing to grow unless money is being added (negative draw)
-        if (1 + yearRate <= 0) return Math.max(0, balance - annualDraw);
-        if (annualDraw === 0) return Math.max(0, balance * (1 + yearRate));
-        const n = periodsPerYear;
-        const g = 1 + yearRate;
-        const rPeriod = Math.pow(g, 1 / n) - 1;
-        const wPeriod = annualDraw / n;
-        if (Math.abs(rPeriod) < 1e-12) return Math.max(0, balance - annualDraw);
-        const ending = g * balance - wPeriod * (1 + rPeriod) * (g - 1) / rPeriod;
-        return Math.max(0, ending);
-    }
-
-    function growAsset(initial, annualContrib, years, rate) {
-        let total = initial;
-        for (let i = 0; i < years; i++) total = (total + annualContrib) * (1 + rate);
-        return total;
-    }
-
-    function pensionAmt(monthlyAmt, startAge, ageNow) {
-        if (ageNow < startAge) return 0;
-        let base = monthlyAmt * 12;
-        // QPP can start between 60 and 72 (since 2024): -0.6%/month before 65, +0.7%/month after (58.8% at 72).

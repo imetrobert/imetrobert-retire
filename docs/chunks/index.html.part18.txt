@@ -1,4 +1,48 @@
-[index.html lines 5760-5974; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5729-5968; generated piece: copy FIND text from here; the change file names index.html]
+
+        const annualNetNeed = getAnnualNetNeed(p);
+
+        // ---- Account moves before retirement: opening, transferring and withdrawing are three separate events ----
+        // Rules live in ACCT_RULES. A transfer age before the retirement age, a RRIF that already holds money, or turning 71 while still
+        // working is simulated year by year here (age = age reached in the calendar year). With none of those, the old closed-form growth
+        // is used and nothing changes. A transfer is not income and not cash; only the RRIF withdrawal is taxed (together with that
+        // year's employment income and government pensions), and the cash left after that extra tax goes to the non-registered account.
+        const acctTimeline = [], acctIncomplete = [];
+        const acctOwner = p.hhRole || 'You';
+        const rrifLegacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);   // older plans: the whole balance is the RRIF
+        const rrifTodayBal = p.rrifAlready === 'on' ? (rrifLegacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
+        const rrifConvListPre = rrifConvListOf(p);
+        const rrifConvDonePre = rrifConvListPre.map(() => false);
+        let preRrifExists = p.rrifAlready === 'on', preFullDone = rrifLegacyAll;
+        let preTaxSum = 0, preTaxToday = 0, preClaw = 0, preClawToday = 0, preInject = 0;
+        let rrifPartFuture = rrifLegacyAll ? rrspFuture : growAsset(rrifTodayBal, 0, yearsToRet, preRate);
+        const preAcc = { gRrsp: 0, gRrif: 0, conv: 0, wd: 0 };
+        const needPre = yearsToRet > 0 && (rrifTodayBal > 0 || (!preFullDone && (rrifConvListPre.some(e => e.age < p.targetAge) || p.targetAge > ACCT_RULES.RRSP_MATURITY_AGE)));
+        if (needPre) {
+            let pRrspOnly = rrifLegacyAll ? 0 : Math.max(0, p.currentRrsp - rrifTodayBal);
+            let pRrif = rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal;
+            let pNonReg = p.currentNonReg;
+            const aloneP = p.livesAlone !== 'no';
+            for (let i = 0; i < yearsToRet; i++) {
+                const yrEv = [], pushEv = (e) => { acctTimeline.push(e); yrEv.push(e); };
+                const a = p.currentAge + i, idxA = idxAtAge(a), rulesA = scaleTaxRules(taxRulesBase, idxA), calYear = currentYear + i;
+                // contributions go in on January 1, as in the closed-form growth
+                if (rrifLegacyAll) pRrif += (p.contribRrsp || 0); else pRrspOnly += (p.contribRrsp || 0);
+                pNonReg += (p.contribNonReg || 0);
+                const startRrif = pRrif;                    // January 1 balance: this year's minimum is based on it
+                let conv = 0, opened = false;
+                if (!preFullDone) {
+                    if (a > ACCT_RULES.RRSP_MATURITY_AGE) { pRrif += pRrspOnly; pRrspOnly = 0; preFullDone = true; preRrifExists = true; }   // already past 71 when the plan starts: it was a RRIF all along
+                    else if (ACCT_RULES.rrspMustMature(a)) { conv = pRrspOnly; preFullDone = true; }
+                    else rrifConvListPre.forEach((e, k) => {
+                        if (rrifConvDonePre[k] || a < e.age) return;
+                        rrifConvDonePre[k] = true;
+                        conv += e.amt > 0 ? Math.min(pRrspOnly - conv, e.amt * idxA) : (pRrspOnly - conv);
+                    });
+                }
+                conv = Math.max(0, conv);
+                const openedNow = conv > 0 && !preRrifExists;
+                if (conv > 0) { pRrspOnly -= conv; pRrif += conv; preRrifExists = true; opened = openedNow; }
                 const otherAgeA = (p.calcMode === 'couple' && p.spouseAge > 0) ? p.spouseAge + i : (p.hhOtherAge > 0 ? p.hhOtherAge + i : null);
                 const factor = rrifMinFactor(ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on'), rulesA);
                 const zeroYear = opened || (p.rrifOpenYear > 0 && p.rrifOpenYear === calYear);
@@ -195,22 +239,3 @@
             else if (dueYear > lastYr) why = 'No transfer: the unlock year (' + dueYear + ') is after the end of the plan (' + lastYr + ').';
             return { dueYear: dueYear, age: entAge, why: why, proposed: proposed, spouse: spouseAns, exit: exitD, deposit: depD, unlock: unlD };
         })();
-
-        // Bell cash access: no Bell-funded draw or disposition before a valid, administrator-confirmed Bell eligible date. The engine works in whole calendar years,
-        // so a year counts as open only if January 1 of that year is on or after the eligible date; a date inside a year opens access the next January 1 and is flagged.
-        const bellExitMs = (() => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p.bellExitDate || '')); if (!m) return null; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? t.getTime() : null; })();
-        const bellConfirmedOk = p.bellExitConfirmed === 'on' && bellExitMs !== null;
-        const bellOpenIn = yearNum => bellConfirmedOk && Date.UTC(yearNum, 0, 1) >= bellExitMs;
-        const bellAccess = (() => {
-            if (!(bellFuture > 0.5)) return { hasBell: false, status: 'none', firstYear: null, reason: '' };
-            if (p.bellExitConfirmed !== 'on') return { hasBell: true, status: 'unconfirmed', firstYear: null, reason: 'Bell eligibility is not confirmed by the plan administrator (Step 2), so no Bell money is moved by the Bell-to-RLIF route. The Bell pension pays nothing here either way.' };
-            if (bellExitMs === null) return { hasBell: true, status: 'unconfirmed', firstYear: null, reason: 'The Bell eligible date is missing or not a valid date (Step 2), so no Bell money is moved by the Bell-to-RLIF route. The Bell pension pays nothing here either way.' };
-            const d = new Date(bellExitMs), firstYear = d.getUTCFullYear() + ((d.getUTCMonth() === 0 && d.getUTCDate() === 1) ? 0 : 1);
-            const midYear = firstYear !== d.getUTCFullYear();
-            return { hasBell: true, status: midYear ? 'midyear' : 'dated', firstYear: firstYear, reason: 'The Bell pension stays deferred and pays nothing. The eligible date confirmed by the plan administrator is ' + p.bellExitDate + '. Any Bell-to-RLIF scenario depends on its own dated deposit and unlock (Step 2): it is made only on those dates, and this eligible date alone moves no money.' };
-        })();
-        for (let yr = 0; yr < Math.min(50, retDuration); yr++) {
-            let currentAgeSim = p.targetAge + yr;
-            const idxY = idxAtAge(currentAgeSim);                 // price level vs today
-            const infY = infRateAtAge(currentAgeSim);             // this year's inflation
-            const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year

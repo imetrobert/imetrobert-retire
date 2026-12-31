@@ -1,4 +1,23 @@
-[index.html lines 5975-6251; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5969-6223; generated piece: copy FIND text from here; the change file names index.html]
+
+        // Bell cash access: no Bell-funded draw or disposition before a valid, administrator-confirmed Bell eligible date. The engine works in whole calendar years,
+        // so a year counts as open only if January 1 of that year is on or after the eligible date; a date inside a year opens access the next January 1 and is flagged.
+        const bellExitMs = (() => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(p.bellExitDate || '')); if (!m) return null; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? t.getTime() : null; })();
+        const bellConfirmedOk = p.bellExitConfirmed === 'on' && bellExitMs !== null;
+        const bellOpenIn = yearNum => bellConfirmedOk && Date.UTC(yearNum, 0, 1) >= bellExitMs;
+        const bellAccess = (() => {
+            if (!(bellFuture > 0.5)) return { hasBell: false, status: 'none', firstYear: null, reason: '' };
+            if (p.bellExitConfirmed !== 'on') return { hasBell: true, status: 'unconfirmed', firstYear: null, reason: 'Bell eligibility is not confirmed by the plan administrator (Step 2), so no Bell money is moved by the Bell-to-RLIF route. The Bell pension pays nothing here either way.' };
+            if (bellExitMs === null) return { hasBell: true, status: 'unconfirmed', firstYear: null, reason: 'The Bell eligible date is missing or not a valid date (Step 2), so no Bell money is moved by the Bell-to-RLIF route. The Bell pension pays nothing here either way.' };
+            const d = new Date(bellExitMs), firstYear = d.getUTCFullYear() + ((d.getUTCMonth() === 0 && d.getUTCDate() === 1) ? 0 : 1);
+            const midYear = firstYear !== d.getUTCFullYear();
+            return { hasBell: true, status: midYear ? 'midyear' : 'dated', firstYear: firstYear, reason: 'The Bell pension stays deferred and pays nothing. The eligible date confirmed by the plan administrator is ' + p.bellExitDate + '. Any Bell-to-RLIF scenario depends on its own dated deposit and unlock (Step 2): it is made only on those dates, and this eligible date alone moves no money.' };
+        })();
+        for (let yr = 0; yr < Math.min(50, retDuration); yr++) {
+            let currentAgeSim = p.targetAge + yr;
+            const idxY = idxAtAge(currentAgeSim);                 // price level vs today
+            const infY = infRateAtAge(currentAgeSim);             // this year's inflation
+            const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year
             const needBaseY = ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY;
             // Lean year = the year after a losing year. Life events ticked "Skip it if that year is a lean year" are dropped first;
             // the money they free counts toward the spending cut, so everyday spending is cut only by what is still missing.
@@ -235,44 +254,3 @@
             // At 0 nothing is added, so every plan already entered shows exactly what it showed before.
             let ownDbInc = 0;
             if (p.ownDbAmount > 0) {
-                const dbAge = (p.ownDbStartMode === 'age') ? (parseFloat(p.ownDbStartAge) || p.targetAge) : p.targetAge;
-                if (currentAgeSim >= dbAge) {
-                    ownDbInc = p.ownDbAmount * (1 - ((parseFloat(p.ownDbReductionPct) || 0) / 100));
-                    if (inflOn) {
-                        const kDb = Math.max(0, dbAge - p.currentAge);
-                        let fDb = inflationIndex(p, kDb, taxRulesBase);
-                        const shareDb = ((parseFloat(p.ownDbIndexPct) || 0) / 100);
-                        for (let j = 1; j <= Math.max(0, currentAgeSim - dbAge); j++) fDb *= (1 + shareDb * inflationRateForYear(p, kDb + j, taxRulesBase));
-                        ownDbInc *= fDb;
-                    }
-                }
-            }
-            let totalPublicPens = qppInc + oasIncGross + annualRregop + otherIncY + ownDbInc;
-
-            // Guaranteed Income Supplement (tax-free): see gisAnnual. The first year uses this
-            // year's pensions as the income estimate; later years use last year's income without OAS.
-            let gisIncY = 0;
-            if (!p.hhRole && (p.gisOn || 'on') === 'on' && currentAgeSim >= 65 && oasIncGross > 0) {
-                const gisInc0 = gisPrevInc === null ? Math.max(0, totalPublicPens - oasIncGross) : gisPrevInc;
-                const gisCouple = p.calcMode === 'couple';
-                const spouseOas = gisCouple && spouseAgeSim >= 65 && oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) > 0;
-                if (!gisCouple) gisIncY = gisAnnual(gisInc0, 'single', taxRules, idxY);
-                else if (spouseOas) gisIncY = 2 * (gisAnnual(gisInc0, 'couple', taxRules, idxY));
-            }
-
-            // LUMP-SUM LIFE EVENTS (wedding, health crisis, etc.): funded in
-            // the most tax-efficient order — TFSA first (tax-free, no income
-            // or clawback impact), then Non-Registered (only the gain portion
-            // is taxable), and only then registered accounts as a last
-            // resort, folded into this year's regular withdrawal waterfall
-            // below so RRIF minimums and LIF caps still apply correctly.
-            // Snapshot balances BEFORE the event's pre-draw touches them —
-            // needed so the year-end growth calculation (below) compounds
-            // against the true start-of-year balance and total annual draw,
-            // rather than double-subtracting the event's portion.
-            let tfsaBalanceAtStartOfYear = simTfsa;
-            let nonRegBalanceAtStartOfYear = simNonReg;
-            const nonRegGainFrac = cgTracked
-                ? (nonRegBalanceAtStartOfYear > 0 ? Math.min(1, Math.max(0, 1 - nonRegACB / nonRegBalanceAtStartOfYear)) : 0)
-                : (p.nonRegCapitalGainsPct / 100);
-            cgRatio = nonRegGainFrac * 0.50;

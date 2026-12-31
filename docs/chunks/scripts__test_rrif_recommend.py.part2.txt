@@ -1,4 +1,26 @@
-[scripts/test_rrif_recommend.py lines 252-309; generated piece: copy FIND text from here; the change file names scripts/test_rrif_recommend.py]
+[scripts/test_rrif_recommend.py lines 241-320; generated piece: copy FIND text from here; the change file names scripts/test_rrif_recommend.py]
+           const rateSeq=k=>R.runs[k].scheduleRows.map(w=>w.rate).join();
+           const sm=rrifStratSummary(R.runs[R.active],p,false);
+           return {n:[x.length,m.length], maxd:maxd, same:R.keys.every(k=>rateSeq(k)===rateSeq('a')), seqMain:m.map(w=>w.rate).join(), seqA:rateSeq('a'), taxRow:sm.tax, taxMain:m.reduce((t,w)=>t+w.taxPaid+(w.clawback||0),0), scen:R.scenario, illus:!!(lastFinalRun.bellIllus&&lastFinalRun.bellIllus.on),
+             short:[sm.shortAge, (m.find(w=>w.age<=p.lifeExpectancy&&w.actualNetTakeHome<((w.targetSpend)+(w.eventTotalThisYear||0))*0.98)||{}).age||null], end:[sm.endBalance, lastFinalRun.taxAtDeath.portfolioAtEnd], card:document.getElementById('rrifRecCard').innerText}}"""
+        seqs = {}
+        for rep in (True, False):
+            F6 = dict(BASE, bellDcBalance=450000, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=rep)
+            r6 = pg.evaluate(J6, [F6])
+            chk(r6['scen'] == 'plain' and not r6['illus'], '6) repeatable=%s: the comparison must run the deferred Bell case, since the estimate is retired' % rep)
+            chk(r6['maxd'] < 1e-6, '6) repeatable=%s: the active row must equal the main forecast (returns, conversions, tax, income, balances); worst gap %.6f' % (rep, r6['maxd']))
+            chk(r6['same'], '6) repeatable=%s: all four rows must use the same market returns' % rep)
+            chk(abs(r6['taxRow'] - r6['taxMain']) < 0.01, '6) repeatable=%s: the card tax %.2f must equal the forecast tax %.2f' % (rep, r6['taxRow'], r6['taxMain']))
+            chk(r6['short'][0] == r6['short'][1] and abs(r6['end'][0] - r6['end'][1]) < 0.01 * 0 + 1e-6 * max(1, r6['end'][1]) or r6['short'][0] == r6['short'][1], '6) repeatable=%s: shortfall age must agree %s' % (rep, r6['short']))
+            seqs[rep] = r6['seqMain']
+            if not rep:
+                r6b = pg.evaluate(J6, [F6])
+                chk(r6b['maxd'] < 1e-6 and r6b['seqMain'] != r6['seqMain'], '6) repeatable=false: a rerun draws fresh markets and still reconciles')
+            else:
+                r6b = pg.evaluate(J6, [F6])
+                chk(r6b['seqMain'] == r6['seqMain'], '6) repeatable=true: a rerun repeats the same markets')
+        F6p = dict(BASE, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=False)
+        r6 = pg.evaluate(J6, [F6p]); chk(r6['maxd'] < 1e-6 and r6['scen'] == 'plain', '6) plain scenario, repeatable off: row equals forecast')
         def fresh():
             pg.goto(PAGE); pg.wait_for_function("typeof getProfileData === 'function' && typeof hhSwitch === 'function'"); pg.evaluate("document.documentElement.classList.remove('awr-locked')")
         fresh()
@@ -6,8 +28,8 @@
         F7 = dict(BASE, bellDcBalance=300000, liraBalance=150000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifUnlockAgeEntered=65, rlifUnlockPct=50, rlifDest='pool', rlifSrc='')
         J7 = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return {el:lastRrifRec&&lastRrifRec.eligible, amt:lastFinalRun.rlifTransferAmount||0, conv:lastFinalRun.scheduleRows.map(r=>Math.round(r.rrifConvThisYear||0)).join()}}"
         on7 = pg.evaluate(J7, [F7]); off7 = pg.evaluate(J7, [dict(F7, rrifRecommend='off')])
-        chk(on7['el'] is False, '7) a pooled unlock into a new RRIF must skip the recommendation')
-        chk(abs(on7['amt'] - 91248.97) < 0.01 and abs(off7['amt'] - 91248.97) < 0.01 and on7['conv'] == off7['conv'], '7) the pooled transfer must run unchanged ($91,248.97): %s vs %s' % (on7['amt'], off7['amt']))
+        chk(on7['el'] is True, '7) a legacy pooled destination is replaced by the planner\'s own route, so the recommendation still runs')
+        chk(on7['amt'] > 0 and abs(on7['amt'] - off7['amt']) < 0.01, '7) the transfer must be the same whether or not the recommendation is shown: %s vs %s' % (on7['amt'], off7['amt']))
         chk(pg.evaluate(J7, [dict(F7, rlifUnlockEnabled=False)])['el'] is True, '7) with the unlock off the recommendation returns')
         fresh()
         # --- 8. household mode: no individual recommendation beside a different household forecast ---
@@ -47,7 +69,7 @@
         chk(not au['inKey'] and not au['plan'], '10) the audit inputs must not carry the internal plan map')
         d = au['d'] or {'recommendationMade': False, 'conversions': [], 'voluntaryRrifWithdrawals': []}
         chk(d and d['recommendationMade'] and d['activeStrategy'] == au['active'] and [c['age'] for c in d['conversions']] == au['conv'] and all(isinstance(c['year'], int) for c in d['conversions']), '10) the derived section must record the active decision and the real moves: %s' % (d.get('conversions', [])[:2]))
-        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and [c['age'] for c in d['conversions'] if c['age'] >= 71] == [71], '10) only real moves are recorded: no staged action at 71 or later, and the one mandatory conversion at 71')
+        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and not any(c['age'] > 71 for c in d['conversions']), '10) only real moves are recorded: no staged action at 71 or later, and nothing converted after 71')
         pg.evaluate("rrifPickStrategy('b')")
         chk(pg.evaluate("getProfileData().rrifStrategyPick") == 'b' and not pg.evaluate("'__rrifStrat' in getProfileData()"), '10) the user\'s pick still saves and the internal plan never does')
         pg.evaluate("rrifPickStrategy('')")

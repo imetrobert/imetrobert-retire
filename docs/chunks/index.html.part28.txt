@@ -1,4 +1,4 @@
-[index.html lines 8477-8754; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8509-8778; generated piece: copy FIND text from here; the change file names index.html]
 
     // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
     // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
@@ -96,6 +96,14 @@
             if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && lockedIn <= 0) return;
             push('gov', i.title + ': ' + i.text);
         });
+        // The first year GIS is paid: say why a locked pension can sit there untouched and still not count against it.
+        const firstGis = (((lastResultsArgs || [])[0] || {}).scheduleRows || []).find(x => (x.gisInc || 0) > 0);
+        if (firstGis && r.age === firstGis.age) {
+            const bellPile = Math.max(0, eng.simBellBal || 0), rlifPile = Math.max(0, eng.rlifAcctBal || 0), lockedPile = bellPile + rlifPile;
+            if (lockedPile > 50000) push('tax', 'GIS is paid while your locked pension is still untouched: the GIS test looks at your income, not at your savings, so ' +
+                M(lockedPile) + ' still locked in ' + (bellPile >= rlifPile ? 'your Bell pension' : 'a locked-in account') +
+                ' pays you nothing directly and does not reduce the supplement. It counts only once the money moves into an account you draw from.');
+        }
         // 2. Money moves: conversions, unlocks, take-outs, money going back in.
         moves.forEach(t => push('money', t));
         // 3. Tax and what to watch. Only once the plan is paying him: in a working year the tax is taken at the
@@ -261,19 +269,3 @@
             const genPen = Math.max(0, living - sumP('income'));
             let s1 = R('Everyday spending', living) + (r.leanCut > 0 ? R('Lean year: cut ' + Math.round(r.leanCut * 100) + '% after a losing year, saves ' + fmtNum(r.leanSaved), null, true) : '') + ((r.leanSkipped || []).map(e => R('Skipped (lean year): ' + e.name, e.amount, true)).join('')) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
             if (has(evt)) {
-                const det = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                const dsum = det.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                const evLines = accLines(k => pu[k] ? pu[k].event : 0);
-                const evPen = Math.max(0, evt - sumP('event'));
-                s1 += R('One-time costs', evt);
-                det.forEach(e => {
-                    const sh = (e.future || 0) / dsum;
-                    s1 += R(escHtml(e.name), evt * sh, true);
-                    s1 += evLines.map(x => '<div class="yp-row sub2"><span>From ' + x[0] + '</span><b>' + fmtNum(x[1] * sh) + '</b></div>').join('');
-                    if (has(evPen * sh)) s1 += '<div class="yp-row sub2"><span>From QPP / OAS / pension</span><b>' + fmtNum(evPen * sh) + '</b></div>';
-                });
-            }
-            // 2) Taxes
-            const taxPen = Math.max(0, taxBill - sumP('tax'));
-            const WH = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-            const whLines = accLines(k => WH[k] || 0);

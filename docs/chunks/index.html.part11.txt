@@ -1,4 +1,4 @@
-[index.html lines 3414-3645; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3386-3624; generated piece: copy FIND text from here; the change file names index.html]
     function rrifBellRealRoute(p) {
         return !!(p.rlifUnlockEnabled && p.rlifSrc === 'bell' && p.rlifUnlockPct > 0 && ACCT_RULES.routeDest(p.rlifDest) && p.bellExitConfirmed === 'on' && String(p.bellExitDate || '').trim() !== '');
     }
@@ -8,9 +8,16 @@
         if (p0.calcMode === 'couple' || p0.hhKey || hhActiveProfile) return note('Conversion recommendations are not available in household mode yet. Each person\'s forecast and the household totals use the standard rule: the RRSP becomes a RRIF at the end of the year you turn 71, unless you enter your own conversions.');
         if (rrifConvListOf(p0).length) return note('You entered your own conversions, so they are used exactly as typed and no recommendation is made for that money.');
         if (p0.rrifAlready === 'on') return note('You already have a RRIF open, so the planner keeps your set-up and makes no conversion recommendation.');
-        // Any switched-on unlock whose money lands in an RRSP or RRIF (a named route, the older pooled "new RRIF" or the plain RRSP/RRIF choices) competes with a recommended conversion.
-        const lands = v => !!ACCT_RULES.routeDest(v) || ACCT_RULES.isLegacyDest(v);
-        if ((p0.rlifUnlockEnabled && p0.rlifUnlockPct > 0 && lands(p0.rlifDest)) || (p0.bellProvOptIn === 'on' && lands(p0.bellProvDest)))
+        // Only a route that actually moves money competes with a recommended conversion (2026-12-30): a named destination
+        // with a source account that exists. The older pooled setting moves nothing in this planner (it is reported as
+        // "Not modelled: no transfer"), so it no longer suppresses the recommendation.
+        const fedLocked = (p0.liraBalance > 0 && p0.liraJurisdiction !== 'quebec');
+        const namedRoute = ACCT_RULES.routeDest(p0.rlifDest) && (p0.rlifSrc === 'bell' ? bellHasFunds(p0) : (p0.rlifSrc === 'lira' ? fedLocked : false));
+        const legacyPool = ACCT_RULES.isLegacyDest(p0.rlifDest) && fedLocked;   // the older pooled unlock draws the federal locked-in money, and nothing when there is none
+        // Only a route the user actually set suppresses the recommendation. The planner's own assumed move-out does not: it
+        // models its transfers and still recommends the conversions that help, which is the strategy doing its job.
+        const movesMoney = p0.rlifUnlockEnabled && p0.rlifUnlockPct > 0 && (!!EXPLICIT_RLIF_DEST && namedRoute);
+        if (movesMoney || (p0.bellProvOptIn === 'on' && !!ACCT_RULES.routeDest(p0.bellProvDest)))
             return note('A Bell or RLIF unlock route or transfer that moves money into an RRSP or RRIF is switched on, so no conversion recommendation is made. That keeps those transfers exactly as you set them.');
         // One market draw for every row and for the forecast that uses the active strategy: the saved seed when Repeatable is on, a fresh one per calculation when it is off.
         const mc = p0.returnModel === 'montecarlo';
@@ -97,7 +104,7 @@
         }
         function sOf2(x) { return x.shortAge === null ? 1e9 : x.shortAge; }
         let h = '<div class="tax-rules-box" id="rrifRecBox" style="border-left:3px solid #0f766e;"><h4>RRSP to RRIF: the planner tested ' + nWord(nTested) + ' strategies</h4>';
-        h += '<p class="note-text" style="display:block;">Each is a full year-by-year simulation of your plan' + (R.matched ? ', run on one shared set of market returns (matched markets), the same ones the forecast below uses, so the comparison is fair' : '') + (R.scenario === 'illus' ? ' and in the same Bell scenario as the forecast (your Bell estimate is included; no RRIF move ever pays for it)' : '. Your Bell pension is untouched in all of them') + '. Amounts are in ' + dollarsTxt + ', like the year-by-year figures. Lifetime tax is income tax plus any OAS clawback each year; it does not include the tax at death, which is shown separately.</p>';
+        h += '<p class="note-text" style="display:block;">Each is a full year-by-year simulation of your plan' + (R.matched ? ', run on one shared set of market returns (matched markets), the same ones the forecast below uses, so the comparison is fair' : '') + (R.scenario === 'illus' ? ' and in the same Bell scenario as the forecast (your Bell estimate is included; no RRIF move ever pays for it)' : '. Your Bell pension follows the same planner-proposed move-out in all of them, so the strategies differ only in how your RRSP is converted') + '. Amounts are in ' + dollarsTxt + ', like the year-by-year figures. Lifetime tax is income tax plus any OAS clawback each year; it does not include the tax at death, which is shown separately.</p>';
         h += '<table class="rrif-rec" style="width:100%; border-collapse:collapse; font-size:0.92em;"><thead><tr><th style="text-align:left;">Strategy</th><th style="text-align:left;">Lifetime tax</th><th style="text-align:left;">Spendable income</th><th style="text-align:left;">Portfolio at the end</th><th style="text-align:left;">Conversions</th><th></th></tr></thead><tbody>';
         RRIF_STRATS.filter(st => R.runs[st.key]).forEach(st => {
             const x = S[st.key], isW = st.key === w, isA = st.key === R.active;

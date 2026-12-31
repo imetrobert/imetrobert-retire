@@ -1,4 +1,4 @@
-[scripts/test_rrif_rrsp.py lines 242-456; generated piece: copy FIND text from here; the change file names scripts/test_rrif_rrsp.py]
+[scripts/test_rrif_rrsp.py lines 242-458; generated piece: copy FIND text from here; the change file names scripts/test_rrif_rrsp.py]
 
         # 19. Form round trip with the new fields, and an old saved plan (no new keys) still loads and runs.
         ui = pg.evaluate("""()=>{
@@ -9,8 +9,8 @@
           const old=Object.assign({}, keep); ['rrifOpenBal','rrifOpenYear','workIncomeAmt','lifOpenAge','rlifDest','rlifHasSpouse','rlifSpouseAttest','rlifDepositDate','rlifUnlockDate','bellExitConfirmed','bellExitDate'].forEach(k=>delete old[k]);
           populateForm(old); const oldBack=getProfileData();
           const r=runSimulation(old,65,65,getTaxRules(),false);
-          return {keys:Object.keys(set).filter(k=>['rrifOpenBal','rrifOpenYear','workIncomeAmt','lifOpenAge','rlifDest','rlifHasSpouse','rlifSpouseAttest','rlifDepositDate','rlifUnlockDate','bellExitConfirmed','bellExitDate'].includes(k)).filter(k=>back[k]!==set[k]),
-            oldBlank: oldBack.rrifOpenBal===null && oldBack.workIncomeAmt===null && oldBack.rlifDest==='pool', ran: r.scheduleRows.length>0}}""")
+          return {keys:Object.keys(set).filter(k=>['rrifOpenBal','rrifOpenYear','workIncomeAmt','lifOpenAge','rlifHasSpouse','rlifSpouseAttest','rlifDepositDate','rlifUnlockDate','bellExitConfirmed','bellExitDate'].includes(k)).filter(k=>back[k]!==set[k]),
+            oldBlank: oldBack.rrifOpenBal===null && oldBack.workIncomeAmt===null, ran: r.scheduleRows.length>0}}""")
         if ui['keys']: bad.append('case 19: fields lost on save/load %s' % ui['keys'])
         if not (ui['oldBlank'] and ui['ran']): bad.append('case 19: old plan %s' % ui)
 
@@ -23,7 +23,7 @@
         if 'Quebec LIRA or LIF>RRSP or RRIF:blocked' not in mv or 'Quebec LIRA>Quebec LIF:eligible' not in mv or 'RRSP>RRIF:eligible' not in mv: bad.append('case 20: moves list %s' % mv)
         plan(dict(W, liraBalance=100000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifHasSpouse='no', rlifDepositDate='', rlifUnlockDate=''))
         mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
-        if 'its own RLIF, then a named RRSP or RRIF (up to 50%):notmodelled' not in mv: bad.append('case 20: old plan with no named destination must be Not modelled %s' % mv)
+        if 'its own RLIF, then your existing RRSP (up to 50%):notmodelled' not in mv and 'its own RLIF, then a new RRSP (up to 50%):notmodelled' not in mv: bad.append('case 20: an old plan with no destination of its own must read the planner\'s named route %s' % mv)
         plan(dict(W, liraBalance=100000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifHasSpouse='no', rlifDepositDate='', rlifUnlockDate='', rlifSrc='lira', rlifDest='rrif:new'))
         mv = pg.evaluate("document.getElementById('movesList').getAttribute('data-moves')")
         if 'its own RLIF, then a new RRIF (up to 50%):confirm' not in mv: bad.append('case 20: named route without dates must be Scenario only: needs confirmation %s' % mv)
@@ -184,8 +184,10 @@
         if not route or not moved: bad.append('case 22e: no dated Bell-to-RLIF row carried a transfer record %s' % rr)
         if any(not r['rank'].startswith('Not ranked') or 'Scenario only' not in r['rank'] for r in moved): bad.append('case 22e: a Bell-to-RLIF row must stay Scenario only and unranked %s' % moved)
         if any(r['mv']['year'] != CY or 'Bell' not in r['mv']['what'] for r in moved): bad.append('case 22e: the Bell transfer should be dated %d %s' % (CY, moved))
-        keep = [r for r in rr if r['id'] in ('base', 'none')]
-        if not keep or any(not r['rank'].startswith('#') or r['mv'] for r in keep): bad.append('case 22e: rows that leave Bell deferred should rank %s' % rr)
+        base_row = [r for r in rr if r['id'] == 'base']
+        none_row = [r for r in rr if r['id'] == 'none']
+        if not base_row or not base_row[0].get('mv'): bad.append('case 22e: the planner\'s own row must move the Bell money now %s' % rr)
+        if not none_row or none_row[0].get('mv') or not none_row[0]['rank'].startswith('#'): bad.append('case 22e: the explicit no-transfers row must still leave Bell alone and rank %s' % rr)
         best = pg.evaluate("document.querySelector('#ptBoxMoves tr.best') ? document.querySelector('#ptBoxMoves tr.best').children[0].textContent : ''")
         if best.startswith('Unlock'): bad.append('case 22e: a Bell-to-RLIF scenario was highlighted as the best row %s' % best)
         # a dated route whose eligible date is later than the deposit: no transfer record, and no Bell move is claimed for that row

@@ -1,4 +1,35 @@
-[index.html lines 5363-5759; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5345-5728; generated piece: copy FIND text from here; the change file names index.html]
+
+    // Grows a balance for one year given a total amount withdrawn that year,
+    // paid out in equal installments at the START of each payout period
+    // (weekly or monthly) rather than as a single lump sum at the start of
+    // the year. More frequent, smaller withdrawals leave money invested
+    // longer on average, so they earn slightly more growth than one annual
+    // lump withdrawal — this is a closed-form equivalent of looping through
+    // each period individually (verified against a brute-force loop).
+    function growWithPeriodicWithdrawals(balance, annualDraw, yearRate, periodsPerYear) {
+        if (balance <= 0 && annualDraw >= 0) return 0; // empty account: nothing to grow unless money is being added (negative draw)
+        if (1 + yearRate <= 0) return Math.max(0, balance - annualDraw);
+        if (annualDraw === 0) return Math.max(0, balance * (1 + yearRate));
+        const n = periodsPerYear;
+        const g = 1 + yearRate;
+        const rPeriod = Math.pow(g, 1 / n) - 1;
+        const wPeriod = annualDraw / n;
+        if (Math.abs(rPeriod) < 1e-12) return Math.max(0, balance - annualDraw);
+        const ending = g * balance - wPeriod * (1 + rPeriod) * (g - 1) / rPeriod;
+        return Math.max(0, ending);
+    }
+
+    function growAsset(initial, annualContrib, years, rate) {
+        let total = initial;
+        for (let i = 0; i < years; i++) total = (total + annualContrib) * (1 + rate);
+        return total;
+    }
+
+    function pensionAmt(monthlyAmt, startAge, ageNow) {
+        if (ageNow < startAge) return 0;
+        let base = monthlyAmt * 12;
+        // QPP can start between 60 and 72 (since 2024): -0.6%/month before 65, +0.7%/month after (58.8% at 72).
         let diffMonths = (Math.max(60, Math.min(72, startAge)) - 65) * 12;
         let mult = 1;
         if (startAge < 65) mult = 1 + diffMonths * 0.006;
@@ -352,47 +383,3 @@
         const ftqFuture = growAsset(p.ftqBalance, p.contribFtq, yearsToRet, preRate);
         let nonRegFuture = growAsset(p.currentNonReg, p.contribNonReg, yearsToRet, preRate);
         const spouseTfsaFuture = p.calcMode === 'couple' ? growAsset(p.spouseTfsa, p.spouseContribTfsa, yearsToRet, preRate) : 0;
-
-        const annualNetNeed = getAnnualNetNeed(p);
-
-        // ---- Account moves before retirement: opening, transferring and withdrawing are three separate events ----
-        // Rules live in ACCT_RULES. A transfer age before the retirement age, a RRIF that already holds money, or turning 71 while still
-        // working is simulated year by year here (age = age reached in the calendar year). With none of those, the old closed-form growth
-        // is used and nothing changes. A transfer is not income and not cash; only the RRIF withdrawal is taxed (together with that
-        // year's employment income and government pensions), and the cash left after that extra tax goes to the non-registered account.
-        const acctTimeline = [], acctIncomplete = [];
-        const acctOwner = p.hhRole || 'You';
-        const rrifLegacyAll = p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined);   // older plans: the whole balance is the RRIF
-        const rrifTodayBal = p.rrifAlready === 'on' ? (rrifLegacyAll ? Math.max(0, p.currentRrsp) : Math.min(Math.max(0, p.currentRrsp), Math.max(0, p.rrifOpenBal))) : 0;
-        const rrifConvListPre = rrifConvListOf(p);
-        const rrifConvDonePre = rrifConvListPre.map(() => false);
-        let preRrifExists = p.rrifAlready === 'on', preFullDone = rrifLegacyAll;
-        let preTaxSum = 0, preTaxToday = 0, preClaw = 0, preClawToday = 0, preInject = 0;
-        let rrifPartFuture = rrifLegacyAll ? rrspFuture : growAsset(rrifTodayBal, 0, yearsToRet, preRate);
-        const preAcc = { gRrsp: 0, gRrif: 0, conv: 0, wd: 0 };
-        const needPre = yearsToRet > 0 && (rrifTodayBal > 0 || (!preFullDone && (rrifConvListPre.some(e => e.age < p.targetAge) || p.targetAge > ACCT_RULES.RRSP_MATURITY_AGE)));
-        if (needPre) {
-            let pRrspOnly = rrifLegacyAll ? 0 : Math.max(0, p.currentRrsp - rrifTodayBal);
-            let pRrif = rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal;
-            let pNonReg = p.currentNonReg;
-            const aloneP = p.livesAlone !== 'no';
-            for (let i = 0; i < yearsToRet; i++) {
-                const yrEv = [], pushEv = (e) => { acctTimeline.push(e); yrEv.push(e); };
-                const a = p.currentAge + i, idxA = idxAtAge(a), rulesA = scaleTaxRules(taxRulesBase, idxA), calYear = currentYear + i;
-                // contributions go in on January 1, as in the closed-form growth
-                if (rrifLegacyAll) pRrif += (p.contribRrsp || 0); else pRrspOnly += (p.contribRrsp || 0);
-                pNonReg += (p.contribNonReg || 0);
-                const startRrif = pRrif;                    // January 1 balance: this year's minimum is based on it
-                let conv = 0, opened = false;
-                if (!preFullDone) {
-                    if (a > ACCT_RULES.RRSP_MATURITY_AGE) { pRrif += pRrspOnly; pRrspOnly = 0; preFullDone = true; preRrifExists = true; }   // already past 71 when the plan starts: it was a RRIF all along
-                    else if (ACCT_RULES.rrspMustMature(a)) { conv = pRrspOnly; preFullDone = true; }
-                    else rrifConvListPre.forEach((e, k) => {
-                        if (rrifConvDonePre[k] || a < e.age) return;
-                        rrifConvDonePre[k] = true;
-                        conv += e.amt > 0 ? Math.min(pRrspOnly - conv, e.amt * idxA) : (pRrspOnly - conv);
-                    });
-                }
-                conv = Math.max(0, conv);
-                const openedNow = conv > 0 && !preRrifExists;
-                if (conv > 0) { pRrspOnly -= conv; pRrif += conv; preRrifExists = true; opened = openedNow; }
