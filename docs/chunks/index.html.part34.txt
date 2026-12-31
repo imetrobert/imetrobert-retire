@@ -1,4 +1,186 @@
-[index.html lines 9854-10097; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9722-9963; generated piece: copy FIND text from here; the change file names index.html]
+    function hhShowView(v) {
+        if (!HH.plans) return;
+        HH.view = v;
+        document.querySelectorAll('#hhTabs .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-v') === v));
+        const note = document.getElementById('hhViewNote');
+        if (v === 'house') {
+            showStep(4); hhRenderHouse();
+            document.getElementById('hhPanel').hidden = false; note.hidden = true; hhSiblings(true);
+        } else {
+            document.getElementById('hhPanel').hidden = true; hhSiblings(false);
+            hhActiveProfile = HH.prof[v];
+            try { calculateRetirementPlanCore(); } finally { hhActiveProfile = null; }
+            note.hidden = false; const sx = HH.prof[v] && HH.prof[v].hhTaxAdj;
+            note.textContent = v === 'me' ? (sx ? 'Your own plan, run on your share of the household spending, including pension income moved between you and your spouse.' : 'Your own plan, run on your share of the household spending.') : (sx ? 'Your spouse\'s own plan, run on their share of the household spending, including pension income moved between you and your spouse.' : 'Your spouse\'s own plan, run on their share of the household spending.');
+            hhUi();
+        }
+    }
+    function hhSetSplit() {
+        const v = document.getElementById('hhSplitIn').value;
+        HH.split = (v === '' || isNaN(parseFloat(v))) ? '' : String(Math.min(99, Math.max(1, Math.round(parseFloat(v)))));
+        hhCalculate('house');
+    }
+    function hhBal(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
+    // ---- Household recommendations (2026-12-30): what the two of you should do, in order, from the plans the
+    // household view already ran. Nothing here is a new simulation and nothing is guessed: each line reports a
+    // number or a choice that is already in the results (the pension split the optimiser kept, the QPP and OAS
+    // start ages each plan chose, the first death, the shortfalls, and the spending split, which it never changes
+    // on its own).
+    function hhAdviceHtml(fmt) {
+        const A = HH.plans.me, B = HH.plans.sp, nm = hhEsc(hhLabel('me')), ns = hhEsc(hhLabel('sp'));
+        const shortOf = pl => {
+            const p = pl.p;
+            return pl.run.scheduleRows.find(r => r.age <= p.lifeExpectancy && r.actualNetTakeHome < ((r.targetSpend != null ? r.targetSpend : getAnnualNetNeed(p)) + (r.eventTotalThisYear || 0)) * 0.98);
+        };
+        const out = [];
+        const sa = shortOf(A), sb = shortOf(B);
+        if (sa) out.push(['Fix', nm + ' cannot fully fund spending from age ' + sa.age + '. Two levers: give ' + nm + ' a smaller share of the household spending, or change when ' + nm + ' starts QPP or OAS.']);
+        if (sb) out.push(['Fix', ns + ' cannot fully fund spending from age ' + sb.age + '. Same two levers: a smaller share of the spending, or different QPP and OAS start ages.']);
+        const inf = HH.pisInfo;
+        if (HH.pis !== 'off' && inf && inf.saved > 50) {
+            const per = inf.years > 0 ? inf.moved / inf.years : 0;
+            out.push(['Tax', 'Split eligible pension income: move up to ' + fmt(per) + ' a year between you for ' + inf.years + ' year' + (inf.years === 1 ? '' : 's') + '. That lowers income tax and the OAS clawback by about ' + fmt(inf.saved) + ' over the plan; the Pension split column shows each year.']);
+        } else if (HH.pis !== 'off') {
+            out.push(['Tax', 'Splitting pension income would not lower your tax in this plan, so the planner leaves it alone.']);
+        }
+        out.push(['Government', nm + ': start QPP at ' + A.q + ' and OAS at ' + A.o + '. That is the start age the planner chose for that plan, not one you entered.']);
+        out.push(['Government', ns + ': start QPP at ' + B.q + ' and OAS at ' + B.o + '. Same: the planner\'s choice for that plan.']);
+        if (HH.roll !== 'off' && HH.rollInfo) {
+            out.push(['If one of you dies first', 'In ' + HH.rollInfo.year + ' (age ' + Math.round(HH.rollInfo.age) + '), ' + fmt(HH.rollInfo.amount) + ' passes to the survivor tax-free, and the survivor then covers ' + HH.rollInfo.pct + '% of the household spending' + (HH.rollInfo.govSurv > 0 ? ', with a QPP survivor pension of ' + fmt(HH.rollInfo.govSurv) + ' a year' : '') + '.']);
+        }
+        out.push(['Yours to decide', 'Your share of the spending is ' + Math.round(HH.shareMe) + '% and ' + (100 - Math.round(HH.shareMe)) + '% for ' + ns + '. The planner never changes that on its own: use the expense list\'s recommendation to test another split before you set it.']);
+        if (!out.length) return '';
+        return '<div class="hh-advice"><h4>What to do, in order</h4><ol>' +
+            out.map(x => '<li><span class="hh-tag">' + x[0] + '</span> ' + x[1] + '</li>').join('') +
+            '</ol><p class="note-text">Every line comes from the plans below, run on your own figures. The spending split is the one choice left to you.</p></div>';
+    }
+
+    function hhRenderHouse() {
+        const fmt = v => '$' + Math.round(v).toLocaleString();
+        const A = HH.plans.me, B = HH.plans.sp, me = HH.me, real = !!me.showRealDollars;
+        const rA = scaleRowsForDisplay(A.run.scheduleRows, real), rB = scaleRowsForDisplay(B.run.scheduleRows, real);
+        const n = Math.max(rA.length, rB.length), y0 = new Date().getFullYear();
+        const annual = getAnnualNetNeed(me), pct = HH.shareMe, nm = hhEsc(hhLabel('me')), ns = hhEsc(hhLabel('sp'));
+        const take = r => ['rrspDraw', 'liraDraw', 'rlifUnlockedDraw', 'ftqDraw', 'nonRegDraw', 'tfsaDraw'].reduce((s, k) => s + (r[k] || 0), 0);
+        const acc = r => [['RRSP', r.rrspOnlyDraw], ['RRIF', r.rrifDraw], ['Locked-in', r.liraDraw], ['Unlocked', r.rlifUnlockedDraw], ['FTQ', r.ftqDraw], ['Non-reg.', r.nonRegDraw], ['TFSA', r.tfsaDraw]]
+            .filter(x => (x[1] || 0) > 0.5).map(x => '<span class="hh-ac"><i>' + x[0] + '</i> <span>' + fmt(x[1]) + '</span></span>').join('<span> · </span>');
+        const gov = r => (r.qppInc != null ? r.qppInc : 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0);
+        const cell = r => r ? '<td><b>' + fmt(take(r)) + '</b><small>' + (acc(r) || '–') + '</small><small><i>' + (r.otherInc > 0 ? 'Benefits, pension &amp; other income' : 'Benefits &amp; pension') + '</i> <span>' + fmt(gov(r)) + '</span></small></td>' : '<td>–</td>';
+        let rows = '', taxTot = 0;
+        for (let i = 0; i < n; i++) {
+            const a = rA[i], b = rB[i];
+            const need = (a ? (a.targetSpend || 0) + (a.eventTotalThisYear || 0) : 0) + (b ? (b.targetSpend || 0) + (b.eventTotalThisYear || 0) : 0);
+            const net = (a ? a.actualNetTakeHome || 0 : 0) + (b ? b.actualNetTakeHome || 0 : 0);
+            const tax = (a ? (a.taxPaid || 0) + (a.clawback || 0) : 0) + (b ? (b.taxPaid || 0) + (b.clawback || 0) : 0);
+            taxTot += tax;
+            rows += '<tr' + (net < need * 0.98 ? ' class="hh-short"' : '') + '><td>' + (y0 + i) + '</td><td>' + (a ? a.age : '–') + ' / ' + (b ? b.age : '–') + '</td><td>' + fmt(need) + '</td><td>' + fmt(net) + '</td><td>' + fmt(tax) + '</td>' + hhSplitCell(a, b, nm, ns)
+                + cell(a) + cell(b) + '<td>' + fmt((a ? hhBal(a) : 0) + (b ? hhBal(b) : 0)) + '</td></tr>';
+        }
+        const stat = (plan, label, k) => {
+            const p = plan.p, row = plan.run.scheduleRows.find(r => r.age <= p.lifeExpectancy && r.actualNetTakeHome < ((r.targetSpend != null ? r.targetSpend : getAnnualNetNeed(p)) + (r.eventTotalThisYear || 0)) * 0.98);
+            return row ? '<div class="hh-status">⚠ ' + label + ': cannot fully fund spending from age ' + row.age + '</div>' : '<div class="hh-status">✓ ' + label + ': fully funded to age ' + p.lifeExpectancy + '</div>';
+        };
+        const lastA = rA[rA.length - 1] || {}, lastB = rB[rB.length - 1] || {};
+        const endTot = (A.p.hhRollover ? 0 : A.run.finalPortfolio) / (real ? (lastA.inflationIndex || 1) : 1) + (B.p.hhRollover ? 0 : B.run.finalPortfolio) / (real ? (lastB.inflationIndex || 1) : 1);
+        const byExp = HH.expShare != null;
+        document.getElementById('hhPanel').innerHTML =
+            '<h3 class="section-title">Household plan</h3>'
+            + hhAdviceHtml(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Household spending target</small><b>' + fmt(annual) + '</b><span>a year, in today\'s dollars</span></div>'
+            + '<div class="hh-card"><small>' + nm + '</small><b>' + Math.round(pct) + '%</b><span>of the spending</span></div>'
+            + '<div class="hh-card"><small>' + ns + '</small><b>' + (100 - Math.round(pct)) + '%</b><span>of the spending</span></div></div>'
+            + '<div class="hh-split"><label for="hhSplitIn">Your share of the spending (%)</label><input type="number" id="hhSplitIn" min="1" max="99" placeholder="Automatic" value="' + (HH.split || '') + '"' + (byExp ? ' disabled' : '') + '>'
+            + '<button type="button" class="secondary" onclick="hhSetSplit()"' + (byExp ? ' disabled' : '') + '>Update split</button>'
+            + '<span class="note-text">' + (byExp ? 'The split comes from who pays each expense in your expense list.' : 'Automatic: in proportion to each person\'s expected retirement income (government benefits, pensions and 4% of savings). If one of you runs short while the other has money left over, change the split.') + '</span></div>'
+            + stat(A, nm, 'me') + stat(B, ns, 'sp')
+            + hhPisBlock(fmt) + hhRollBlock(fmt)
+            + '<div class="hh-cards"><div class="hh-card"><small>Tax and OAS clawback over the plan</small><b>' + fmt(taxTot) + '</b><span>both of you</span></div>'
+            + '<div class="hh-card"><small>Savings left at the end</small><b>' + fmt(endTot) + '</b><span>both of you</span></div></div>'
+            + '<h3 class="section-title">Year by year, household view</h3>'
+            + '<div class="hh-tablewrap"><table class="hh-table"><thead><tr><th>Year</th><th>Ages</th><th>Spending need</th><th>Take-home</th><th>Tax</th><th>Pension split</th><th><span>' + nm + '</span><br><small>takes out</small></th><th><span>' + ns + '</span><br><small>takes out</small></th><th>Savings left</th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+            + '<span class="note-text">Each of you has your own plan, run on your share of the household spending. Survivor pensions and benefits are not modeled. Each life event is split by the % entered on it (blank means the person who entered it pays all). Tap the You or Your spouse tab above for a full plan for one person.</span>';
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    // Recommend the split of household spending that gives the best combined result (same scoring the optimizer uses).
+    function hhOptimizeSplit(total, freq) {
+        const rules = getTaxRules(), flat = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+        const base = hhPlanProfiles({ total: total, freq: freq, pct: HH.shareAuto });
+        const A0 = flat(base.me), B0 = flat(base.sp), ca = hhChooseAges(A0, rules), cb = hhChooseAges(B0, rules);
+        const ev = pct => {
+            const a = Object.assign({}, A0, { spendAmount: Math.round(total * pct) / 100 }), b = Object.assign({}, B0, { spendAmount: Math.round(total * (100 - pct)) / 100 });
+            const ra = runSimulation(a, ca.q, ca.o, rules), rb = runSimulation(b, cb.q, cb.o, rules);
+            const sc = r => (r.depletionAge === null ? 1e6 : r.depletionAge * 1e4) + r.finalPortfolio - r.totalTaxesPaid * 0.2;
+            return { score: sc(ra) + sc(rb), tax: ra.totalTaxesPaid + ra.totalClawback + rb.totalTaxesPaid + rb.totalClawback };
+        };
+        let best = null;
+        for (let p = 5; p <= 95; p += 5) { const e = ev(p); if (!best || e.score > best.score) best = Object.assign({ pct: p }, e); }
+        for (let p = Math.max(1, best.pct - 4); p <= Math.min(99, best.pct + 4); p++) { const e = ev(p); if (e.score > best.score) best = Object.assign({ pct: p }, e); }
+        const auto = ev(HH.shareAuto);
+        return { pct: best.pct, tax: best.tax, taxAuto: auto.tax, better: best.score > auto.score + 1 };
+    }
+    function hhRecommendSplit() {
+        const out = document.getElementById('expRec');
+        const idx = expDraft.items.map((it, i) => ({ i: i, a: (parseFloat(it.amount) || 0) * expMult(expFreqOf(it, expDraft.freq)) })).filter(x => x.a > 0).sort((x, y) => y.a - x.a);
+        if (!idx.length) { out.textContent = 'Add at least one expense with an amount first.'; return; }
+        if (!HH.visited) { out.textContent = 'Fill in your spouse\'s details first (tap their name at the top of the page), then come back for a recommendation.'; return; }
+        const total = idx.reduce((s, x) => s + x.a, 0);
+        let r;
+        try { r = hhOptimizeSplit(total / expMult(expDraft.freq), expDraft.freq); } catch (e) { out.textContent = 'Could not work out a recommendation yet. Check both forms are filled in.'; return; }
+        let remain = total * r.pct / 100;
+        idx.forEach(x => { let pc; if (remain >= x.a - 0.005) { pc = 100; remain -= x.a; } else if (remain > 0) { pc = Math.round(remain / x.a * 100); remain = 0; } else pc = 0; expDraft.items[x.i].pct = pc; });
+        expRender();
+        const save = r.taxAuto - r.tax;
+        out.textContent = 'Recommended: your share is ' + r.pct + '% of these expenses.' + (r.better && save > 50 ? ' Estimated tax and clawback saved over the plan, compared with the automatic split: $' + Math.round(save).toLocaleString() + '.' : ' About the same tax as the automatic split.');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function hhPctClamp(v) { const n = parseFloat(v); return isFinite(n) ? Math.min(100, Math.max(0, n)) : null; }
+    function hhOptimizeEvents() {
+        const rules = getTaxRules(), flat = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+        const base = hhPlanProfiles(), owner = HH.who === 'spouse' ? 'spouse' : 'me';
+        const A = HH.me, B = Object.assign({}, HH.spouse, hhPick(HH.me), { calcMode: 'couple' });
+        const own = owner === 'me' ? A : B;
+        const n = ['events', 'recurringEvents'].reduce((t, k) => t + (own[k] || []).filter(e => e && e.amount > 0).length, 0);
+        if (!n) return null;
+        const ca = hhChooseAges(flat(base.me), rules), cb = hhChooseAges(flat(base.sp), rules);
+        const ev = q => {
+            const a = hhClone(A), b = hhClone(B), t = owner === 'me' ? a : b;
+            if (q !== null) ['events', 'recurringEvents'].forEach(k => (t[k] || []).forEach(e => { e.pct = q; }));
+            const sh = hhShareEvents(a, b);
+            const pa = flat(Object.assign({}, base.me, { events: sh.a.events, recurringEvents: sh.a.recurringEvents })), pb = flat(Object.assign({}, base.sp, { events: sh.b.events, recurringEvents: sh.b.recurringEvents }));
+            const ra = runSimulation(pa, ca.q, ca.o, rules), rb = runSimulation(pb, cb.q, cb.o, rules);
+            const sc = r => (r.depletionAge === null ? 1e6 : r.depletionAge * 1e4) + r.finalPortfolio - r.totalTaxesPaid * 0.2;
+            return { score: sc(ra) + sc(rb), tax: ra.totalTaxesPaid + ra.totalClawback + rb.totalTaxesPaid + rb.totalClawback };
+        };
+        let best = null;
+        for (let q = 0; q <= 100; q += 10) { const e = ev(q); if (!best || e.score > best.score) best = Object.assign({ pct: q }, e); }
+        for (let q = Math.max(0, best.pct - 9); q <= Math.min(100, best.pct + 9); q++) { const e = ev(q); if (e.score > best.score) best = Object.assign({ pct: q }, e); }
+        const cur = ev(null);
+        return { pct: best.pct, tax: best.tax, taxCur: cur.tax, better: best.score > cur.score + 1 };
+    }
+    function hhRecommendEvents() {
+        const out = document.getElementById('hhEvRec');
+        if (!HH.visited) { out.textContent = 'Fill in your spouse\'s details first (tap their name at the top of the page), then come back for a recommendation.'; return; }
+        let r; try { r = hhOptimizeEvents(); } catch (e) { out.textContent = 'Could not work out a recommendation yet. Check both forms are filled in.'; return; }
+        if (!r) { out.textContent = 'Add at least one life event with an amount first.'; return; }
+        for (let n = 1; n <= 10; n++) ['event', 'recur'].forEach(k => { const am = document.getElementById(k + n + 'Amount'); if (am && parseFloat(am.value) > 0) { hhSetPct(k + n + 'Pct', r.pct); const m = document.getElementById(k + n + 'Pct'); m.dispatchEvent(new Event('change', { bubbles: true })); } });
+        const save = r.taxCur - r.tax;
+        out.textContent = 'Recommended: you pay ' + r.pct + '% of the events on this form.' + (r.better && save > 50 ? ' Estimated tax and clawback saved over the plan, compared with your current split: $' + Math.round(save).toLocaleString() + '.' : ' About the same tax as your current split.');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function hhExpPctInput(it) {
+        if (!hhIsCouple() && !expShareMode()) return null;
+        {   // two linked boxes: what each person pays of this expense always adds up to 100% (alone mode: me and my spouse / others)
+            const cp = hhIsCouple();
+            const wrap = document.createElement('div'); wrap.className = 'ep2';
+            const mk = k => {
+                const lb = document.createElement('label'), sp = document.createElement('span'), pc = document.createElement('input');
+                sp.textContent = cp ? hhLabel(k).slice(0, 12) : (k === 'me' ? 'You' : 'Spouse / others');
+                pc.type = 'number'; pc.className = 'ep'; pc.min = '0'; pc.max = '100'; pc.step = 'any'; pc.inputMode = 'decimal'; pc.placeholder = cp ? 'Auto' : (k === 'me' ? '100' : '0');
+                pc.setAttribute('aria-label', (cp ? hhLabel(k) : (k === 'me' ? 'Your' : 'Spouse / others')) + ' pays %');
+                lb.appendChild(sp); lb.appendChild(pc); wrap.appendChild(lb); return pc;
+            };
+            const a = mk('me'), b = mk('sp');
             const fill = () => { const v = hhPctClamp(it.pct); a.value = v === null ? '' : String(v); b.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); };
             fill();
             a.oninput = () => { const v = hhPctClamp(a.value); it.pct = v === null ? '' : String(v); b.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); expUpdateTotal(); };
@@ -59,187 +241,3 @@
             + '#expSheet .exp-err{color:#b91c1c;font-size:13px;margin:6px 0}#expSheet .exp-btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}';
         document.head.appendChild(st);
     })();
-    function expState() { if (!EXP || !Array.isArray(EXP.items)) EXP = { on: false, freq: 'monthly', items: [] }; return EXP; }
-    function expMult(f) { return f === 'weekly' ? 52 : f === 'yearly' ? 1 : 12; }
-    function expFreqOf(i, fallback) { return (i && (i.freq === 'weekly' || i.freq === 'monthly' || i.freq === 'yearly')) ? i.freq : (fallback === 'weekly' || fallback === 'yearly' ? fallback : 'monthly'); }
-    // total of the list in the unit 'unit' (monthly/weekly/yearly): every row is converted from its own frequency
-    function expTotal(items, unit) { let t = 0; (items || []).forEach(i => { t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)); }); return Math.round(t / expMult(unit) * 100) / 100; }
-    function expClean(items, fallback) {
-        return (Array.isArray(items) ? items : []).map(i => ({ name: String((i && i.name) || '').slice(0, 60), amount: Math.max(0, parseFloat(i && i.amount) || 0), freq: expFreqOf(i, fallback), pct: (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : null, lean: (i && i.lean !== null && i.lean !== undefined && i.lean !== '' && isFinite(parseFloat(i.lean))) ? Math.max(0, parseFloat(i.lean)) : null }))
-            .filter(i => i.amount > 0).slice(0, 60);
-    }
-    // "Just me" but living with a spouse/others: each expense has a "Your %" (blank = 100%); only your share drives spending.
-    function expShareMode() { const la = document.getElementById('livesAlone'); return !hhIsCouple() && !!la && la.value === 'no'; }
-    function expSpend(items, unit) {
-        if (!expShareMode()) return expTotal(items, unit);
-        let t = 0; (items || []).forEach(i => { const pc = (i && i.pct !== null && i.pct !== undefined && i.pct !== '' && isFinite(parseFloat(i.pct))) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100; t += Math.max(0, parseFloat(i && i.amount) || 0) * expMult(expFreqOf(i, unit)) * pc / 100; });
-        return Math.round(t / expMult(unit) * 100) / 100;
-    }
-    function expDefFreq() { const e = document.getElementById('expAllFreq'); return e ? e.value : 'monthly'; }
-    function expSetAllFreq() { const f = expDefFreq(); expDraft.items.forEach(i => { i.freq = f; }); expRender(); }
-    function expSetAll() {
-        const v = parseFloat(document.getElementById('expAllPct').value);
-        if (!isFinite(v) || v < 0 || v > 100) { document.getElementById('expShareMsg').textContent = 'Enter a percent from 0 to 100.'; return; }
-        expDraft.items.forEach(i => { i.pct = (v === 100 && !hhIsCouple()) ? '' : String(v); });
-        document.getElementById('expShareMsg').textContent = ''; expRender();
-    }
-    function expMoney(n) { return '$' + n.toLocaleString('en-CA', { maximumFractionDigits: 2 }); }
-    function expLoad(p) {   // called by populateForm
-        const items = expClean(p && p.expenseItems, p && p.expenseFreq);
-        EXP = { on: !!(p && p.expenseOn) && items.length > 0, freq: (p && p.expenseFreq === 'weekly') ? 'weekly' : 'monthly', items: items };
-        expDraft = null;
-        expSync();
-    }
-    function expSync() {
-        const s = expState(); if (s.on && !s.items.length) s.on = false;
-        const amt = document.getElementById('spendAmount'), fr = document.getElementById('spendFrequency');
-        if (!amt || !fr) return;
-        if (s.on) { fr.value = s.freq; amt.value = expSpend(s.items, s.freq); }
-        amt.disabled = s.on; fr.disabled = s.on;
-        const box = document.getElementById('expLockBox'), link = document.getElementById('expLinkRow');
-        if (box) box.hidden = !s.on;
-        if (link) link.style.display = s.on ? 'none' : '';
-        if (s.on) document.getElementById('expLockText').textContent = (expShareMode() ? 'Your share of the expenses adds up to ' : 'Your expenses add up to ') + expMoney(expSpend(s.items, s.freq)) + ' a ' + freqWord(s.freq) + '.';
-        if (typeof updateSpendFrequencyLabel === 'function') updateSpendFrequencyLabel();
-        if (typeof leanUi === 'function') leanUi();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    (function () { const la = document.getElementById('livesAlone'); if (la) la.addEventListener('change', function () { expSync(); if (typeof hhUi === 'function') hhUi(); }); })();
-    function expStop() {
-        const s = expState(); s.on = false; expDraft = null; closeExp(); expSync();
-        const amt = document.getElementById('spendAmount');
-        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-    function buildExpSheet() {
-        let sh = document.getElementById('expSheet'); if (sh) return sh;
-        sh = document.createElement('div'); sh.id = 'expSheet';
-        sh.innerHTML = '<div class="bd" onclick="closeExp()"></div><div class="sh" role="dialog" aria-modal="true">'
-            + '<h3>Your expenses</h3>'
-            + '<span class="exp-note">Enter regular recurring expenses only (groceries, utilities, insurance, subscriptions). Do not add one-time or specific-year costs here: add those in Life events instead.</span>'
-            + '<button type="button" class="link-btn" onclick="expToEvents()">Go to Life events →</button>'
-            + '<span class="exp-note">Enter today\'s money. These costs are raised for inflation each year as the plan moves forward.</span>'
-            + '<span class="exp-note">Each expense has its own frequency (some bills are weekly, monthly or yearly). Enter the amount as you are billed.</span>'
-            + '<label for="expAllFreq">Set all rows to</label><div class="exp-btns"><select id="expAllFreq"><option value="monthly">Monthly</option><option value="weekly">Weekly</option><option value="yearly">Yearly</option></select><button type="button" class="secondary" onclick="expSetAllFreq()">Set all rows</button></div>'
-            + '<div id="expHhBox" hidden>'
-            + '<button type="button" class="secondary" onclick="hhRecommendSplit()">Recommend an optimized split</button><div class="exp-rec" id="expRec"></div></div>'
-            + '<div id="expShareBox" hidden><span class="exp-note" id="expCoupleNote" hidden>Each row has two boxes, one for each of you. Change either one and the other adjusts so they always add up to 100%. Leave both blank to use the automatic split. Your spouse can change these too: tap their name, then "Household expenses".</span><span class="exp-note" id="expShareNote">You live with others, so enter the % of each expense that you pay. The other box shows the rest (spouse or others) and adjusts with it. Blank means you pay 100%. Only your share goes into the plan.</span>'
-            + '<label for="expAllPct" id="expAllPctLbl">My share of all expenses (%)</label><div class="exp-btns"><input type="number" id="expAllPct" min="0" max="100" step="any" inputmode="decimal" placeholder="100" style="max-width:110px"><button type="button" class="secondary" onclick="expSetAll()">Apply to all rows</button></div><div class="exp-rec" id="expShareMsg"></div></div>'
-            + '<div id="expList"></div>'
-            + '<button type="button" class="secondary" onclick="expAddRow()">+ Add an expense</button>'
-            + '<details class="more"><summary>Paste a list</summary><textarea id="expPaste" rows="6" placeholder="One expense per line, name then amount"></textarea><button type="button" class="secondary" onclick="expPasteRows()">Add pasted rows</button><div class="exp-rec" id="expPasteMsg"></div></details>'
-            + '<div class="exp-tot" id="expAllRow" hidden><span id="expAllLbl">Household total per month</span><b id="expAll">$0</b></div>'
-            + '<div class="exp-tot" id="expSplitRow" hidden><span id="expSplitMe"></span><span id="expSplitSp"></span></div>'
-            + '<div class="exp-tot"><span id="expTotLbl">Total per month</span><b id="expTotal">$0</b></div>'
-            + '<div id="expLeanNote" class="lean-flag" hidden></div>'
-            + '<div class="exp-err" id="expErr" hidden>Add at least one expense with an amount, or tap Cancel.</div>'
-            + '<div class="exp-btns"><button type="button" class="link-btn" id="expStopBtn" onclick="expStop()">Stop using the list</button></div>'
-            + '<div class="exp-save"><button type="button" class="secondary" onclick="expCancel()">Cancel</button><button type="button" onclick="expCommit()">Save for this scenario</button></div></div>';
-        document.body.appendChild(sh);
-        return sh;
-    }
-    function openExpenses() {
-        if (!expDraft) { const s = expState(); expDraft = { freq: s.freq, items: s.items.map(i => ({ name: i.name, amount: i.amount, freq: i.freq, pct: (i.pct === null || i.pct === undefined) ? '' : i.pct, lean: (i.lean === null || i.lean === undefined) ? '' : i.lean })) }; }
-        while (expDraft.items.length < 3) expDraft.items.push({ name: '', amount: '', freq: 'monthly' });
-        const sh = buildExpSheet();
-        document.getElementById('expErr').hidden = true;
-        { const sb = document.getElementById('expShareBox'); if (sb) { sb.hidden = !(expShareMode() || hhIsCouple()); document.getElementById('expShareMsg').textContent = ''; const cp = hhIsCouple(); document.getElementById('expShareNote').hidden = cp; document.getElementById('expCoupleNote').hidden = !cp; document.getElementById('expAllPctLbl').textContent = cp ? 'My share of all expenses (%), the rest is my spouse\'s' : 'My share of all expenses (%)'; } }
-        { const hb = document.getElementById('expHhBox'); if (hb) { hb.hidden = !hhIsCouple(); document.getElementById('expRec').textContent = ''; } }
-        document.getElementById('expStopBtn').style.display = expState().on ? '' : 'none';
-        expRender();
-        sh.classList.add('open');
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function closeExp() { const sh = document.getElementById('expSheet'); if (sh) sh.classList.remove('open'); }
-    function expCancel() { expDraft = null; closeExp(); }
-    function expToEvents() { closeExp(); showStep(7); }   // the draft is kept, so reopening the list shows it again
-    // Paste a list (one "name amount" per line, e.g. copied from a spreadsheet): adds a row per line with a positive amount.
-    function expPasteRows() {
-        const box = document.getElementById('expPaste'), msg = document.getElementById('expPasteMsg'); let added = 0, skipped = 0;
-        String(box.value || '').split(/\r?\n/).forEach(line => {
-            const t = line.replace(/CA\$|\$/g, '').replace(/\u00a0/g, ' ').trim(); if (!t) return;
-            const m = t.match(/^(.*?)[\s]+(\d[\d,]*(?:\.\d+)?)$/);
-            const amt = m ? parseFloat(m[2].replace(/,/g, '')) : NaN, name = m ? m[1].trim() : '';
-            if (!name || !(amt > 0)) { skipped++; return; }
-            expDraft.items.push({ name: name.charAt(0).toUpperCase() + name.slice(1), amount: String(amt), freq: expDefFreq() }); added++;
-        });
-        expDraft.items = expDraft.items.filter(i => String(i.name).trim() || parseFloat(i.amount) > 0);
-        box.value = ''; expRender(); expUpdateTotal();
-        msg.textContent = added ? 'Added ' + added + ' expense' + (added === 1 ? '' : 's') + (skipped ? ' (' + skipped + ' line' + (skipped === 1 ? '' : 's') + ' skipped: no name or a zero amount).' : '.') : 'Nothing added. Use one line per expense: the name, then the amount.';
-    }
-    function expAddRow() { expDraft.items.push({ name: '', amount: '', freq: expDefFreq() }); expRender(); const r = document.querySelectorAll('#expList .en'); if (r.length) r[r.length - 1].focus(); }
-    function expRender() {
-        const list = document.getElementById('expList'); list.innerHTML = '';
-        expDraft.items.forEach((it, idx) => {
-            const row = document.createElement('div'); row.className = 'exp-row';
-            const n = document.createElement('input'); n.type = 'text'; n.className = 'en'; n.maxLength = 60; n.value = it.name; n.placeholder = 'Expense (e.g. Groceries)';
-            n.oninput = () => { it.name = n.value; };
-            const a = document.createElement('input'); a.type = 'number'; a.className = 'ea'; a.min = '0'; a.step = 'any'; a.inputMode = 'decimal'; a.value = it.amount; a.placeholder = 'Amount ($)';
-            a.oninput = () => { it.amount = a.value; expUpdateTotal(); };
-            const fq = document.createElement('select'); fq.className = 'ef'; fq.setAttribute('aria-label', 'How often this is billed');
-            [['monthly', 'Monthly'], ['weekly', 'Weekly'], ['yearly', 'Yearly']].forEach(o => { const op = document.createElement('option'); op.value = o[0]; op.textContent = o[1]; fq.appendChild(op); });
-            fq.value = expFreqOf(it, 'monthly'); fq.onchange = () => { it.freq = fq.value; expUpdateTotal(); };
-            const x = document.createElement('button'); x.type = 'button'; x.className = 'secondary'; x.textContent = '✕'; x.setAttribute('aria-label', 'Remove');
-            x.onclick = () => { expDraft.items.splice(idx, 1); expRender(); };
-            const aw = document.createElement('span'); aw.className = 'eaw'; aw.appendChild(a); row.appendChild(n); row.appendChild(aw);
-            if (leanOnNow()) { const l = document.createElement('input'); l.type = 'number'; l.className = 'el'; l.min = '0'; l.step = 'any'; l.inputMode = 'decimal'; l.value = (it.lean === null || it.lean === undefined) ? '' : it.lean; l.placeholder = 'Lean ($)'; l.setAttribute('aria-label', 'Amount in a lean year'); l.oninput = () => { it.lean = l.value; expUpdateTotal(); }; row.appendChild(l); } row.appendChild(fq); const pcEl = hhExpPctInput(it); if (pcEl) row.appendChild(pcEl); row.appendChild(x); list.appendChild(row);
-        });
-        expUpdateTotal();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function expUpdateTotal() {
-        const sm = expShareMode(), cp = hhIsCouple(), u = expDraft.freq, w = freqWord(u), all = expTotal(expDraft.items, u), mine = expSpend(expDraft.items, u);
-        let showAll = sm && Math.abs(all - mine) > 0.004;
-        const sr = document.getElementById('expSplitRow');
-        if (cp) {
-            const auto = HH.shareAuto || 50; let m = 0; expDraft.items.forEach(i => { const pc = hhPctClamp(i.pct); m += Math.max(0, parseFloat(i.amount) || 0) * expMult(expFreqOf(i, u)) * (pc === null ? auto : pc) / 100; });
-            m = Math.round(m / expMult(u) * 100) / 100;
-            sr.hidden = false; document.getElementById('expSplitMe').textContent = hhLabel('me') + ': ' + expMoney(m); document.getElementById('expSplitSp').textContent = hhLabel('sp') + ': ' + expMoney(Math.round((all - m) * 100) / 100);
-        } else if (sr) sr.hidden = true;
-        document.getElementById('expAllRow').hidden = !showAll;
-        document.getElementById('expAllLbl').textContent = 'Household total per ' + w;
-        document.getElementById('expAll').textContent = expMoney(all);
-        document.getElementById('expTotLbl').textContent = (showAll ? 'Your share per ' : cp ? 'Household total per ' : 'Total per ') + w;
-        document.getElementById('expTotal').textContent = expMoney(mine);
-        document.getElementById('expErr').hidden = true;
-        leanSheetUpdate();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function expCommit() {
-        const items = expClean(expDraft.items, expDraft.freq);
-        if (!items.length) { document.getElementById('expErr').hidden = false; return; }
-        EXP = { on: true, freq: expDraft.freq, items: items };
-        expDraft = null; closeExp(); expSync();
-        const amt = document.getElementById('spendAmount');
-        amt.dispatchEvent(new Event('input', { bubbles: true })); amt.dispatchEvent(new Event('change', { bubbles: true }));
-        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
-        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
-    }
-
-    // ---- Lower spending after a losing year ----
-    // Optional rule (Step 2, under the spending field): in the year AFTER a year whose market return was below zero,
-    // everyday spending is cut by leanPct %. It goes back to normal once a year is not a loss; Life events are not cut and the
-    // first plan year is never cut. Saved as leanOn ('on'/'off') and leanPct. With an expense list, each expense may carry a
-    // lean-year amount (item.lean, same frequency); the lean total is checked against the reduced target and flagged until it fits.
-    // Single-person plans only. Engine: leanFrac(p) in runSimulation (row fields leanCut, leanSaved). Recipe 21 in docs/common-edits.md.
-    function leanFrac(p) { return (p && p.leanOn === 'on' && p.calcMode !== 'couple') ? Math.min(50, Math.max(0, parseFloat(p.leanPct) || 0)) / 100 : 0; }
-    function leanOnNow() { const c = document.getElementById('leanOn'); return !!c && c.checked && !hhIsCouple(); }
-    function leanPctNow() { const e = document.getElementById('leanPct'); return Math.min(50, Math.max(0, e ? (parseFloat(e.value) || 0) : 0)); }
-    function leanHasNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(parseFloat(v)); }
-    function leanExpTotal(items, unit, useLean) {
-        const share = expShareMode(); let t = 0;
-        (items || []).forEach(i => {
-            const a = Math.max(0, (useLean && i && leanHasNum(i.lean)) ? parseFloat(i.lean) : (parseFloat(i && i.amount) || 0));
-            const pc = (share && i && leanHasNum(i.pct)) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100;
-            t += a * expMult(expFreqOf(i, unit)) * pc / 100;
-        });
-        return Math.round(t / expMult(unit) * 100) / 100;
-    }
-    function leanCheck(items, unit) {
-        const normal = leanExpTotal(items, unit, false), target = Math.round(normal * (1 - leanPctNow() / 100) * 100) / 100, lean = leanExpTotal(items, unit, true), gap = Math.round((lean - target) * 100) / 100;
-        return { normal: normal, target: target, lean: lean, gap: gap, fits: gap <= Math.max(1, target * 0.005) };
-    }
-    function leanFlagHtml(c, unit, fillFn, editBtn) {
-        if (c.fits) return '<div style="color:#166534;"><span>✓ Your lean-year expense amounts fit the lean-year spending.</span></div>';
-        return '<div style="color:#92400e;"><strong><span>Lean-year check:</span></strong> <span>your lean-year expenses add up to</span> <b>' + expMoney(c.lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span><span>, which is</span> <b>' + expMoney(c.gap) + '</b> <span>over the lean-year spending. Lower some expenses until they fit.</span></div>'
-            + '<div style="margin-top:6px;">' + (editBtn ? '<button type="button" class="secondary" onclick="openExpenses()">Edit expense list</button> ' : '') + '<button type="button" class="secondary" onclick="' + fillFn + '()">' + 'Cut every expense by ' + leanPctNow() + '%</button></div>';
-    }
