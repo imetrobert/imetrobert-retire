@@ -239,3 +239,7 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   and FSRA Ontario. A plan line that opens an account he has never had carries a "what is a ...?" link that shows that same
   entry in place, with one tap to the whole glossary. The two tests that pin the old wording move with it, in this same file.
   Wording, labels and help text only: no number, no rule, no field and no calculation changed.
+- 2026-12-31 [Instinct]: the last LIRA wording in the exported data (change file locked-in-column-guide-01). The column guide
+  inside the JSON export described two columns as "LIRA/LIF withdrawal" and "LIRA/LIF year-end balance"; they now read
+  "Locked-in withdrawal" and "Locked-in year-end balance", matching the names on screen and in the CSV. Labels only: no
+  number, no rule, no field and no calculation changed.
