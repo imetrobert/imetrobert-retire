@@ -118,3 +118,10 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   and its tag ("Your entry", "Rule, verified", "Planner method", "Assumption") sit behind a "why" tap, so a year reads
   as actions instead of paragraphs. One line builder feeds the year card and the next-actions headline, and
   scripts/test_plan_provenance.py fails if any line can render untagged or if an assumption is not marked.
+- 2026-12-30 [Instinct]: the plan has one timeline now (change file plan-by-year-01). A new "Plan by year" section, with
+  its own chip in the section menu, lists every year of the plan in order: one block per calendar year with the year and
+  the age, the actions in the order to do them, one short line each, and the reason plus its tag behind the same "why"
+  tap the year cards use. A year with no government step and no money move says "Nothing to do this year" in one line
+  (the automatic tax and OAS payback lines still follow it, since they are not actions). The last year is marked as the
+  end of the plan. It reads the same yearPlanItems() the year cards read, so the two views cannot disagree; no number,
+  no strategy and no calculation changed. Test: scripts/test_plan_by_year.py.
