@@ -57,11 +57,13 @@ with sync_playwright() as pw:
     chk(items >= 10, 'the Bell note should be a list of short points, got %d items' % items)
     notes.append('note: %s' % note[:110])
 
-    # --- The in-plan estimate keeps its assumption label, with what Bell did confirm beside it ---
-    est = pg.evaluate("(()=>{const e=document.getElementById('bellIllusNote'); return e? e.textContent.replace(/\\s+/g,' ') : '';})()")
-    chk('Assumed, pending Bell confirmation' in est, 'the in-plan estimate stays an assumption')
-    chk("Bell card's December 30, 2026 note" in est, 'the estimate must point to the Bell note instead of repeating it: %r' % est[:220])
-    chk('fees' in est and ('Unknown' in est or 'unconfirmed' in est), 'the estimate must still say fees and limits are unknown: %r' % est[:220])
+    # --- The in-plan estimate is retired (v39, 2026-12-30): its box, switch, start age and note are off the Money page ---
+    for gone in ('bellIllusBox', 'bellIllusMode', 'bellIllusAge', 'bellIllusNote'):
+        chk(pg.evaluate("id=>!document.getElementById(id)", gone), 'the retired Bell estimate element must be gone: %s' % gone)
+    chk(pg.evaluate("()=>document.body.textContent.indexOf('Planning estimate with Bell income assumptions')<0"),
+        'the Money page must not offer a Bell income estimate')
+    chk(pg.evaluate("()=>{const e=document.getElementById('bellDcBalance'); const r=e.closest('.asset-row'); return !!r && r.textContent.indexOf('Bell, by phone, December 30, 2026')>=0}"),
+        'the Bell card must keep the December 30, 2026 phone-call note')
 
     # --- The provisional unlock says the unlock happens only after the money leaves Bell ---
     prov = pg.evaluate("(()=>{const t=document.body.textContent.replace(/\\s+/g,' '); const i=t.indexOf('Provisional Bell unlock scenario'); return i<0?'':t.slice(i,i+600);})()")

@@ -178,3 +178,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   left to that card, so nothing folds twice. The care check now expects every results card folded, including the care card,
   and proves the care card still opens on a tap; the home-sale check opens the folded sections before it reads their text.
   Reason: Robert said the summary page looked crowded. No number, no calculation and no wording changed.
+- 2026-12-30 [Instinct]: the Bell DC counts in the plan as deferred and transfer-out only (change file bell-removal-01).
+  The Money-page section "Planning estimate with Bell income assumptions" is gone: its switch, its start age, its note and
+  its "Forcing it" line, and the saved bellIllusMode/bellIllusAge fields with them. runSimulation refuses an assumed in-plan
+  Bell withdrawal even when an older saved plan still carries those fields, so no forecast can show assumed Bell cash, and
+  the Results panel no longer carries an estimate column. What stays: the Bell phone-call note, the deferred case, the
+  provisional Bell-to-RLIF unlock and a confirmed dated route. Reason: Robert's ruling of December 30, 2026, that no
+  lump-sum withdrawals are assumed from the DC pension and Bell Retirement Income is not modelled until Bell's written
+  rules arrive; the money leaves by transfer and is then ordinary money. No other number or wording changed.

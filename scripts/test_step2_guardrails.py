@@ -104,7 +104,7 @@ with sync_playwright() as pw:
     pg.evaluate("document.documentElement.classList.remove('awr-locked'); showStep(2)")
     pg.evaluate("()=>['pickLif','pickRrif','pickRlif'].forEach(id=>{const b=document.getElementById(id); if(b && !b.checked){b.checked=true; b.dispatchEvent(new Event('change',{bubbles:true}));}})")
     pg.wait_for_timeout(60)
-    NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'bellIllusBox': 'Bell income starting at the age you type', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
+    NOTES = {'bellExitDate': 'Bell-to-RLIF route', 'lifHeldBal': 'LIF you already hold', 'lifMaxPct': 'OSFI maximum',
              'qppStartAge': 'Use Manual Start Ages Below', 'rlifPriorUnlock': 'already used', 'rlifUnlockFields': 'needs confirmation'}
     for i, ph in NOTES.items():
         r = pg.evaluate("""([i,ph])=>{const e=document.getElementById(i); const all=Array.from(document.querySelectorAll('.guard-note'));

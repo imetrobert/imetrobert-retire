@@ -137,7 +137,7 @@ def main():
             chk(("today's dollars" if real else 'future dollars') in Z['card'], 'real=%s: the basis must be stated' % real)
 
         # ---- Monte Carlo labels ----
-        MCB = dict(BASE, currentRrsp=400000, bellDcBalance=300000, bellIllusMode='income', returnModel='montecarlo', mcAvgReturn=4, mcVolatility=8, spendAmount=1500)
+        MCB = dict(BASE, currentRrsp=400000, bellDcBalance=300000, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=8, spendAmount=1500)
         for rep_, bell_word in ((False, 'own markets per path'), (True, 'matched markets')):
             M = run(dict(MCB, mcRepeatable=rep_))
             chk(M.get('eligible') and M['matched'] is True and 'matched markets' in M['card'], 'rep=%s: the strategy comparison is always on matched markets' % rep_)
@@ -199,9 +199,9 @@ def main():
         # --- 4. staged conversions use only their own RRIF (never LIRA, LIF, RLIF or Bell) ---
         F4 = dict(BASE, currentRrsp=5000, spendAmount=10, liraBalance=180000, liraJurisdiction='federal', lifOpenAge=60, bellDcBalance=200000, lifeExpectancy=83, qppMonthlyAmt=0, oasMonthlyAmt=0)
         J4 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec; const f=k=>R.runs[k].scheduleRows.map(r=>[r.age,r.liraDraw||0,r.bellDraw||0,r.simBellBal||0,r.rrspDraw||0,r.rrifConvThisYear||0]); return {a:f('a'),c:f('c'),sc:R.scenario}}"""
-        for lab, extra in (('deferred Bell', {}), ('Bell illustration', {'bellIllusMode': 'income'})):
+        for lab, extra in (('deferred Bell', {}),):
             r4 = pg.evaluate(J4, [dict(F4, **extra)])
-            chk(r4['sc'] == ('illus' if extra else 'plain'), '4) scenario for %s: %s' % (lab, r4['sc']))
+            chk(r4['sc'] == 'plain', '4) scenario for %s: %s' % (lab, r4['sc']))
             diff = [(x[0], round(x[1]), round(y[1])) for x, y in zip(r4['a'], r4['c']) if x[0] < 71 and (abs(x[1] - y[1]) > 0.01)]
             chk(not diff, '4) %s: staged must not draw from the LIRA/LIF (differs from baseline at %s)' % (lab, diff[:3]))
             chk(all(abs(x[2] - y[2]) < 0.01 and abs(x[3] - y[3]) < 0.01 for x, y in zip(r4['a'], r4['c'])), '4) %s: the Bell draws and balance must be identical' % lab)
@@ -233,9 +233,9 @@ def main():
              short:[sm.shortAge, (m.find(w=>w.age<=p.lifeExpectancy&&w.actualNetTakeHome<((w.targetSpend)+(w.eventTotalThisYear||0))*0.98)||{}).age||null], end:[sm.endBalance, lastFinalRun.taxAtDeath.portfolioAtEnd], card:document.getElementById('rrifRecCard').innerText}}"""
         seqs = {}
         for rep in (True, False):
-            F6 = dict(BASE, bellDcBalance=450000, bellIllusMode='income', returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=rep)
+            F6 = dict(BASE, bellDcBalance=450000, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=16, mcRepeatable=rep)
             r6 = pg.evaluate(J6, [F6])
-            chk(r6['scen'] == 'illus' and r6['illus'], '6) repeatable=%s: the comparison must run in the Bell estimate scenario the forecast shows' % rep)
+            chk(r6['scen'] == 'plain' and not r6['illus'], '6) repeatable=%s: the comparison must run the deferred Bell case, since the estimate is retired' % rep)
             chk(r6['maxd'] < 1e-6, '6) repeatable=%s: the active row must equal the main forecast (returns, conversions, tax, income, balances); worst gap %.6f' % (rep, r6['maxd']))
             chk(r6['same'], '6) repeatable=%s: all four rows must use the same market returns' % rep)
             chk(abs(r6['taxRow'] - r6['taxMain']) < 0.01, '6) repeatable=%s: the card tax %.2f must equal the forecast tax %.2f' % (rep, r6['taxRow'], r6['taxMain']))
