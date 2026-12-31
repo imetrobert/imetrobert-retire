@@ -243,3 +243,9 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   inside the JSON export described two columns as "LIRA/LIF withdrawal" and "LIRA/LIF year-end balance"; they now read
   "Locked-in withdrawal" and "Locked-in year-end balance", matching the names on screen and in the CSV. Labels only: no
   number, no rule, no field and no calculation changed.
+- 2026-12-31 [Instinct]: no account name on the page is written as a merged pair with a slash (change file
+  account-names-no-slashes-01). The balance check-up rows, the tracker import labels, the tax-at-death line, the extra
+  withdrawal options, the minimum-rate table title and the copy that pointed at those options now name the accounts
+  separately: "RRSP and RRIF", "Locked-in RRSP and LIF", "FTQ and Fondaction", "Tax at death (RRSP, RRIF and LIF taxed as
+  income)", "Extra RRSP and LIF withdrawals". Same names as the glossary. Labels and wording only: no number, no rule, no
+  field and no calculation changed.
