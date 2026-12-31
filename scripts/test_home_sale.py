@@ -59,18 +59,21 @@ with sync_playwright() as pw:
     lim = int(re.search(r'const TFSA_ANNUAL_LIMIT = (\d+)', open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()).group(1))
     check(abs(r5['t'] - lim) < 1 and abs(r5['n'] - (r5['net'] - lim)) < 1, 'TFSA part should be capped at the %d yearly limit: %s' % (lim, r5))
     pg.evaluate("document.getElementById('homeSaleDecl').value = 'rent'; document.getElementById('homeSaleAge').value = 75; document.getElementById('tfsaRoomNow').value = 20000")
-    # results note
+    # results note (every content section starts folded since 2026-12-30, so open them before reading the page text)
     pg.evaluate("calculateRetirementPlan()")
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
     check('Home sale at age 75' in pg.evaluate("document.getElementById('heroSummary').innerText"), 'results note missing')
     # a sale before retirement age is moved to the first retirement year
     pg.evaluate("document.getElementById('homeSaleAge').value = 50"); d4 = run()
     check([r['age'] for r in d4['rows'] if r['net'] > 0] == [62], 'sale age below retirement age should happen at 62: %s' % [r['age'] for r in d4['rows'] if r['net'] > 0])
     if pg.evaluate("!!(window.QCRP_I18N && window.QCRP_I18N.toggle)"):
         pg.evaluate("document.getElementById('homeSaleAge').value = 75; calculateRetirementPlan(); window.QCRP_I18N.toggle()"); pg.wait_for_timeout(600)
+        pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
         txt = pg.evaluate("document.getElementById('homeSaleCard').innerText + ' ' + document.getElementById('heroSummary').innerText")
         check('Vente de votre maison' in txt and 'Vente de la maison' in txt, 'French text missing: %r' % txt[:160])
     # one term for the same thing: "Everyday spending" on the Money step, the year cards and the info note
     pg.evaluate("document.getElementById('homeSaleDecl').value = 'no'; hsUi(); calculateRetirementPlan()")
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
     lab = pg.evaluate("document.getElementById('spendAmountLabel').innerText")
     cards = pg.evaluate("document.getElementById('yearCards').innerText")
     check(lab.lower().startswith('everyday spending') or lab.lower().startswith('d\u00e9penses courantes'), 'Money step label should say Everyday spending: %r' % lab)

@@ -42,6 +42,8 @@ def setup(pg, bell='0', lira='0', juris='federal', prov=False, dest='rrif:new'):
         const p2=document.getElementById('bellProvOptIn'); if(p2){p2.checked=on; p2.dispatchEvent(new Event('change',{bubbles:true}));}
         const s=document.getElementById('bellProvDest'); if(s && d){s.value=d; s.dispatchEvent(new Event('change',{bubbles:true}));}}""", [prov, dest])
     pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
     pg.wait_for_timeout(700)
     return pg.evaluate("""()=>{
         const el=document.getElementById('lifRlifCard');

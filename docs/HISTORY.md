@@ -170,3 +170,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   `python3 scripts/check_planner.py`; it now points at the pieces index and asks for one change file instead. Found by
   free Claude's takeover-readiness audit. Documentation only: no code, no number, no behaviour.
 - 2026-12-30 [free Claude, per Robert]: docs/if-something-breaks.md gains a "Taking over this repo" section (change file takeover-docs). It states the current gating and app id, the steps to take before any change, what a builder without a shell can and cannot check, how to undo an applied change, how to handle a refused one, and the owner-only jobs. Written because a fresh builder reading the old page would have been told the app is not gated and given no takeover steps at all.
+- 2026-12-30 [Instinct]: the results page opens as a list of sections (change file summary-collapsed-02). Every section the
+  section menu offers now starts folded, with its own heading as the tap target and the existing chevron as the sign that it
+  opens; a tap still opens and closes it by hand. A chip in the section menu opens the section it jumps to before it scrolls,
+  so a jump never lands on a closed heading. The household panel is the one exception: it starts open because it is a working
+  form (person tabs, spending split, who-pays list), not a section to read. Sections that already held a collapsible card were
+  left to that card, so nothing folds twice. The care check now expects every results card folded, including the care card,
+  and proves the care card still opens on a tap; the home-sale check opens the folded sections before it reads their text.
+  Reason: Robert said the summary page looked crowded. No number, no calculation and no wording changed.

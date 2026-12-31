@@ -160,7 +160,9 @@ def main():
         Y0 = datetime.date.today().year
         SET = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan();}"
         setup = lambda o: pg.evaluate(SET, [o])
-        card = lambda: pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        def card():
+            pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+            return pg.evaluate("document.getElementById('rrifRecCard').innerText")
         # --- 1. calendar years on the card, after picking another strategy and after loading ---
         F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
         setup(F1); t = card()

@@ -9237,12 +9237,16 @@ The numbers in that example are placeholders from a prior year — replace every
     // with the tax rules (hub docs/JANUARY-CHECKLIST.md).
     // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
     // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
-    const CC_STATE = {}, CC_CLOSED_BY_DEFAULT = ['retCalendar'];
+    // Every section of the results opens closed (2026-12-30): the page reads as a list of headings, and a heading
+    // opens on a tap or when the section menu jumps to it, which keeps a long plan from looking crowded.
+    // The household panel keeps its contents usable without a tap: it is a working form (person tabs, spending split,
+    // who-pays list), not a section to read. Every other results section starts folded.
+    const CC_STATE = {}, CC_OPEN_BY_DEFAULT = ['hhPanel'];
     function resultCardsCollapsible() {
         document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
             const h = card.querySelector(':scope > h3'); if (!h) return;
             const key = card.id || h.textContent.trim();
-            const closed = key in CC_STATE ? CC_STATE[key] : CC_CLOSED_BY_DEFAULT.indexOf(card.id) >= 0;
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
             card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
             h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
             if (h.dataset.cc) return;
@@ -9250,6 +9254,32 @@ The numbers in that example are placeholders from a prior year — replace every
             const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
             h.addEventListener('click', flip);
             h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            head.addEventListener('click', flip);
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
         });
     }
     (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
@@ -9511,8 +9541,21 @@ The numbers in that example are placeholders from a prior year — replace every
         const more = !nav.hidden && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
         wrap.classList.toggle('rn-more', more);
     }
+    // A chip in the section menu opens the section it jumps to (2026-12-30): every section starts closed, so a jump that
+    // left it closed would land on a heading and show nothing. Opening happens before the scroll, so the target is
+    // measured at its expanded height and the page does not drift under the reader.
+    function ccOpen(el) {
+        if (!el) return false;
+        const card = el.classList && el.classList.contains('cc-card') ? el : (el.querySelector ? el.querySelector('.cc-card') : null);
+        if (!card || !card.classList.contains('cc-closed')) return false;
+        const h = card.querySelector(':scope > .cc-head');
+        if (!h) return false;
+        h.click();
+        return true;
+    }
     function resultsNavGo(id) {
         const el = document.getElementById(id); if (!el) return;
+        ccOpen(el);
         const nav = document.getElementById('resultsNav');
         const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
         window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });

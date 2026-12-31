@@ -51,6 +51,8 @@ def base(pg, age='60', target='65', life='90', spend='3000', rrsp='400000', tfsa
                  ('currentRrsp', rrsp), ('currentTfsa', tfsa), ('currentNonReg', nonreg)]:
         setv(pg, i, v)
     pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
 
 
 with sync_playwright() as pw:

@@ -2,7 +2,7 @@
 """Health and care card check. Run: python3 scripts/test_care.py (needs playwright). CI runs it.
 The home-care credit must follow the official formula (rate x capped cost, less the income reduction),
 the card must show the credit from the optional Step 2 cost (no input on the results page),
-and every results card must fold (calendar closed by default)."""
+and every results card must fold and start folded (2026-12-30)."""
 import os, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
@@ -32,7 +32,9 @@ with sync_playwright() as pw:
     # results cards fold; the calendar starts closed
     pg.wait_for_timeout(50)
     st = pg.evaluate("[document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card').length, !!document.querySelector('#retCalendar.cc-closed'), !!document.querySelector('#careCard.cc-closed')]")
-    if st[0] < 5 or not st[1] or st[2]: fails.append('collapsible cards wrong: %s' % st)
+    if st[0] < 5 or not st[1] or not st[2]: fails.append('collapsible cards wrong (every results card starts folded): %s' % st)
+    pg.evaluate("document.querySelector('#careCard > .cc-head').click()")
+    if pg.evaluate("document.getElementById('careCard').classList.contains('cc-closed')"): fails.append('the care card did not open on tap')
     pg.evaluate("document.querySelector('#retCalendar > h3').click()")
     if pg.evaluate("document.getElementById('retCalendar').classList.contains('cc-closed')"): fails.append('calendar did not open on tap')
     pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(50)
