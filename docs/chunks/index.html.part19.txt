@@ -1,4 +1,4 @@
-[index.html lines 5821-6065; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5825-6076; generated piece: copy FIND text from here; the change file names index.html]
         const rrspExistsAtStart = (p.currentRrsp - (rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal)) > 0 || (p.contribRrsp || 0) > 0;
         const allXfers = [];   // THE transfer record: every account-to-account move the run makes (the timeline, CSVs, year cards, Setup and the ledger all read it)
         let simRlifUnlocked = 0; // receives the tax-free 50% transfer out of a federal LIRA/LIF
@@ -116,6 +116,13 @@
             const leanCutY = needBaseY > 0 ? leanCutAmtY / needBaseY : 0;
             const annualNetNeedY = Math.max(0, needBaseY - leanCutAmtY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
             let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
+            // Her age track for her own pension only. In household mode each person runs alone, so spouseAgeSim is
+            // null there; the household already carries the other person's age (hhOtherAge) and the pension needs it
+            // to know when her pension starts and when it drops at 65 (2026-12-30). Nothing else uses this value, so
+            // the tax split and the government pensions keep their own rules.
+            const pensionSpouseAge = (p.calcMode === 'couple')
+                ? spouseAgeSim
+                : (p.hhOtherAge > 0 ? (p.hhOtherAge + (currentAgeSim - p.currentAge)) : null);
             let rlifTransferThisYear = 0, rlifToRrsp = 0, rlifToRrif = 0;
             let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
             const yearXfers = [], rollIn = { rrsp: 0, rrif: 0, rlif: 0, lira: 0, bell: 0 };
@@ -182,9 +189,9 @@
             // early-retirement reduction (if the card asks for it) applies to every year, and the QPP-coordination
             // cut applies only for the years she is actually 65+ — all evaluated fresh against her own age.
             let annualRregop = 0;
-            if (baseAnnualRregop > 0 && spouseAgeSim !== null && spouseAgeSim >= spouseRetAge) {
+            if (baseAnnualRregop > 0 && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
                 annualRregop = baseAnnualRregop * (1 - rregopReductionPct / 100);
-                if (spouseAgeSim >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
+                if (pensionSpouseAge >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
                 if (inflOn) {
                     // Salary is in today's dollars, so the pension starts at the price level of
                     // her retirement year, then is indexed at only a share of inflation
@@ -192,7 +199,7 @@
                     const kStart = Math.max(0, spouseRetAge - p.spouseAge);
                     let f = inflationIndex(p, kStart, taxRulesBase);
                     const share = ((p.rregopIndexPct ?? 50) / 100);
-                    for (let j = 1; j <= Math.max(0, spouseAgeSim - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
+                    for (let j = 1; j <= Math.max(0, pensionSpouseAge - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
                     annualRregop *= f;
                 }
             }
