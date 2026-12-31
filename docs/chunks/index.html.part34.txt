@@ -1,4 +1,40 @@
-[index.html lines 9743-10056; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9767-10060; generated piece: copy FIND text from here; the change file names index.html]
+    function hhIsCouple() { const c = document.getElementById('calcMode'); return !!c && c.value === 'couple'; }
+    function hhEsc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+    function hhLabel(k) { const n = String((HH.names && HH.names[k]) || '').trim(); return n || (k === 'me' ? 'You' : 'Your spouse'); }
+    function hhClone(v) { return v === undefined ? v : JSON.parse(JSON.stringify(v)); }
+    function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
+    function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
+    function hhBlank(me) {
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
+        ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'fondBalance', 'contribFond', 'dpspBalance', 'contribDpsp', 'vrspLocked', 'vrspUnlocked', 'contribVrsp', 'prppBalance', 'contribPrpp', 'crcdBalance', 'contribCrcd', 'fhsaBalance', 'contribFhsa', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
+            .forEach(k => { if (k in s) s[k] = 0; });
+        s.rrifAlready = 'off'; s.rrifConvAmt = 0; s.rrifConvAge = 71; s.rrifConvList = []; s.rrifOpenBal = null; s.rrifOpenYear = 0;
+        s.homeSaleMode = 'no'; s.otherIncOn = false; s.otherIncAmt = 0; s.otherIncListOn = false; s.otherIncList = {}; s.events = []; s.recurringEvents = []; s.rlifUnlockEnabled = false; s.livesAlone = 'no'; s.calcMode = 'couple'; s.alreadyRetired = false;
+        return s;
+    }
+    function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
+        const s = hhBlank(p);
+        if (p.spouseAge) s.currentAge = p.spouseAge;
+        s.targetAge = p.spouseRetirementAge || p.targetAge;
+        s.qppMonthlyAmt = p.spouseQppMonthlyAmt || 0;
+        s.oasMonthlyAmt = (p.spouseOasMonthlyAmt != null && p.spouseOasMonthlyAmt !== 0) ? p.spouseOasMonthlyAmt : s.oasMonthlyAmt;
+        s.qppStartAge = p.spouseQppStartAge || 65; s.oasStartAge = p.spouseOasStartAge || 65;
+        s.currentTfsa = p.spouseTfsa || 0; s.contribTfsa = p.spouseContribTfsa || 0; s.optimizerMode = 'manual';
+        HH.legacy = (p.spouseRregopSalary > 0) ? 'pension' : 'yes';
+        return s;
+    }
+    function hhEnsureSpouse() { if (!HH.spouse) { HH.spouse = hhBlank(HH.who === 'me' ? getFormProfile() : HH.me); HH.visited = false; } }
+    function getProfileData() {
+        const raw = getFormProfile();
+        if (raw.calcMode !== 'couple') { HH.me = raw; return raw; }
+        hhEnsureSpouse();
+        let me;
+        if (HH.who === 'spouse') { HH.spouse = raw; me = Object.assign({}, HH.me); }
+        else { HH.me = raw; me = raw; }
+        me.hhSpouse = hhStrip(HH.spouse); me.hhSplit = HH.split; me.hhPis = HH.pis; me.hhRoll = HH.roll; me.hhSurvPct = HH.survPct; me.hhNames = { me: HH.names.me, sp: HH.names.sp };
+        return me;
+    }
     function populateForm(p) {
         HH.who = 'me'; HH.me = p; HH.split = (p && p.hhSplit) || ''; HH.pis = (p && p.hhPis === 'off') ? 'off' : 'on'; HH.pisInfo = null; HH.roll = (p && p.hhRoll === 'off') ? 'off' : 'on'; HH.survPct = (p && p.hhSurvPct) || 75; HH.rollInfo = null; HH.view = 'house'; HH.plans = null; HH.legacy = '';
         HH.names = { me: String((p && p.hhNames && p.hhNames.me) || ''), sp: String((p && p.hhNames && p.hhNames.sp) || '') };
@@ -256,60 +292,4 @@
     function hhSiblings(hide) {
         const st = document.querySelector('.question-step[data-step="4"]'); if (!st) return;
         Array.prototype.forEach.call(st.children, c => { if (c.id === 'hhTabs' || c.id === 'hhPanel' || c.id === 'hhViewNote' || c.classList.contains('results-head')) return; c.classList.toggle('hh-hide', hide); });
-    }
-    function hhShowView(v) {
-        if (!HH.plans) return;
-        HH.view = v;
-        document.querySelectorAll('#hhTabs .seg-btn').forEach(b => b.classList.toggle('active', b.getAttribute('data-v') === v));
-        const note = document.getElementById('hhViewNote');
-        if (v === 'house') {
-            showStep(4); hhRenderHouse();
-            document.getElementById('hhPanel').hidden = false; note.hidden = true; hhSiblings(true);
-        } else {
-            document.getElementById('hhPanel').hidden = true; hhSiblings(false);
-            hhActiveProfile = HH.prof[v];
-            try { calculateRetirementPlanCore(); } finally { hhActiveProfile = null; }
-            note.hidden = false; const sx = HH.prof[v] && HH.prof[v].hhTaxAdj;
-            note.textContent = v === 'me' ? (sx ? 'Your own plan, run on your share of the household spending, including pension income moved between you and your spouse.' : 'Your own plan, run on your share of the household spending.') : (sx ? 'Your spouse\'s own plan, run on their share of the household spending, including pension income moved between you and your spouse.' : 'Your spouse\'s own plan, run on their share of the household spending.');
-            hhUi();
-        }
-    }
-    function hhSetSplit() {
-        const v = document.getElementById('hhSplitIn').value;
-        HH.split = (v === '' || isNaN(parseFloat(v))) ? '' : String(Math.min(99, Math.max(1, Math.round(parseFloat(v)))));
-        hhCalculate('house');
-    }
-    function hhBal(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
-    // ---- Household recommendations (2026-12-30): what the two of you should do, in order, from the plans the
-    // household view already ran. Nothing here is a new simulation and nothing is guessed: each line reports a
-    // number or a choice that is already in the results (the pension split the optimiser kept, the QPP and OAS
-    // start ages each plan chose, the first death, the shortfalls, and the spending split, which it never changes
-    // on its own).
-    function hhAdviceHtml(fmt) {
-        const A = HH.plans.me, B = HH.plans.sp, nm = hhEsc(hhLabel('me')), ns = hhEsc(hhLabel('sp'));
-        const shortOf = pl => {
-            const p = pl.p;
-            return pl.run.scheduleRows.find(r => r.age <= p.lifeExpectancy && r.actualNetTakeHome < ((r.targetSpend != null ? r.targetSpend : getAnnualNetNeed(p)) + (r.eventTotalThisYear || 0)) * 0.98);
-        };
-        const out = [];
-        const sa = shortOf(A), sb = shortOf(B);
-        if (sa) out.push(['Fix', nm + ' cannot fully fund spending from age ' + sa.age + '. Two levers: give ' + nm + ' a smaller share of the household spending, or change when ' + nm + ' starts QPP or OAS.']);
-        if (sb) out.push(['Fix', ns + ' cannot fully fund spending from age ' + sb.age + '. Same two levers: a smaller share of the spending, or different QPP and OAS start ages.']);
-        const inf = HH.pisInfo;
-        if (HH.pis !== 'off' && inf && inf.saved > 50) {
-            const per = inf.years > 0 ? inf.moved / inf.years : 0;
-            out.push(['Tax', 'Split eligible pension income: move up to ' + fmt(per) + ' a year between you for ' + inf.years + ' year' + (inf.years === 1 ? '' : 's') + '. That lowers income tax and the OAS clawback by about ' + fmt(inf.saved) + ' over the plan; the Pension split column shows each year.']);
-        } else if (HH.pis !== 'off') {
-            out.push(['Tax', 'Splitting pension income would not lower your tax in this plan, so the planner leaves it alone.']);
-        }
-        out.push(['Government', nm + ': start QPP at ' + A.q + ' and OAS at ' + A.o + '. That is the start age the planner chose for that plan, not one you entered.']);
-        out.push(['Government', ns + ': start QPP at ' + B.q + ' and OAS at ' + B.o + '. Same: the planner\'s choice for that plan.']);
-        if (HH.roll !== 'off' && HH.rollInfo) {
-            out.push(['If one of you dies first', 'In ' + HH.rollInfo.year + ' (age ' + Math.round(HH.rollInfo.age) + '), ' + fmt(HH.rollInfo.amount) + ' passes to the survivor tax-free, and the survivor then covers ' + HH.rollInfo.pct + '% of the household spending' + (HH.rollInfo.govSurv > 0 ? ', with a QPP survivor pension of ' + fmt(HH.rollInfo.govSurv) + ' a year' : '') + '.']);
-        }
-        out.push(['Yours to decide', 'Your share of the spending is ' + Math.round(HH.shareMe) + '% and ' + (100 - Math.round(HH.shareMe)) + '% for ' + ns + '. The planner never changes that on its own: use the expense list\'s recommendation to test another split before you set it.']);
-        if (!out.length) return '';
-        return '<div class="hh-advice"><h4>What to do, in order</h4><ol>' +
-            out.map(x => '<li><span class="hh-tag">' + x[0] + '</span> ' + x[1] + '</li>').join('') +
-            '</ol><p class="note-text">Every line comes from the plans below, run on your own figures. The spending split is the one choice left to you.</p></div>';
     }

@@ -1,4 +1,38 @@
-[index.html lines 9247-9478; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9273-9489; generated piece: copy FIND text from here; the change file names index.html]
+        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
+        return { life: life, sav: sav, other: r.otherInc || 0 };
+    }
+    function incomeMixHtml(rows, p) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
+        if (!rs.length) return '';
+        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
+        const maxV = Math.max.apply(null, tot.concat([1]));
+        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
+        const y = v => (H - padB - padT) * v / maxV;
+        let bars = '';
+        rs.forEach((r, i) => {
+            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
+            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
+                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
+        });
+        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
+        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
+        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
+        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
+        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
+            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
+            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
+            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
+            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
+    }
+
+    // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
+    // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
     function askAiText(rows, p, govAge, oasAge, o) {
         const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
         const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
@@ -181,53 +215,4 @@
         const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
         const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
         return Math.max(0, sell - buy);
-    }
-    function hsCostDelta(p, age, idx) {   // change in yearly spending from the sale year on (+ means you spend more)
-        if (!hsActive(p) || age < hsAgeEff(p)) return 0;
-        return (hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved)) * idx;
-    }
-    function hsMode() { const d = document.getElementById('homeSaleDecl'); return d ? d.value : 'no'; }
-    function hsProfile() {
-        const g = id => document.getElementById(id);
-        if (!g('homeSaleDecl')) return {};
-        return { homeSaleMode: hsMode(), homeSaleAge: hsNum(g('homeSaleAge').value), homeSalePrice: hsNum(g('homeSalePrice').value), homeSaleCostPct: hsNum(g('homeSaleCostPct').value),
-            homeSaleOwing: hsNum(g('homeSaleOwing').value), homeSaleNewPrice: hsNum(g('homeSaleNewPrice').value), homeSaleBuyPct: hsNum(g('homeSaleBuyPct').value),
-            homeSaleSaved: hsNum(g('homeSaleSaved').value), homeSaleNewCost: hsNum(g('homeSaleNewCost').value), homeSaleDest: g('homeSaleDest').value === 'auto' ? 'auto' : (g('homeSaleDest').value === 'nonreg' ? 'nonreg' : 'tfsa') };
-    }
-    function hsLoad(p) {   // called by populateFormRaw
-        const g = id => document.getElementById(id); if (!g('homeSaleDecl')) return;
-        p = p || {};
-        g('homeSaleDecl').value = (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent') ? p.homeSaleMode : 'no';
-        const set = (id, key, dflt) => { g(id).value = (p[key] === undefined || p[key] === null) ? dflt : p[key]; };
-        set('homeSaleAge', 'homeSaleAge', 75); set('homeSalePrice', 'homeSalePrice', 700000); set('homeSaleCostPct', 'homeSaleCostPct', 5);
-        set('homeSaleOwing', 'homeSaleOwing', 0); set('homeSaleNewPrice', 'homeSaleNewPrice', 450000); set('homeSaleBuyPct', 'homeSaleBuyPct', 3);
-        set('homeSaleSaved', 'homeSaleSaved', 0); set('homeSaleNewCost', 'homeSaleNewCost', 0);
-        g('homeSaleDest').value = p.homeSaleDest === 'nonreg' ? 'nonreg' : 'tfsa';
-        hsUi();
-    }
-    function hsMoney(n) { return '$' + Math.round(n).toLocaleString('en-CA'); }
-    function hsSummary() {
-        const m = hsMode(); if (m === 'no') return '';
-        const p = hsProfile(); return 'Age ' + hsAgeEff(Object.assign({ targetAge: 0 }, p)) + ' · ' + hsMoney(hsNetProceeds(p, 1)) + ' to invest';
-    }
-    function hsUi(opened) {
-        const card = document.getElementById('homeSaleCard'); if (!card) return;
-        const m = hsMode();
-        card.style.display = m === 'no' ? 'none' : '';
-        if (m !== 'no' && opened === true && typeof setCardCollapsed === 'function') setCardCollapsed(card, false);
-        document.getElementById('hsDownRows').style.display = m === 'downsize' ? '' : 'none';
-        const pv = document.getElementById('hsPreview');
-        if (m !== 'no') {
-            const p = hsProfile(), net = hsNetProceeds(p, 1), d = hsNum(p.homeSaleNewCost) - hsNum(p.homeSaleSaved);
-            pv.innerHTML = '<span>Left to invest after the sale (today\'s dollars):</span> <b>' + hsMoney(net) + '</b><br><span>Change in your yearly spending (today\'s dollars):</span> <b>' + (d < 0 ? '−' : '+') + hsMoney(Math.abs(d)) + '</b>';
-        } else pv.innerHTML = '';
-        if (typeof refreshCollapsibleSummaries === 'function') refreshCollapsibleSummaries();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-    }
-    function hsCardNote(r, summary) {
-        if (!r || !(r.homeSaleNet > 0)) return '';
-        const body = '<span>Home sale at age ' + r.age + ':</span> <b>' + fmtNum(r.homeSaleNet) + '</b> <span>is invested.</span>' +
-            (r.homeSaleTfsa > 0 ? ' <span>TFSA</span> <b>' + fmtNum(r.homeSaleTfsa) + '</b>' : '') +
-            (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
-        return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
     }

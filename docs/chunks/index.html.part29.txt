@@ -1,4 +1,4 @@
-[index.html lines 8530-8799; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8543-8817; generated piece: copy FIND text from here; the change file names index.html]
 
     // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
     // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
@@ -137,8 +137,55 @@
             items.map(planLi).join('') + '</ol></div>';
     }
     // One plan line: the action, then a "why" tap that opens the reason and the tag behind it.
+    // Opening an account type he has never had is the one plan line that needs the account explained before he agrees
+    // (2026-12-31). The glossary on the Money step is the only copy of that text; a plan line shows its own entry in
+    // place, so reading what an RLIF or a LIF is never costs him his place in the year he was reading.
+    const GLOSSARY_TERM = { rrsp: 'RRSP', lira: 'locked-in RRSP', rlif: 'RLIF', lif: 'LIF', rrif: 'RRIF', tfsa: 'TFSA', bell: 'Bell DC pension' };
+    function glossaryKeyFor(what) {
+        const t = String(what || '');
+        if (/^open your rrif/i.test(t)) return 'rrif';
+        if (/^open your lif/i.test(t)) return 'lif';
+        if (/^open your locked-in rrsp/i.test(t)) return 'lira';
+        if (/^open .*\brlif\b/i.test(t)) return 'rlif';
+        if (/into (your unlocked|its own) rlif/i.test(t)) return 'rlif';
+        return '';
+    }
+    function glossaryClose() {
+        const o = document.getElementById('glPeek'); if (o && o.parentNode) o.parentNode.removeChild(o);
+        return false;
+    }
+    function glossaryOpen(key) {
+        const entry = document.getElementById('gl' + key);
+        glossaryClose();
+        if (!entry) { const d = document.getElementById('acctGlossary'); if (d) { d.open = true; } return false; }
+        const w = document.createElement('div');
+        w.id = 'glPeek';
+        w.innerHTML = '<div class="glp-card" role="dialog" aria-label="Glossary entry">' +
+            '<button type="button" class="glp-x" aria-label="Close" onclick="return glossaryClose()">&times;</button>' +
+            '<div class="glp-body">' + entry.innerHTML + '</div>' +
+            '<div class="glp-foot"><a href="#acctGlossary" onclick="return glossaryWhole(\'' + key + '\')">See the whole glossary</a></div></div>';
+        w.onclick = function (e) { if (e.target === w) glossaryClose(); };
+        document.body.appendChild(w);
+        return false;
+    }
+    function glossaryWhole(key) {
+        glossaryClose();
+        if (typeof goStep === 'function') goStep(2);
+        const d = document.getElementById('acctGlossary');
+        if (!d) return false;
+        d.open = true;
+        const entry = document.getElementById('gl' + key);
+        setTimeout(function () {
+            const t = entry || d;
+            try { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { t.scrollIntoView(); }
+            if (entry) { entry.style.background = '#fef9c3'; setTimeout(function () { entry.style.background = ''; }, 2500); }
+        }, 60);
+        return false;
+    }
     function planLi(it) {
+        const gk = glossaryKeyFor(it.t);
         return '<li><span class="yp-tag ' + it.g + '">' + (PLAN_GROUP[it.g] || it.g) + '</span> <span class="yp-what">' + it.t + '</span>' +
+            (gk ? ' <a href="#acctGlossary" class="yp-gl" onclick="return glossaryOpen(\'' + gk + '\')">what is a ' + GLOSSARY_TERM[gk] + '?</a>' : '') +
             ' <button type="button" class="yp-why-btn" aria-expanded="false" onclick="toggleWhy(this)">why</button>' +
             '<span class="yp-why" hidden>' + (it.why ? it.why + ' ' : '') +
             '<span class="yp-basis ' + it.basis + '">' + it.basisLabel + '</span>' + it.source + '</span></li>';
@@ -227,45 +274,3 @@
             // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
             // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
             // Totals per purpose stay the same; only which account pays what changes.
-            const pu = (function (src) {
-                const out = {};
-                ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
-                const WHT = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
-                const keys = ACC.map(a => a[0]).filter(k => out[k]);
-                keys.forEach(k => {
-                    let need = (WHT[k] || 0) - (out[k].tax || 0);
-                    if (need <= 0.5) return;
-                    ['income', 'event', 'transfer'].forEach(pp => {
-                        keys.forEach(j => {
-                            if (j === k || need <= 0.005) return;
-                            const spare = (out[j].tax || 0) - (WHT[j] || 0);
-                            const x = Math.min(need, spare, out[k][pp] || 0);
-                            if (!(x > 0.005)) return;
-                            out[k][pp] -= x; out[k].tax = (out[k].tax || 0) + x;
-                            out[j][pp] = (out[j][pp] || 0) + x; out[j].tax -= x;
-                            need -= x;
-                        });
-                    });
-                });
-                return out;
-            })(r.purposes || {});
-            const SPLD = 'bellDraw', SPLB = 'simBellBal';
-            const accLines = fn => {
-                const out = [];
-                ACC.forEach(a => {
-                    const v = fn(a[0]); if (!has(v)) return;
-                    if (a[0] === 'lira' && (has(r[SPLB]) || has(r[SPLD])) && (r.liraDraw || 0) > 0) {
-                        const sh = Math.min(1, (r[SPLD] || 0) / r.liraDraw);
-                        if (sh > 0.0005) out.push(['Bell pension', v * sh]);
-                        if (sh < 0.9995) out.push(['LIRA', v * (1 - sh)]);
-                    } else out.push([a[1], v]);
-                });
-                return out;
-            };
-            const sumP = f => ACC.reduce((t, a) => t + (pu[a[0]] ? (pu[a[0]][f] || 0) : 0), 0);
-            const frm = arr => arr.map(x => R('From ' + x[0], x[1], true)).join('');
-            const living = Math.min(r.actualNetTakeHome, tgt);
-            // 1) Spending
-            const genPen = Math.max(0, living - sumP('income'));
-            let s1 = R('Everyday spending', living) + (r.leanCut > 0 ? R('Lean year: cut ' + Math.round(r.leanCut * 100) + '% after a losing year, saves ' + fmtNum(r.leanSaved), null, true) : '') + ((r.leanSkipped || []).map(e => R('Skipped (lean year): ' + e.name, e.amount, true)).join('')) + (has(genPen) ? R('From QPP / OAS / pension', genPen, true) : '') + frm(accLines(k => pu[k] ? pu[k].income : 0));
-            if (has(evt)) {

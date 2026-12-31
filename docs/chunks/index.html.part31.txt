@@ -1,4 +1,35 @@
-[index.html lines 9024-9246; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9053-9272; generated piece: copy FIND text from here; the change file names index.html]
+    function lifRlifMovesHtml(run, p) {
+        if (!run) return '';
+        const hasBell = (p.bellDcBalance || 0) > 0 || (run.bellFuture || 0) > 0;
+        const hasLira = (p.liraBalance || 0) > 0;
+        if (!hasBell && !hasLira) return '';
+        if (!hasBell && hasLira && p.liraJurisdiction === 'quebec') {
+            // Quebec locked-in money follows Quebec's own rules; the federal unlocking below does not apply to it.
+            return '<div class="chart-card" id="lifRlifCard"><h3>Your LIF and RLIF moves, in order</h3>' +
+                '<p class="chart-note">' + lifRlifTag('fed') + 'The federal unlocking described on this card does not apply to the locked-in money you entered: it is Quebec-regulated, and the federal RLIF route is for federally locked-in money only.</p>' +
+                '<p class="chart-note">' + lifRlifTag('asm') + 'Quebec has its own rules for a LIF, including its own maximum withdrawal percentages and its own limited unlocking, and this planner does not model them. Nothing on this card should be read as a Quebec LIF instruction.</p></div>';
+        }
+        const money = v => fmtNum(v || 0);
+        const items = [];
+        const add = (k, t) => items.push('<li style="margin:6px 0;">' + lifRlifTag(k) + t + '</li>');
+        if (hasBell) {
+            add('bell', 'While you are still working, nothing moves out of the Bell pension. Only your other savings can move.');
+            add('bell', 'When you leave or retire, the locked-in part goes to a locked-in vehicle or a life income fund, and the non-locked-in part can also be taken as cash. You choose the institution.');
+            add('fed', 'A federally regulated pension can move straight into a locked-in RRSP, a LIF or an RLIF, so the RLIF can be asked for at the transfer instead of holding a locked-in RRSP first.');
+            add('fed', 'That transfer itself needs your spouse or common-law partner\'s consent in Form 3.1 if you have one, on top of the Form 2 consent for the unlocking later.');
+            add('asm', 'Bell and Desjardins have not confirmed a direct transfer to an RLIF for this plan. Until they do, plan on the money landing in a locked-in RRSP and the RLIF being opened from there.');
+        } else {
+            add('fed', 'A federal locked-in RRSP or LIRA can be transferred into an RLIF, which is the account the one-time unlocking has to come from.');
+        }
+        add('fed', 'The one-time unlocking works only from an RLIF, within 60 days of the money first going in, in a calendar year you turn 55 or older. Up to 50% of the RLIF value on the withdrawal date moves out to a regular RRSP or RRIF, untaxed and without using contribution room.');
+        add('fed', 'That money cannot be taken in cash straight out of the RLIF: it has to land in the RRSP or RRIF first, and only then can cash be withdrawn from there, taxed as ordinary income.');
+        add('fed', 'If you have a spouse or common-law partner, they sign Form 2 attesting that they consent to the unlocking. No form, no unlock.');
+        add('asm', 'The age floor stands at 55: Bell\'s 2025 document says 55, their representative said there is no age limit, so 55 is the number this planner uses.');
+        add('fed', 'What stays in the RLIF stays locked in: it pays at least the yearly minimum, and the LIF maximum caps how much can come out in any one year.');
+        add('asm', 'The RLIF\'s own limits are treated like a LIF\'s here, because this planner cannot verify them.');
+        add('fed', 'A second public option at 55 and over, separate from the 50%: if all of your federally locked-in accounts together are worth $37,300 or less (50% of the 2026 YMPE of $74,600), the whole balance can be unlocked as cash or moved to an RRSP or RRIF.');
+        add('asm', 'The two moves are the unlock itself, which is a transfer and not spendable cash, and later withdrawals from the RRIF or RLIF, which are taxed as ordinary income.');
 
         // What this plan actually does, from its own run. The forecast first; then the provisional Bell scenario, which is
         // the only place Bell money moves today, labelled as the assumption it is; then a plain "nothing unlocked".
@@ -188,37 +219,3 @@
     // pensions, OAS after clawback, employer pensions, GIS) and money taken from savings, as stacked bars.
     function incomeMixParts(r) {
         const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
-        const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
-        return { life: life, sav: sav, other: r.otherInc || 0 };
-    }
-    function incomeMixHtml(rows, p) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
-        if (!rs.length) return '';
-        const parts = rs.map(incomeMixParts), tot = parts.map(x => x.life + x.sav + x.other);
-        const maxV = Math.max.apply(null, tot.concat([1]));
-        const W = 340, H = 170, padL = 8, padR = 8, padT = 10, padB = 24, n = rs.length, bw = (W - padL - padR) / n;
-        const y = v => (H - padB - padT) * v / maxV;
-        let bars = '';
-        rs.forEach((r, i) => {
-            const x = padL + i * bw, a = y(parts[i].life), b = y(parts[i].other), c = y(parts[i].sav), base = H - padB;
-            bars += '<rect x="' + x.toFixed(1) + '" y="' + (base - a).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + a.toFixed(1) + '" fill="#166534"/>' +
-                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + b.toFixed(1) + '" fill="#a16207"/>' +
-                '<rect x="' + x.toFixed(1) + '" y="' + (base - a - b - c).toFixed(1) + '" width="' + Math.max(1, bw - 1).toFixed(1) + '" height="' + c.toFixed(1) + '" fill="#93c5fd"/>';
-        });
-        const pick = rs.find(r => r.age === 75) || rs[Math.min(rs.length - 1, 10)];
-        const pp = incomeMixParts(pick), pt = pp.life + pp.sav + pp.other, pct = pt > 0 ? Math.round(pp.life / pt * 100) : 0;
-        const lbl = fr ? ['Rentes et prestations à vie', 'Autres revenus', 'Tiré de votre épargne'] : ['Pensions and benefits paid for life', 'Other income', 'Taken from your savings'];
-        const leg = (c, t) => '<span style="display:inline-flex;align-items:center;gap:6px;margin-right:12px"><span style="width:12px;height:12px;background:' + c + ';display:inline-block;border-radius:2px"></span>' + t + '</span>';
-        return '<div class="chart-card" id="incomeMix"><h3>' + (fr ? 'Revenu garanti ou revenu tiré des marchés' : 'Guaranteed income vs income from savings') + '</h3>' +
-            '<p class="chart-note"><strong>' + (fr ? 'À ' + pick.age + ' ans, ' + pct + ' % de votre revenu est versé à vie' : 'At ' + pick.age + ', ' + pct + '% of your income is paid for life') + '</strong>' +
-            (fr ? ' (rentes gouvernementales, PSV après récupération, rentes d’employeur, SRG). Le reste dépend de votre épargne et des marchés : plus la part verte est grande, moins une mauvaise année de bourse vous touche.' : ' (government pensions, OAS after clawback, employer pensions, GIS). The rest depends on your savings and the markets: the bigger the green part, the less a bad market year affects you.') + '</p>' +
-            '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="' + (fr ? 'Revenu par source selon l’âge' : 'Income by source by age') + '">' + bars +
-            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
-            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">' + (fr ? 'Âge ' : 'Age ') + rs[0].age + '</text>' +
-            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">' + (fr ? 'Âge ' : 'Age ') + rs[n - 1].age + '</text></svg>' +
-            '<p class="chart-note">' + leg('#166534', lbl[0]) + (parts.some(x => x.other > 0) ? leg('#a16207', lbl[1]) : '') + leg('#93c5fd', lbl[2]) + '</p></div>';
-    }
-
-    // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
-    // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
