@@ -1,0 +1,222 @@
+@@@ FILE: index.html
+@@@ FIND
+                    <label for="rregopQppDropPct">Drop at 65 for QPP coordination (%)</label>
+                    <input type="number" id="rregopQppDropPct" value="15" min="0" max="60" step="1">
+@@@ REPLACE
+                    <label for="spouseRregopSurvivorPct">Pension that passes to you if she dies first (%)</label>
+                    <select id="spouseRregopSurvivorPct">
+                        <option value="0" selected>Not modelled (what this planner has always shown)</option>
+                        <option value="50">50% &mdash; the RREGOP rule: death at 55 or later, while she could retire</option>
+                        <option value="60">60%</option>
+                        <option value="66">66 2/3%</option>
+                        <option value="100">100%</option>
+                    </select>
+                    <span class="note-text">A survivor pension is a second pension paid to the spouse for life after the member dies, and it is usually a share of the member's own. Retraite Qu&eacute;bec's rule for these plans is 50% of the pension she would have received, for a death at 55 or later while she was eligible for an immediate pension. <b>Assumption until her statement confirms it:</b> nothing is added to the plan while this stays at "not modelled", and her statement is the source of truth for the share.</span>
+                    <label for="rregopQppDropPct">Drop at 65 for QPP coordination (%)</label>
+                    <input type="number" id="rregopQppDropPct" value="15" min="0" max="60" step="1">
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        document.getElementById('rregopQppDropPct').value = p.rregopQppDropPct ?? 15;
+@@@ REPLACE
+        document.getElementById('rregopQppDropPct').value = p.rregopQppDropPct ?? 15;
+        document.getElementById('spouseRregopSurvivorPct').value = String(p.spouseRregopSurvivorPct ?? 0);
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            rregopQppDropPct: (function () { const v = parseFloat(document.getElementById('rregopQppDropPct').value); return isNaN(v) ? 15 : v; })(),
+@@@ REPLACE
+            rregopQppDropPct: (function () { const v = parseFloat(document.getElementById('rregopQppDropPct').value); return isNaN(v) ? 15 : v; })(),
+            spouseRregopSurvivorPct: (function () { const e = document.getElementById('spouseRregopSurvivorPct'); const v = e ? parseFloat(e.value) : 0; return isNaN(v) ? 0 : Math.min(100, Math.max(0, v)); })(),
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
+@@@ REPLACE
+            if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
+
+            // Household mode: from the first death, the survivor also receives the survivor share of the deceased's
+            // public-sector pension (Retraite Quebec: 50% of the pension the member would have received, for life, on a
+            // death at 55 or later while she was eligible). The share is set on her card; at 0 nothing is added, which
+            // is what this planner showed before. Her plan indexes only part of inflation, so the payment grows at that
+            // same share of inflation from the death year on (2026-12-30).
+            if (p.hhSurv && p.hhSurv.pensionSurv && yr >= p.hhSurv.yr) {
+                const iSurv = p.hhSurv.pensionIdx || p.hhSurv.idx || 1, grown = Math.max(1, idxY / iSurv);
+                annualRregop += p.hhSurv.pensionSurv * iSurv * Math.pow(grown, (p.hhSurv.pensionIdxPct ?? 50) / 100);
+            }
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        } catch (err) { sv.govSurv = 0; }
+@@@ REPLACE
+        } catch (err) { sv.govSurv = 0; }
+        // Her public-sector pension also pays a survivor share, if her card names one (2026-12-30). It comes from the
+        // pension she was actually receiving in the death year, in today's dollars, so the survivor's own run gets it
+        // from the first death on, and her plan's indexation travels with it.
+        try {
+            // Her card lives on the SURVIVOR's form in household mode (that is where the couple's household enters
+            // the spouse's plan), so the share is read from the survivor's profile first, then the deceased's.
+            const dP = (HH.plans[dead] && HH.plans[dead].p) || {};
+            const lP = (HH.plans[live] && HH.plans[live].p) || {};
+            const sPct = Math.min(100, Math.max(0, parseFloat(lP.spouseRregopSurvivorPct ?? dP.spouseRregopSurvivorPct ?? 0)));
+            // The pension lives in the run of the person who models it: in household mode each run carries the
+            // SPOUSE's public-sector pension, so the survivor's own run is the one holding it in the death year.
+            // The first year alone (row d) is the year the share starts, so the pension she would have received that
+            // year is the right base; the year before is only a fallback for a plan that ends at the death.
+            const liveRowP = HH.plans[live].run.scheduleRows[d] || HH.plans[live].run.scheduleRows[d - 1] || {};
+            const deadRowP = HH.plans[dead].run.scheduleRows[d] || HH.plans[dead].run.scheduleRows[d - 1] || {};
+            const dRowP = (liveRowP.pensionInc || 0) > 0 ? liveRowP : deadRowP;
+            const iP = dRowP.inflationIndex || 1;
+            const deadPension = (dRowP.pensionInc || 0) / iP;
+            sv.pensionSurv = (deadPension > 0 && sPct > 0) ? deadPension * sPct / 100 : 0;
+            sv.pensionIdxPct = (lP.rregopIndexPct ?? dP.rregopIndexPct ?? 50);
+            sv.pensionIdx = iP;   // the price level of the death year: the share starts at her pension of that year
+        } catch (err) { sv.pensionSurv = 0; }
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, age: r.age };
+@@@ REPLACE
+        return { take: r.actualNetTakeHome / f, tax: (r.taxPaid || 0) / f, claw: (r.clawback || 0) / f, gov: gov / f, oas: (r.oasIncGross || 0) / f, pens: (r.pensionInc || 0) / f, age: r.age };
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            + row('QPP (with survivor pension)', b.gov, a.gov) + row('OAS', b.oas, a.oas) + '</table>'
+@@@ REPLACE
+            + row('QPP (with survivor pension)', b.gov, a.gov) + row('OAS', b.oas, a.oas)
+            + (((b.pens || 0) > 0 || (a.pens || 0) > 0) ? row('Workplace pension (with survivor share)', b.pens || 0, a.pens || 0) : '') + '</table>'
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            + '<div class="hh-status">Alone, all income is taxed on one return, so tax and the OAS clawback usually rise. The survivor pension is 60% of the deceased\'s QPP, capped so the two pensions together stay under the legal maximum.</div>';
+@@@ REPLACE
+            + '<div class="hh-status">Alone, all income is taxed on one return, so tax and the OAS clawback usually rise. The QPP survivor pension is 60% of the deceased\'s QPP, capped so the two pensions together stay under the legal maximum.</div>'
+            + (((inf.pensionSurv || 0) > 0)
+                ? '<div class="hh-status">The workplace pension also passes a survivor share: <b>' + fmt(inf.pensionSurv) + ' a year</b> in today\'s dollars, for life, keeping up with the share of inflation her plan indexes.</div>'
+                : '<div class="hh-status">No workplace pension passes to the survivor. A defined-contribution pension is an account, not a pension for life: the whole balance rolls over as savings, already counted above.</div>');
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+        HH.rollInfo = { govSurv: sv.govSurv || 0, before: hhYearSnap(HH.plans[live].run, d - 1), after: hhYearSnap(S.run, d), dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+@@@ REPLACE
+        HH.rollInfo = { govSurv: sv.govSurv || 0, pensionSurv: sv.pensionSurv || 0, before: hhYearSnap(HH.plans[live].run, d - 1), after: hhYearSnap(S.run, d), dead: dead, age: e.age, year: new Date().getFullYear() + d - 1, amount: (e.rrsp + e.rlif + e.lira + e.non + e.ftq + e.tfsa) / (e.idx || 1), pct: pct };
+@@@ END
+
+@@@ FILE: index.html
+@@@ FIND
+            if (baseAnnualRregop > 0 && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
+@@@ REPLACE
+            // Household mode: the public-sector pension inside this run is the SPOUSE's, so it stops at the first
+            // death. What continues, if her card names a survivor share, is added further down (2026-12-30).
+            const spousePensionEnded = !!(p.hhSurv && yr >= p.hhSurv.yr);
+            if (baseAnnualRregop > 0 && !spousePensionEnded && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
+@@@ END
+
+@@@ NEW FILE: scripts/test_spouse_survivor.py
+#!/usr/bin/env python3
+"""Her public-sector pension: the survivor share, and the first-death household picture (2026-12-30).
+Run: python3 scripts/test_spouse_survivor.py (needs playwright). CI runs it.
+
+Robert, 30 December 2026: "Bell dc is my only one. No survivor benefits except the balance rolling over to Lauren",
+and the planner should show the survivor payment from HER plan when she dies first. This test proves five things:
+  1. the card starts at "not modelled", so no plan changes until the share is set;
+  2. at 0, her pension STOPS at her death and nothing replaces it (the household does not keep paying it);
+  3. at 50, the survivor's own pension becomes half of what she was receiving, not the full amount plus a share;
+  4. the first-death table gains the workplace-pension row and the note explains it;
+  5. the share is saved with the plan.
+Synthetic figures only (public repo).
+WHEN THIS GOES RED: grep "spouseRregopSurvivorPct", "pensionSurv", "spousePensionEnded" in index.html.
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
+bad = []
+def check(ok, msg):
+    if not ok: bad.append(msg)
+
+def picture(pg, pct):
+    """Set the survivor share, roll the household, and read the first-death picture in today's dollars."""
+    pg.evaluate("(v) => { const e = document.getElementById('spouseRregopSurvivorPct'); e.value = String(v); }", pct)
+    pg.evaluate("hhCalculate('house')")
+    return pg.evaluate("""() => {
+        const inf = HH.rollInfo; if (!inf) return { none: true };
+        return { none: false, dead: inf.dead, year: inf.year, age: inf.age, pensionSurv: inf.pensionSurv || 0,
+                 beforePens: (inf.before || {}).pens || 0, afterPens: (inf.after || {}).pens || 0,
+                 beforeGov: (inf.before || {}).gov || 0, afterGov: (inf.after || {}).gov || 0,
+                 table: (document.getElementById('hhBody') || document.body).innerHTML };
+    }""")
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch(); pg = br.new_page(); errs = []
+    pg.on('pageerror', lambda e: errs.append(str(e)))
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+    pg.wait_for_function("typeof getProfileData === 'function' && typeof hhSwitch === 'function'")
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+
+    # 1. the card starts where the planner always was: nothing modelled
+    check(pg.evaluate("document.getElementById('spouseRregopSurvivorPct').value") == '0',
+          'the survivor share starts at "not modelled", so no existing plan changes')
+
+    # A couple: her pension is on HIS form (that is where a household models the spouse's plan), her own life
+    # expectancy is shorter, so she is the first death.
+    pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'couple')
+    pg.fill('#hhNameMe', 'Alex'); pg.fill('#hhNameSp', 'Sam')
+    pg.evaluate("""document.getElementById('currentAge').value = 50;
+                   document.getElementById('currentRrsp').value = 0;
+                   document.getElementById('currentTfsa').value = 0;
+                   document.getElementById('lifeExpectancy').value = 92;""")
+    pg.evaluate("""document.getElementById('spouseAge').value = 56;
+                   document.getElementById('spouseRregopSalary').value = 60000;
+                   document.getElementById('spouseRregopStartYear').value = 2009;
+                   document.getElementById('spouseRetirementAge').value = 58;
+                   document.getElementById('spouseTfsa').value = 0;""")
+    pg.evaluate("hhSwitch('spouse')")
+    pg.evaluate("document.getElementById('lifeExpectancy').value = 82;")
+    pg.evaluate("hhSwitch('me')")
+
+    zero = picture(pg, 0)
+    check(not zero.get('none'), 'the household rollover ran, so the first-death picture exists')
+    if not zero.get('none'):
+        check(zero['dead'] == 'sp', 'she is the first death in this setup: %s' % zero['dead'])
+        check(zero['beforePens'] > 1000, 'as a couple the household receives her pension: %s' % zero['beforePens'])
+        check(abs(zero['afterPens']) < 1, 'at 0 her pension stops at her death and nothing replaces it: %s' % zero['afterPens'])
+        check(abs(zero['pensionSurv']) < 1, 'no survivor share is modelled at 0: %s' % zero['pensionSurv'])
+        check('No workplace pension passes to the survivor' in zero['table'],
+              'the picture says plainly that only savings roll over when no share is set')
+
+    half = picture(pg, 50)
+    if not half.get('none'):
+        check(half['pensionSurv'] > 0, 'at a 50 pct share, a survivor share is modelled: %s' % half['pensionSurv'])
+        check(half['beforePens'] > 0, 'she was receiving a pension before her death: %s' % half['beforePens'])
+        if half['beforePens'] > 0:
+            ratio = half['afterPens'] / half['beforePens']
+            check(abs(ratio - 0.5) < 0.02, 'after her death he receives half of it, not all of it plus a share (ratio %.3f)' % ratio)
+        check('Workplace pension (with survivor share)' in half['table'], 'the table carries the survivor row')
+        check('survivor share' in half['table'], 'the note explains the survivor share')
+        check(half['afterPens'] > zero['afterPens'], 'setting the share changes the picture, and only then')
+
+    # 5. the share is saved with the plan
+    pg.evaluate("calculateRetirementPlan('house')")
+    got = pg.evaluate("getProfileData().spouseRregopSurvivorPct")
+    check(got == 50, 'the share is saved with the plan: %s' % got)
+
+    check(not errs, 'no page errors: ' + '; '.join(errs[:3]))
+    br.close()
+
+if bad:
+    print('FAILED'); [print(' -', b) for b in bad]; sys.exit(1)
+print('OK - her pension stops at her death, the survivor share replaces it at the share set, and nothing is paid on top.')
+@@@ END
+
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the spouse card now carries the survivor share of her public-sector pension, and the first-death picture shows it (change file spouse-survivor-01). Robert confirmed his Bell pension is the DC one with no survivor benefit, so the survivor payment modelled here is hers: a percentage on her card, starting at "not modelled" so no existing plan changes, with Retraite Quebec's 50% rule named on the card and her statement named as the source of truth. From the first death the survivor's own run receives that share, indexed at the same part of inflation her plan indexes; the table gains a workplace-pension row, and the note says plainly when no pension passes and only the account rolls over. Test: scripts/test_spouse_survivor.py.
+@@@ END
