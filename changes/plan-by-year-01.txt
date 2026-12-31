@@ -1,0 +1,216 @@
+@@@ FILE: index.html
+@@@ FIND
+            </div>
+            <div id="nextActions"></div>
+            <div id="yearCards" class="year-cards"></div>
+            <div id="tableView" class="table-view" hidden>
+                <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+@@@ REPLACE
+            </div>
+            <div id="nextActions"></div>
+            <div id="yearCards" class="year-cards"></div>
+            <div id="planByYear" class="plan-by-year" hidden></div>
+            <div id="tableView" class="table-view" hidden>
+                <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+@@@ END
+@@@ FIND
+            (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
+    }
+
+    function yearCardsHtml(rows, p, annualTarget) {
+        const planCtx = planContext(p, rows);
+        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
+@@@ REPLACE
+            (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
+    }
+
+    // The whole plan as one timeline (2026-12-30): one block per calendar year, the actions in the order to do them,
+    // the same "why" tap the year cards use, and one plain line for a year that asks nothing. It reads the same
+    // yearPlanItems() the cards read, so the two views can never disagree.
+    function planByYearHtml(rows, p, ctx) {
+        if (!rows || !rows.length) return '';
+        const born = ctx.born;
+        const lastAge = Math.round(rows[rows.length - 1].age);
+        let out = '<h4 class="pby-h">Plan by year</h4>' +
+            '<p class="pby-sub">Every year of the plan, in the order to do each thing. Tap "why" on a line for the reason and what it rests on.</p>';
+        rows.forEach(r => {
+            const items = yearPlanItems(r, p, ctx);
+            const yr = born + Math.round(r.age);
+            const last = Math.round(r.age) === lastAge;
+            out += '<div class="pby-year' + (last ? ' pby-last' : '') + '"><div class="pby-head"><b>' + yr + '</b>' +
+                '<span>age ' + r.age + '</span></div>';
+            // A year is quiet when nothing has to be done: no government step and no money move. A year that only
+            // carries the automatic tax and the OAS payback still says so plainly, then lists those lines.
+            const acts = items.filter(i => i.g === 'gov' || i.g === 'money');
+            if (!acts.length) out += '<p class="pby-quiet">Nothing to do this year.</p>';
+            if (items.length) out += '<ol class="yp-ol pby-ol">' + items.map(planLi).join('') + '</ol>';
+            if (last) out += '<p class="pby-note">The last year of the plan: this is where the money is meant to run out.</p>';
+            out += '</div>';
+        });
+        return out;
+    }
+    function yearCardsHtml(rows, p, annualTarget) {
+        const planCtx = planContext(p, rows);
+        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
+@@@ END
+@@@ FIND
+        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        const na = document.getElementById('nextActions');
+        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+@@@ REPLACE
+        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        const na = document.getElementById('nextActions');
+        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
+        const pby = document.getElementById('planByYear');
+        if (pby) { const h = planByYearHtml(rows, p, planContext(p, rows)); pby.innerHTML = h; pby.hidden = h === ''; }
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+@@@ END
+@@@ FIND
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Pension estimate'], ['rrifRecCard', 'RRIF strategy'],
+        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+@@@ REPLACE
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Pension estimate'], ['rrifRecCard', 'RRIF strategy'],
+        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'],
+        ['planByYear', 'Plan by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+@@@ END
+@@@ FIND
+<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="taxByTypeCss">.tax-by-type{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.tax-by-type th{text-align:left;color:#475569;font-weight:700;border-bottom:1px solid #cbd5e1;padding:6px 4px}.tax-by-type td{padding:6px 4px;border-bottom:1px solid #e2e8f0;color:#1e293b}.tax-by-type th:nth-child(n+2),.tax-by-type td:nth-child(n+2){text-align:right;white-space:nowrap}.tax-by-type tr.tot td{font-weight:800;border-top:2px solid #94a3b8;border-bottom:none}.tax-by-type tr.claw td{color:#b45309;font-size:12px;border-bottom:none}</style>
+<style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
+<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}.next-actions .na-detail{margin:3px 0 0;font-size:12px;color:#475569;line-height:1.35}.yp-plan .yp-ol li,.next-actions li{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px}.yp-plan .yp-ol li>.yp-tag,.next-actions li>.yp-tag{flex:0 0 auto;margin-left:0}.yp-plan .yp-ol li>.yp-what,.next-actions li>.yp-what{flex:1 1 0;min-width:0}.yp-why-btn{flex:0 0 auto;margin-left:2px;padding:0 7px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;color:#475569;font-size:11px;line-height:16px;cursor:pointer;vertical-align:1px;font-family:inherit}.yp-why-btn:hover{background:#f1f5f9}.yp-why-btn[aria-expanded="true"]{background:#e2e8f0;color:#1e293b}.yp-why{flex:1 0 100%;display:block;margin:4px 0 2px;padding:7px 9px;border-left:3px solid #cbd5e1;font-size:12px;color:#475569;line-height:1.4}.yp-why[hidden]{display:none}.yp-basis{display:inline-block;font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;margin-right:5px;white-space:nowrap}.yp-basis.entry{background:#dcfce7;color:#166534}.yp-basis.rule{background:#e0f2fe;color:#075985}.yp-basis.method{background:#ede9fe;color:#5b21b6}.yp-basis.assumption{background:#fef3c7;color:#92400e}</style>
+<script id="autoAgeJs">
+(function(){
+  function sync(){
+@@@ REPLACE
+<style id="autoAgeCss">.yp-xfer{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:5px 0;padding:6px 9px;border-radius:8px;font-size:.93em}.yp-xfer small{display:block;font-weight:400;opacity:.8}.yp-xfer em{font-style:normal;font-weight:600}.yp-xfer.out{background:#eff6ff;border-left:4px solid #2563eb;color:#1e3a8a}.yp-xfer.in{background:#ecfdf5;border-left:4px solid #16a34a;color:#166534}.yp-whtot{border-top:1px solid #cbd5e1;margin-top:8px;padding-top:6px;font-weight:700;color:#92400e}.yp-whtot b{color:#92400e}details.yp-roll{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b}details.yp-roll>summary{display:flex;justify-content:space-between;cursor:pointer;list-style:none}details.yp-roll>summary::-webkit-details-marker{display:none}details.yp-roll>summary::after{content:' ▾';color:#2563eb}details.yp-roll[open]>summary::after{content:' ▴'}.yp-rl{display:flex;justify-content:space-between;gap:8px;padding:2px 0 0 8px;color:#334155}.yp-rl.tot{border-top:1px solid #e2e8f0;margin-top:3px;padding-top:4px;font-weight:700}.yp-unlock b{display:block}.yp-ulsub{font-weight:400;font-size:12.5px;margin:4px 0 8px;color:#334155}.yp-ulh{font-size:12px;font-weight:700;color:#1e3a8a;margin:8px 0 2px;text-transform:uppercase;letter-spacing:.03em}.yp-ul{display:flex;justify-content:space-between;gap:8px;font-weight:500;font-size:13px;color:#1e293b;padding:2px 0}.yp-ul b{display:inline;white-space:nowrap}.yp-ul.tot{border-top:1px solid #bfdbfe;margin-top:4px;padding-top:5px;font-weight:700}.yp-al.wht{font-size:12px;color:#92400e;background:#fffbeb;border-radius:8px;padding:4px 8px;margin:4px 0 0 10px}.yp-rate{display:block;font-style:normal;font-size:11px;font-weight:700;margin-top:4px;color:#64748b}.yp-rate.up{color:#15803d}.yp-rate.down{color:#b91c1c}.yp-unlock{margin:10px 0 0;padding:9px 12px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;color:#1e3a8a;font-size:13px;font-weight:600}.yp-do h5{margin:12px 0 6px;font-size:13px;color:#64748b;text-transform:uppercase;letter-spacing:.04em}.yp-acct{margin:8px 0;padding:10px 12px;border:1px solid #dbe4f0;border-radius:12px;background:#fff}.yp-acct.pen{background:#f0fdf4;border-color:#bbf7d0}.yp-ah{display:flex;justify-content:space-between;gap:8px;font-size:14px;font-weight:700;color:#0f172a}.yp-ah b{color:#1e3a8a;white-space:nowrap}.yp-acct.pen .yp-ah b{color:#166534}.yp-al{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#334155;padding:3px 0 0 10px}.yp-ab{margin-top:6px;padding-top:6px;border-top:1px dashed #e2e8f0;font-size:12.5px;color:#64748b;display:flex;justify-content:space-between}.yp-idle{font-size:12.5px;color:#64748b;margin:6px 2px}details.yp-why{margin-top:12px}details.yp-why>summary{font-size:13px;color:#2563eb;cursor:pointer;font-weight:600}.yp-top{display:flex;justify-content:space-between;align-items:center;margin-top:4px;padding:10px 12px;border-radius:12px;background:#1e3a8a;color:#fff;font-size:14px;font-weight:700}.yp-top b{font-size:17px;color:#fff}.yp-row.sub2{font-size:12px;color:#94a3b8;padding:0 0 3px 26px}.yp-row.sub2 span:first-child{flex:1}input:disabled#qppStartAge,input:disabled#oasStartAge{opacity:.45;background:#eef1f5;color:#64748b;cursor:not-allowed}label.age-off{opacity:.5}</style>
+<style id="taxByTypeCss">.tax-by-type{width:100%;border-collapse:collapse;font-size:13px;margin:6px 0 4px}.tax-by-type th{text-align:left;color:#475569;font-weight:700;border-bottom:1px solid #cbd5e1;padding:6px 4px}.tax-by-type td{padding:6px 4px;border-bottom:1px solid #e2e8f0;color:#1e293b}.tax-by-type th:nth-child(n+2),.tax-by-type td:nth-child(n+2){text-align:right;white-space:nowrap}.tax-by-type tr.tot td{font-weight:800;border-top:2px solid #94a3b8;border-bottom:none}.tax-by-type tr.claw td{color:#b45309;font-size:12px;border-bottom:none}</style>
+<style id="hhAdviceCss">.hh-advice{margin:10px 0 14px;padding:12px 14px;border:1px solid #bfdbfe;border-radius:14px;background:#eff6ff}.hh-advice h4{margin:0 0 8px;font-size:15px;color:#1e3a8a}.hh-advice ol{margin:0 0 0 18px;padding:0;font-size:13.5px;color:#1e293b}.hh-advice li{margin:6px 0}.hh-advice .hh-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;background:#dbeafe;color:#1e40af;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px}.hh-advice .note-text{margin:8px 0 0}</style>
+<style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}.next-actions .na-detail{margin:3px 0 0;font-size:12px;color:#475569;line-height:1.35}.yp-plan .yp-ol li,.next-actions li{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 6px}.yp-plan .yp-ol li>.yp-tag,.next-actions li>.yp-tag{flex:0 0 auto;margin-left:0}.yp-plan .yp-ol li>.yp-what,.next-actions li>.yp-what{flex:1 1 0;min-width:0}.yp-why-btn{flex:0 0 auto;margin-left:2px;padding:0 7px;border:1px solid #cbd5e1;border-radius:999px;background:#fff;color:#475569;font-size:11px;line-height:16px;cursor:pointer;vertical-align:1px;font-family:inherit}.yp-why-btn:hover{background:#f1f5f9}.yp-why-btn[aria-expanded="true"]{background:#e2e8f0;color:#1e293b}.yp-why{flex:1 0 100%;display:block;margin:4px 0 2px;padding:7px 9px;border-left:3px solid #cbd5e1;font-size:12px;color:#475569;line-height:1.4}.yp-why[hidden]{display:none}.yp-basis{display:inline-block;font-size:10px;font-weight:600;padding:1px 7px;border-radius:999px;margin-right:5px;white-space:nowrap}.yp-basis.entry{background:#dcfce7;color:#166534}.yp-basis.rule{background:#e0f2fe;color:#075985}.yp-basis.method{background:#ede9fe;color:#5b21b6}.yp-basis.assumption{background:#fef3c7;color:#92400e}.plan-by-year{margin:18px 0 10px;padding:14px 14px 4px;border-radius:16px;background:#fff;border:1px solid #e2e8f0}.pby-h{margin:0;font-size:16px;color:#1e3a8a}.pby-sub{margin:4px 0 10px;font-size:12px;color:#475569;line-height:1.4}.pby-year{padding:8px 0 6px;border-top:1px solid #eef2f7}.pby-year:first-of-type{border-top:0}.pby-head{display:flex;align-items:baseline;gap:8px;margin:0 0 2px}.pby-head b{font-size:15px;color:#1e293b}.pby-head span{font-size:12px;color:#64748b}.pby-ol{margin:2px 0 0 16px;padding:0}.pby-quiet{margin:2px 0 0;font-size:13px;color:#64748b}.pby-last .pby-head b{color:#9a3412}.pby-note{margin:6px 0 0;font-size:12px;color:#9a3412}.plan-by-year .yp-why-btn{font-size:11px}</style>
+<script id="autoAgeJs">
+(function(){
+  function sync(){
+@@@ END
+@@@ NEW FILE: scripts/test_plan_by_year.py
+"""The plan as one timeline (plan-by-year-01).
+
+A "Plan by year" section lists every year of the plan in order, with the same actions, the same order and the same
+"why" tap the year cards use, one block per calendar year, one plain line for a year that asks nothing, and the last
+year marked as the end of the plan. This test keeps the two views from ever disagreeing.
+
+Synthetic figures only (public repo). Run: python3 scripts/test_plan_by_year.py
+"""
+import os, re, sys
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+bad = []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    pg = br.new_page(viewport={'width': 390, 'height': 900})
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE)
+    pg.wait_for_function("typeof calculateRetirementPlan === 'function'", timeout=30000)
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+    pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+    pg.evaluate("""document.getElementById('currentAge').value = 58;
+                   document.getElementById('targetAge').value = 60;
+                   document.getElementById('lifeExpectancy').value = 92;
+                   document.getElementById('currentRrsp').value = 780000;
+                   document.getElementById('currentTfsa').value = 60000;
+                   document.getElementById('spendAmount').value = 3200;""")
+    pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(1500)
+    out = pg.evaluate("""() => {
+        const sec = document.getElementById('planByYear');
+        if (!sec) return {missing: true};
+        const blocks = [...sec.querySelectorAll('.pby-year')];
+        const cards = [...document.querySelectorAll('#yearCards details.yp')];
+        const items = el => [...el.querySelectorAll('.yp-ol > li')].map(li => (li.querySelector('.yp-what') || li).textContent.trim());
+        const cardByAge = {}, blockByAge = {};
+        cards.forEach(c => { cardByAge[(c.id || '').replace('yp-', '')] = items(c); });
+        blocks.forEach(b => {
+            const age = (b.querySelector('.pby-head span').textContent || '').replace('age', '').trim();
+            blockByAge[age] = items(b);
+        });
+        let mismatch = [];
+        Object.keys(blockByAge).forEach(a => {
+            if (JSON.stringify(blockByAge[a]) !== JSON.stringify(cardByAge[a] || null)) mismatch.push(a);
+        });
+        const lines = [...sec.querySelectorAll('.pby-ol > li')];
+        return {
+            visible: sec.offsetParent !== null,
+            blocks: blocks.length, cards: cards.length, mismatch: mismatch,
+            years: blocks.map(b => (b.querySelector('.pby-head b') || {}).textContent),
+            lines: lines.length,
+            untagged: lines.filter(li => !li.querySelector('.yp-basis')).length,
+            noWhy: lines.filter(li => !li.querySelector('.yp-why-btn')).length,
+            quietBlocks: blocks.filter(b => b.querySelector('.pby-quiet')).length,
+            quietText: (sec.querySelector('.pby-quiet') || {}).textContent || null,
+            lastNote: (sec.querySelector('.pby-last .pby-note') || {}).textContent || null,
+            chips: [...document.querySelectorAll('#resultsNav .results-nav-chip')].map(c => c.textContent.trim())
+        };
+    }""")
+    br.close()
+
+chk(not out.get('missing'), 'the Plan by year section exists')
+if not out.get('missing'):
+    chk(out['visible'], 'the section is on the page')
+    chk('Plan by year' in out['chips'], 'it has its own chip in the section menu: %r' % out['chips'])
+    chk(out['blocks'] == out['cards'], 'one block per year card: %d blocks, %d cards' % (out['blocks'], out['cards']))
+    chk(not out['mismatch'], 'the two views agree year by year (mismatched ages: %r)' % out['mismatch'][:5])
+    chk(out['years'] == sorted(out['years']), 'the years run in order: %r' % out['years'][:4])
+    chk(out['lines'] > 0, 'the timeline lists lines')
+    chk(out['untagged'] == 0, 'every timeline line carries its tag (%d untagged)' % out['untagged'])
+    chk(out['noWhy'] == 0, 'every timeline line has its why tap (%d missing)' % out['noWhy'])
+    chk(out['lastNote'] is not None, 'the last year is marked as the end of the plan')
+    chk(out['quietText'] is None or 'Nothing to do this year' in out['quietText'],
+        'a quiet year says so in one line')
+
+HTML = open(os.path.join(os.path.dirname(HERE), 'index.html'), encoding='utf-8').read()
+chk("function planByYearHtml(rows, p, ctx)" in HTML, 'the renderer exists')
+chk("items.filter(i => i.g === 'gov' || i.g === 'money')" in HTML,
+    'a quiet year is one with no government step and no money move')
+chk("'<p class=\"pby-quiet\">Nothing to do this year.</p>'" in HTML, 'the quiet line is the approved wording')
+chk('yearPlanItems(r, p, ctx)' in HTML.split('function planByYearHtml')[1].split('function yearCardsHtml')[0],
+    'the timeline reads the same yearPlanItems() the cards read')
+
+if bad:
+    print('FAILED (%d):' % len(bad))
+    for b in bad:
+        print(' - ' + b)
+    sys.exit(1)
+print('all plan-by-year checks passed')
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the plan has one timeline now (change file plan-by-year-01). A new "Plan by year" section, with
+  its own chip in the section menu, lists every year of the plan in order: one block per calendar year with the year and
+  the age, the actions in the order to do them, one short line each, and the reason plus its tag behind the same "why"
+  tap the year cards use. A year with no government step and no money move says "Nothing to do this year" in one line
+  (the automatic tax and OAS payback lines still follow it, since they are not actions). The last year is marked as the
+  end of the plan. It reads the same yearPlanItems() the year cards read, so the two views cannot disagree; no number,
+  no strategy and no calculation changed. Test: scripts/test_plan_by_year.py.
+@@@ END
