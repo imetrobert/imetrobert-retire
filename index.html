@@ -5756,7 +5756,11 @@ The numbers in that example are placeholders from a prior year — replace every
         let rregopReductionPct = 0;      // early-retirement reduction on her public-sector pension (0 when not applied)
         let rregopRuleState = 'rregop';  // which plan's unreduced ages measure that reduction
         const spouseRetAge = p.spouseRetirementAge || p.targetAge;
-        if (p.calcMode === 'couple' && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
+        // Household mode runs each person separately, so her public-sector pension has to be computed there too: the
+        // household profile carries her card, and without this the couple's numbers showed no pension at all
+        // (2026-12-30).
+        const hasSpousePensionCard = (p.calcMode === 'couple' || p.hhKey === 'me' || p.hhKey === 'sp');
+        if (hasSpousePensionCard && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
             const spouseRetirementYear = currentYear + Math.max(0, spouseRetAge - p.spouseAge);
             const totalServiceYears = Math.max(0, Math.min(40, spouseRetirementYear - p.spouseRregopStartYear));
             baseAnnualRregop = 0.02 * totalServiceYears * p.spouseRregopSalary;
@@ -5935,6 +5939,13 @@ The numbers in that example are placeholders from a prior year — replace every
             const leanCutY = needBaseY > 0 ? leanCutAmtY / needBaseY : 0;
             const annualNetNeedY = Math.max(0, needBaseY - leanCutAmtY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
             let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
+            // Her age track for her own pension only. In household mode each person runs alone, so spouseAgeSim is
+            // null there; the household already carries the other person's age (hhOtherAge) and the pension needs it
+            // to know when her pension starts and when it drops at 65 (2026-12-30). Nothing else uses this value, so
+            // the tax split and the government pensions keep their own rules.
+            const pensionSpouseAge = (p.calcMode === 'couple')
+                ? spouseAgeSim
+                : (p.hhOtherAge > 0 ? (p.hhOtherAge + (currentAgeSim - p.currentAge)) : null);
             let rlifTransferThisYear = 0, rlifToRrsp = 0, rlifToRrif = 0;
             let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
             const yearXfers = [], rollIn = { rrsp: 0, rrif: 0, rlif: 0, lira: 0, bell: 0 };
@@ -6001,9 +6012,9 @@ The numbers in that example are placeholders from a prior year — replace every
             // early-retirement reduction (if the card asks for it) applies to every year, and the QPP-coordination
             // cut applies only for the years she is actually 65+ — all evaluated fresh against her own age.
             let annualRregop = 0;
-            if (baseAnnualRregop > 0 && spouseAgeSim !== null && spouseAgeSim >= spouseRetAge) {
+            if (baseAnnualRregop > 0 && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
                 annualRregop = baseAnnualRregop * (1 - rregopReductionPct / 100);
-                if (spouseAgeSim >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
+                if (pensionSpouseAge >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
                 if (inflOn) {
                     // Salary is in today's dollars, so the pension starts at the price level of
                     // her retirement year, then is indexed at only a share of inflation
@@ -6011,7 +6022,7 @@ The numbers in that example are placeholders from a prior year — replace every
                     const kStart = Math.max(0, spouseRetAge - p.spouseAge);
                     let f = inflationIndex(p, kStart, taxRulesBase);
                     const share = ((p.rregopIndexPct ?? 50) / 100);
-                    for (let j = 1; j <= Math.max(0, spouseAgeSim - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
+                    for (let j = 1; j <= Math.max(0, pensionSpouseAge - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
                     annualRregop *= f;
                 }
             }
