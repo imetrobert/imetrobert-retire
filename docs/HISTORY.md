@@ -161,3 +161,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   closed)", "Open your LIF, replacing your LIRA (now closed)"), and a fresh open says "Nothing closes here" in its why.
   Every reason comes from the trigger the engine fired on. Wording only; no number changes. The
   provenance test now renders a plan and fails if an open-account line lacks either half.
+- 2026-12-30 [Instinct]: the README stops describing a planner that does not exist (change file readme-current-01). Three
+  lines were stale and one was wrong: it said nothing is uploaded and that saving profiles to an account was still a
+  future change, while signed-in users have been saving plans to the cloud since the account work, encrypted in the
+  browser before upload; it said the app was "not gated yet" and that Pages should stay off, while it has been gated and
+  live at retire.imetrobert.com; and its gate plan named `has_app_access('retire-on')`, the Ontario app id, instead of
+  `retire-personal`. The starter prompt for free Claude also assumed a builder who can run `grep` and
+  `python3 scripts/check_planner.py`; it now points at the pieces index and asks for one change file instead. Found by
+  free Claude's takeover-readiness audit. Documentation only: no code, no number, no behaviour.

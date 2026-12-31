@@ -10,13 +10,14 @@ DNS record at the domain provider: `CNAME  retire  ->  imetrobert.github.io`.
 Settings -> Pages -> Source: "Deploy from a branch", main, /(root); then Enforce HTTPS.
 
 ## Privacy (what the app promises)
-All figures stay in the browser (localStorage keys `csl_*`) or in a file the user saves. Nothing is
-uploaded. `scripts/check_planner.py` fails if a network call is added. The only outside request is
-the Google Fonts stylesheet. Saving profiles to an account is a separate, reviewed change.
+All figures stay in the browser (localStorage keys `csl_*`) or in a file the user saves. A signed-in user can also
+save plans to the cloud, and each one is encrypted in the browser with that user's own passphrase before it leaves the
+page, so the server only ever holds ciphertext. `scripts/check_planner.py` fails if a network call is added to the
+planner itself. The only outside request is the Google Fonts stylesheet.
 
 ## Access
-Not gated yet: until the login gate ships, do not publish the address or turn on Pages. Gate plan:
-Supabase login plus `has_app_access('retire-on')`, saved profiles encrypted in the browser.
+Gated and published at **https://retire.imetrobert.com**: Supabase login, app id `retire-personal`, granted to Robert
+only at access.imetrobert.com. Saved plans are encrypted in the browser before upload.
 
 ## Files
 - `index.html` the whole app. `CLAUDE.md` the map for editing. `docs/common-edits.md` recipes.
@@ -32,6 +33,6 @@ planner" and a "My plans" button; each saved plan is encrypted in the browser wi
 ## Working on this with the free version of Claude
 The file is large, so free Claude must not read it whole. Start a chat with this message and attach nothing else:
 
-> Open `CLAUDE.md` and `docs/common-edits.md` in the repo imetrobert/imetrobert-retire. I want to: <one change>. Follow the recipe, edit only the lines it names (use grep, never read index.html whole), run `python3 scripts/check_planner.py`, and tell me what to commit.
+> Read `CLAUDE.md` and `docs/common-edits.md` in the repo imetrobert/imetrobert-retire, and open `docs/chunks/INDEX.md` when you need to see inside `index.html`. I want to: <one change>. Follow the recipe, change only the lines it names, and answer with one change file for `changes/`.
 
 Tips: ask for ONE change per chat; use the GitHub web editor (pencil icon) for copy changes; the Checks tab on GitHub must be green after each push; `docs/code-map.md` gives line numbers so only a small slice is read.
