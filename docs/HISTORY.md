@@ -169,3 +169,4 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   `retire-personal`. The starter prompt for free Claude also assumed a builder who can run `grep` and
   `python3 scripts/check_planner.py`; it now points at the pieces index and asks for one change file instead. Found by
   free Claude's takeover-readiness audit. Documentation only: no code, no number, no behaviour.
+- 2026-12-30 [free Claude, per Robert]: docs/if-something-breaks.md gains a "Taking over this repo" section (change file takeover-docs). It states the current gating and app id, the steps to take before any change, what a builder without a shell can and cannot check, how to undo an applied change, how to handle a refused one, and the owner-only jobs. Written because a fresh builder reading the old page would have been told the app is not gated and given no takeover steps at all.
