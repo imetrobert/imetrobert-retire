@@ -1,4 +1,37 @@
-[index.html lines 9411-9676; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9408-9671; generated piece: copy FIND text from here; the change file names index.html]
+
+    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
+    let mcJudge = 'run', lastResultsArgs = null;
+    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
+    // "What the planner chose": one plain line at the top of Results naming the choices the planner made, read from the plan and the results already calculated. No new calculation.
+    function plannerChoseLine(finalRun, p, qppAge, oasAge) {
+        const box = document.getElementById('plannerChose'); if (!box) return;
+        const bits = [], R = (typeof lastRrifRec !== 'undefined') ? lastRrifRec : null;
+        if (R && R.eligible && !R.picked && p.rrifRecommend !== 'off' && p.rrifAlready !== 'on' && !(p.rrifConvList && p.rrifConvList.length)) {
+            const row = (finalRun.scheduleRows || []).find(r => r.rrifOpenedThisYear);
+            bits.push(row ? 'opens your RRIF at age ' + row.age : 'opens no RRIF');
+        }
+        const locked = (p.liraBalance || 0) > 0, anyLocked = locked || (p.bellDcBalance || 0) > 0 || (p.rlifOpenBal || 0) > 0;
+        if (locked && !(p.lifOpenAge > 0)) bits.push('opens no LIF and keeps your LIRA locked');
+        if (anyLocked && !p.rlifUnlockEnabled) bits.push('does not use the 50% unlock');
+        if (qppAge !== null && oasAge !== null && isFinite(qppAge) && isFinite(oasAge)) bits.push(p.optimizerMode === 'auto' ? 'starts QPP at ' + qppAge + ' and OAS at ' + oasAge : 'uses the QPP age (' + qppAge + ') and OAS age (' + oasAge + ') you entered');
+        box.innerHTML = bits.length ? '<b>What the planner chose:</b> it ' + bits.join('; ') + '.' : '';
+        box.hidden = !bits.length;
+    }
+    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
+
+        const hero = document.getElementById('heroSummary');
+        if (!hero) return;
+        try { plannerChoseLine(finalRun, p, qppAge, oasAge); } catch (e) { /* cosmetic */ }
+        const infl = (p.inflationMode || 'none') !== 'none';
+        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
+        const annualTarget = getAnnualNetNeed(p);
+        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
+            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
+        const short = !!shortfall;
+        // the shortfall year's take-home on the SAME basis as the year-by-year figures (the dollars switch)
+        const shortRowShown = shortfall ? (rows.find(r => r.age === shortfall.age) || shortfall) : null;
+        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
         const sumRows = k => rows.reduce((a, r) => a + (r[k] || 0), 0);
         const te = finalRun.taxAtDeath;
         const estate = (infl && p.showRealDollars) ? te.afterTaxEstateToday : te.afterTaxEstate;
@@ -102,8 +135,21 @@
         const more = !nav.hidden && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
         wrap.classList.toggle('rn-more', more);
     }
+    // A chip in the section menu opens the section it jumps to (2026-12-30): every section starts closed, so a jump that
+    // left it closed would land on a heading and show nothing. Opening happens before the scroll, so the target is
+    // measured at its expanded height and the page does not drift under the reader.
+    function ccOpen(el) {
+        if (!el) return false;
+        const card = el.classList && el.classList.contains('cc-card') ? el : (el.querySelector ? el.querySelector('.cc-card') : null);
+        if (!card || !card.classList.contains('cc-closed')) return false;
+        const h = card.querySelector(':scope > .cc-head');
+        if (!h) return false;
+        h.click();
+        return true;
+    }
     function resultsNavGo(id) {
         const el = document.getElementById(id); if (!el) return;
+        ccOpen(el);
         const nav = document.getElementById('resultsNav');
         const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
         window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });
@@ -216,52 +262,4 @@
         else { HH.me = raw; me = raw; }
         me.hhSpouse = hhStrip(HH.spouse); me.hhSplit = HH.split; me.hhPis = HH.pis; me.hhRoll = HH.roll; me.hhSurvPct = HH.survPct; me.hhNames = { me: HH.names.me, sp: HH.names.sp };
         return me;
-    }
-    function populateForm(p) {
-        HH.who = 'me'; HH.me = p; HH.split = (p && p.hhSplit) || ''; HH.pis = (p && p.hhPis === 'off') ? 'off' : 'on'; HH.pisInfo = null; HH.roll = (p && p.hhRoll === 'off') ? 'off' : 'on'; HH.survPct = (p && p.hhSurvPct) || 75; HH.rollInfo = null; HH.view = 'house'; HH.plans = null; HH.legacy = '';
-        HH.names = { me: String((p && p.hhNames && p.hhNames.me) || ''), sp: String((p && p.hhNames && p.hhNames.sp) || '') };
-        if (p && p.calcMode === 'couple') {
-            if (p.hhSpouse) { HH.spouse = Object.assign(hhBlank(p), p.hhSpouse, { calcMode: 'couple' }); HH.visited = true; }
-            else { HH.spouse = hhFromLegacy(p); HH.visited = true; }
-        } else { HH.spouse = null; HH.visited = false; }
-        populateFormRaw(p);
-        const a = document.getElementById('hhNameMe'), b = document.getElementById('hhNameSp');
-        if (a) a.value = HH.names.me; if (b) b.value = HH.names.sp;
-        hhUi();
-    }
-    { const __populateForm = populateForm; populateForm = function (p) { const r = __populateForm.apply(this, arguments); try { renderMoves(); } catch (e) { /* list is optional */ } return r; }; }
-    function hhOnMode() {
-        if (hhIsCouple()) { hhEnsureSpouse(); } else { HH.spouse = null; HH.who = 'me'; HH.visited = false; HH.plans = null; }
-        hhUi();
-    }
-    function hhNameInput() {
-        HH.names.me = (document.getElementById('hhNameMe').value || '').slice(0, 30); HH.names.sp = (document.getElementById('hhNameSp').value || '').slice(0, 30);
-        hhUi();
-    }
-    function hhUi() {
-        const couple = hhIsCouple(), bar = document.getElementById('hhBar'); if (!bar) return;
-        const stepEl = document.querySelector('.question-step.active'), sn = stepEl ? parseInt(stepEl.getAttribute('data-step'), 10) : 1;
-        const sp = couple && HH.who === 'spouse';
-        bar.hidden = !(couple && sn <= 3);
-        document.getElementById('hhBtnMe').textContent = hhLabel('me'); document.getElementById('hhBtnSp').textContent = hhLabel('sp');
-        document.getElementById('hhBtnMe').classList.toggle('active', !sp); document.getElementById('hhBtnSp').classList.toggle('active', sp);
-        document.getElementById('hhNote1').textContent = sp
-            ? 'Spending, inflation and returns are household settings: enter them once, in your own form. They are shown greyed out here.'
-            : 'Your spouse\'s details are entered separately: tap the other name above when you are done with yours.';
-        document.getElementById('hhNote2').textContent = HH.legacy ? 'Your spouse\'s form was built from your earlier joint entries. Please review it.' : '';
-        document.getElementById('hhNote3').textContent = HH.legacy === 'pension' ? 'An employer pension for your spouse was not carried over: enter it in their form.' : '';
-        const nr = document.getElementById('hhNamesRow'); if (nr) nr.hidden = !couple;
-        {
-            const la = document.getElementById('livesAlone'), evShow = couple || (!!la && la.value === 'no');
-            document.querySelectorAll('.hh-evpct').forEach(d => { d.hidden = !evShow; });
-            document.querySelectorAll('.hh-evopt').forEach(d => { d.hidden = !couple; });
-            const ol = couple ? (sp ? hhLabel('me') : hhLabel('sp')) : 'Spouse / others';
-            document.querySelectorAll('label.hh-evo').forEach(l => { l.textContent = ol + ' (%)'; });
-        }
-        ['hhTabsMe', 'hhTabsSp'].forEach((id, i) => { const b = document.getElementById(id); if (b) b.textContent = hhLabel(i ? 'sp' : 'me'); });
-        HH_IDS.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = sp; });
-        if (!sp && typeof expSync === 'function') expSync();
-        const lr = document.getElementById('expLinkRow'); if (lr && sp) lr.style.display = 'none';
-        { const sr = document.getElementById('expSpRow'); if (sr) sr.hidden = !sp; }
-        const lb = document.querySelector('#expLockBox .exp-lock-b'); if (lb) lb.style.display = sp ? 'none' : '';
     }

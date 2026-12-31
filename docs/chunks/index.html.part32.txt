@@ -1,4 +1,4 @@
-[index.html lines 9176-9410; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9176-9407; generated piece: copy FIND text from here; the change file names index.html]
     function askAiText(rows, p, govAge, oasAge, o) {
         const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
         const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
@@ -63,12 +63,16 @@
     // with the tax rules (hub docs/JANUARY-CHECKLIST.md).
     // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
     // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
-    const CC_STATE = {}, CC_CLOSED_BY_DEFAULT = ['retCalendar'];
+    // Every section of the results opens closed (2026-12-30): the page reads as a list of headings, and a heading
+    // opens on a tap or when the section menu jumps to it, which keeps a long plan from looking crowded.
+    // The household panel keeps its contents usable without a tap: it is a working form (person tabs, spending split,
+    // who-pays list), not a section to read. Every other results section starts folded.
+    const CC_STATE = {}, CC_OPEN_BY_DEFAULT = ['hhPanel'];
     function resultCardsCollapsible() {
         document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
             const h = card.querySelector(':scope > h3'); if (!h) return;
             const key = card.id || h.textContent.trim();
-            const closed = key in CC_STATE ? CC_STATE[key] : CC_CLOSED_BY_DEFAULT.indexOf(card.id) >= 0;
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
             card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
             h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
             if (h.dataset.cc) return;
@@ -76,6 +80,32 @@
             const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
             h.addEventListener('click', flip);
             h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            head.addEventListener('click', flip);
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
         });
     }
     (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
@@ -201,36 +231,3 @@
             (r.homeSaleNon > 0 ? ' <span>Non-registered</span> <b>' + fmtNum(r.homeSaleNon) + '</b>' : '');
         return summary ? '<p class="ps-note">' + body + '</p>' : '<div class="ps-note" style="margin:6px 0">' + body + '</div>';
     }
-
-    // "Judge the plan by": the on-track badge follows this one run (default) or the share of the 300 Monte Carlo markets that fund the plan.
-    let mcJudge = 'run', lastResultsArgs = null;
-    function mcSetJudge(v) { mcJudge = v; if (lastResultsArgs) renderResultsUi.apply(null, lastResultsArgs); }
-    // "What the planner chose": one plain line at the top of Results naming the choices the planner made, read from the plan and the results already calculated. No new calculation.
-    function plannerChoseLine(finalRun, p, qppAge, oasAge) {
-        const box = document.getElementById('plannerChose'); if (!box) return;
-        const bits = [], R = (typeof lastRrifRec !== 'undefined') ? lastRrifRec : null;
-        if (R && R.eligible && !R.picked && p.rrifRecommend !== 'off' && p.rrifAlready !== 'on' && !(p.rrifConvList && p.rrifConvList.length)) {
-            const row = (finalRun.scheduleRows || []).find(r => r.rrifOpenedThisYear);
-            bits.push(row ? 'opens your RRIF at age ' + row.age : 'opens no RRIF');
-        }
-        const locked = (p.liraBalance || 0) > 0, anyLocked = locked || (p.bellDcBalance || 0) > 0 || (p.rlifOpenBal || 0) > 0;
-        if (locked && !(p.lifOpenAge > 0)) bits.push('opens no LIF and keeps your LIRA locked');
-        if (anyLocked && !p.rlifUnlockEnabled) bits.push('does not use the 50% unlock');
-        if (qppAge !== null && oasAge !== null && isFinite(qppAge) && isFinite(oasAge)) bits.push(p.optimizerMode === 'auto' ? 'starts QPP at ' + qppAge + ' and OAS at ' + oasAge : 'uses the QPP age (' + qppAge + ') and OAS age (' + oasAge + ') you entered');
-        box.innerHTML = bits.length ? '<b>What the planner chose:</b> it ' + bits.join('; ') + '.' : '';
-        box.hidden = !bits.length;
-    }
-    function renderResultsUi(finalRun, p, taxRules, qppAge, oasAge) {
-
-        const hero = document.getElementById('heroSummary');
-        if (!hero) return;
-        try { plannerChoseLine(finalRun, p, qppAge, oasAge); } catch (e) { /* cosmetic */ }
-        const infl = (p.inflationMode || 'none') !== 'none';
-        const rows = scaleRowsForDisplay(finalRun.scheduleRows, !!p.showRealDollars);
-        const annualTarget = getAnnualNetNeed(p);
-        const shortfall = finalRun.scheduleRows.find(r => r.age <= p.lifeExpectancy &&
-            r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98);
-        const short = !!shortfall;
-        // the shortfall year's take-home on the SAME basis as the year-by-year figures (the dollars switch)
-        const shortRowShown = shortfall ? (rows.find(r => r.age === shortfall.age) || shortfall) : null;
-        const spendTxt = fmtNum(p.spendAmount) + '/' + freqWord(p.spendFrequency);
