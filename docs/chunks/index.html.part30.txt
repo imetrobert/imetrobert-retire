@@ -1,4 +1,48 @@
-[index.html lines 8723-8940; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8719-8921; generated piece: copy FIND text from here; the change file names index.html]
+            const blk = lbl => (AB[lbl] = AB[lbl] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] });
+            if (has(toTfsa)) blk('TFSA').recv += toTfsa;
+            if (has(toNon)) blk('Non-registered savings').recv += toNon;
+            if (has(r.rrifConvThisYear)) {
+                blk('RRSP').note.push('Moved ' + fmtNum(r.rrifConvThisYear) + ' into your RRIF (no tax)');
+                blk('RRIF').recv += r.rrifConvThisYear;
+                blk('RRIF').note.push('Created from your RRSP (no tax when converted)');
+            }
+            if (has(unlock)) {
+                const PN = 'Bell pension (DC)';
+                blk('Unlocked RRSP / RRIF').recv += unlock;
+                blk('Unlocked RRSP / RRIF').note.push('Created from ' + (has(r.ulFromBell) ? PN + ' ' + fmtNum(r.ulFromBell) : '') + (has(r.ulFromBell) && has(r.ulFromOther) ? ' + ' : '') + (has(r.ulFromOther) ? 'LIRA / LIF ' + fmtNum(r.ulFromOther) : '') + ' (no tax when unlocked)');
+                Object.keys(AB).forEach(k => { if (k === 'Bell pension') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromBell) + ' of this account (' + ulPct + '%, no tax)'); else if (k === 'LIRA') AB[k].note.push('Unlocked ' + fmtNum(r.ulFromOther) + ' of this account (' + ulPct + '%, no tax)'); else if (/^Locked-in/.test(k)) AB[k].note.push('Unlocked ' + fmtNum(unlock) + ' of this account (' + ulPct + '%, no tax)'); });
+            }
+            const balOf = lbl => {
+                const L = r[SPLB] || 0;
+                if (lbl === 'RRSP') return r.simRrspOnly; if (lbl === 'RRIF') return r.simRrifPart; if (lbl === 'Unlocked RRSP / RRIF') return r.simRlifUnlocked;
+                if (lbl === 'Bell pension') return L; if (lbl === 'LIRA') return Math.max(0, (r.simLira || 0) - L);
+                if (/^Locked-in/.test(lbl)) return r.simLira; if (lbl === 'Non-registered savings') return r.simNonReg;
+                if (lbl === 'FTQ fund') return r.simFtq; if (lbl === 'TFSA') return r.simTfsa; return 0;
+            };
+            const order = ['RRSP', 'RRIF', 'Unlocked RRSP / RRIF', 'Bell pension', 'LIRA', 'Locked-in (Bell pension + LIRA)', 'Non-registered savings', 'FTQ fund', 'TFSA'];
+            const trDen = srcTot + penMove;
+            let acctHtml = '';
+            const pensCover = genPen + (has(evt) ? Math.max(0, evt - sumP('event')) : 0);
+            if (has(pens)) {
+                acctHtml += '<div class="yp-acct pen"><div class="yp-ah"><span>Income that arrives on its own</span><b>' + fmtNum(pens) + '</b></div>' +
+                    [[r.qppInc, 'QPP'], [r.oasIncGross, 'OAS'], [r.pensionInc, "your spouse's public-sector pension"], [r.otherInc, 'your other income'], [r.gisInc, 'the Guaranteed Income Supplement (tax-free)']].filter(x => has(x[0])).map(x => '<div class="yp-al">From ' + x[1] + ' <b>' + fmtNum(x[0]) + '</b></div>').join('') +
+                    (has(pensCover) ? '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(pensCover) + '</b></div>' : '') +
+                    (has(taxPen) ? '<div class="yp-al">Goes to tax <b>' + fmtNum(taxPen) + '</b></div>' : '') +
+                    (has(penMove) ? '<div class="yp-al">Moved or reinvested <b>' + fmtNum(penMove) + '</b></div>' : '') + '</div>';
+            }
+            const idle = [];
+            const splitOn = has(r[SPLB]) || has(r[SPLD]);
+            order.forEach(lbl => {
+                if ((/^Locked-in/.test(lbl) && splitOn) || ((lbl === 'LIRA' || lbl === 'Bell pension') && !splitOn)) return;
+                const x = AB[lbl];
+                if (!x || (!has(x.wd) && !has(x.recv) && !x.note.length)) { const bv = balOf(lbl); if (has(bv) && !AB[lbl]) idle.push(lbl + ' (' + fmtCompact(bv) + ')'); return; }
+                const bv = balOf(lbl);
+                acctHtml += '<div class="yp-acct"><div class="yp-ah"><span>' + lbl + '</span><b>' + (has(x.wd) ? 'Withdraw ' + fmtNum(x.wd) : (has(x.recv) ? 'Receives ' + fmtNum(x.recv) : 'No withdrawal')) + '</b></div>';
+                if (has(x.inc)) acctHtml += '<div class="yp-al">Goes to everyday spending <b>' + fmtNum(x.inc) + '</b></div>';
+                if (has(x.evt)) {
+                    acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
+                    // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
                     const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
                     const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
                     evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
@@ -158,62 +202,3 @@
             '<p class="chart-note" style="margin-top:8px;"><b>This plan:</b> ' + (mine.indexOf('<span') === 0 ? mine : bellEsc(mine)) + '</p>' +
             '<p class="chart-note">Not advice: the rules above are public and Bell\'s terms are verbal. Confirm the direct-to-RLIF route, the fees and the deadlines with Bell or Desjardins before you sign anything. Public rules read on osfi-bsif.gc.ca: "Unlocking funds from a pension plan or from a locked-in retirement savings plan" (the 55-and-over one-time 50% row, the 60-day window, Form 2 spouse consent, the small-balance option) and "Unlocking from restricted life income funds" (the 50% is measured on the withdrawal date), plus the Pension Members\' Guide (the transfer options on leaving, and the spouse\'s Form 3.1 consent for a transfer).</p></div>';
     }
-    function lifRlifRender(run, p) {
-        const box = document.getElementById('lifRlifCard');
-        if (!box) return;
-        const html = lifRlifMovesHtml(run, p);
-        box.innerHTML = html;
-        box.style.display = html ? '' : 'none';
-    }
-    // ---- Where the tax comes from, by type of payment (2026-12-30) ----
-    // Tax is charged on a person's total income, never on one kind of payment, so no line here is a tax the government
-    // levies on that money alone. This splits the tax the plan already paid in proportion to the taxable income each kind
-    // of money brought that year, using that year's own tax and taxable income. Nothing is re-simulated and nothing is
-    // reordered: a dollar from any of these sources carries the same share of the year's tax. TFSA money is left out
-    // because it brings no taxable income, and the OAS payback is kept apart because it is a benefit recovery.
-    function taxByPaymentParts(r, rules) {
-        const src = [
-            ['QPP / CPP', r.qppInc || r.cppInc || 0],
-            ['OAS', r.oasIncGross || 0],
-            ['Pension income', r.pensionInc || 0],
-            ['Other income', r.otherInc || 0],
-            ['RRSP and RRIF withdrawals', (r.rrspDraw || 0) + (r.rrifDraw || 0) + (r.rlifUnlockedDraw || 0)],
-            ['LIF / LIRA withdrawals', r.liraDraw || 0],
-            ['FTQ fund', r.ftqDraw || 0]
-        ];
-        const known = src.reduce((s, x) => s + x[1], 0);
-        const base = r.splitBase || 0;
-        if (base - known > 1) src.push(['Non-registered savings and other taxable income', base - known]);
-        // The rate comes from the income the lines actually cover, so a deduction that pulls taxable income below the
-        // sources listed (the age amount, for one) cannot make the lines add up to more tax than was paid.
-        const covered = Math.max(base, known);
-        const rate = covered > 0 ? (r.taxPaid || 0) / covered : 0;
-        return src.filter(x => x[1] > 1).map(x => ({ label: x[0], amount: x[1], tax: x[1] * rate }));
-    }
-    function taxByPaymentHtml(rows, p, rules) {
-        const rs = rows.filter(r => r.age <= (p.lifeExpectancy || 95));
-        if (!rs.length) return '';
-        const acc = {};
-        rs.forEach(r => taxByPaymentParts(r, rules).forEach(o => {
-            const a = acc[o.label] = acc[o.label] || { amount: 0, tax: 0 };
-            a.amount += o.amount; a.tax += o.tax;
-        }));
-        const items = Object.keys(acc).map(k => ({ label: k, amount: acc[k].amount, tax: acc[k].tax })).sort((a, b) => b.tax - a.tax);
-        const totTax = items.reduce((s, x) => s + x.tax, 0);
-        const totAmt = items.reduce((s, x) => s + x.amount, 0);
-        const claw = rs.reduce((s, r) => s + (r.clawback || 0), 0);
-        if (!items.length) return '';
-        const pc = v => totTax > 0 ? Math.round(v / totTax * 100) : 0;
-        const rateTxt = v => totAmt > 0 ? (v / totAmt * 100).toFixed(1) + '%' : '-';
-        return '<div class="chart-card" id="taxByPayment"><h3>Where your income tax comes from</h3>' +
-            '<p class="chart-note">Each kind of money you receive over the plan, and the share of your income tax it carries. Your tax is charged on your total income, not on one kind of payment, so this splits the tax you actually pay in proportion to the taxable income each kind brings: a dollar from any of them carries the same share. Over the whole plan that is ' + rateTxt(totTax) + ' of taxable income. TFSA withdrawals are left out because they bring none.</p>' +
-            '<table class="tax-by-type"><thead><tr><th>Type of payment</th><th>Received (taxable)</th><th>Income tax</th><th>Share of tax</th></tr></thead><tbody>' +
-            items.map(x => '<tr><td>' + x.label + '</td><td>' + fmtNum(x.amount) + '</td><td>' + fmtNum(x.tax) + '</td><td>' + pc(x.tax) + '%</td></tr>').join('') +
-            '<tr class="tot"><td>All income tax</td><td>' + fmtNum(totAmt) + '</td><td>' + fmtNum(totTax) + '</td><td>100%</td></tr>' +
-            (claw > 0.5 ? '<tr class="claw"><td>OAS paid back (a benefit recovery, not income tax)</td><td></td><td>' + fmtNum(claw) + '</td><td></td></tr>' : '') +
-            '</tbody></table>' +
-            '<p class="chart-note">In a couple, each person\'s own return is counted on its own.</p></div>';
-    }
-    // Bar chart for the results top: one stacked bar per year, one colour per account you withdraw from that year,
-    // the year's total above the bar. Wider than the screen on purpose: it scrolls sideways (bars keep a readable width).
-    const WD_COLORS = { rrsp: '#2563eb', rrif: '#1e3a8a', rlif: '#60a5fa', lira: '#7c3aed', nonReg: '#f59e0b', ftq: '#ef4444', tfsa: '#16a34a' };
