@@ -149,3 +149,15 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   same scenario, every figure identical row by row. Prose, table headers, CSV headers and the two combined balance
   field labels keep their slash on purpose: they describe two accounts at once, which is true of them. Test:
   scripts/test_ledger_names.py.
+- 2026-12-30 [Instinct]: opening an account now explains itself twice (change file open-account-why-01). A line that opens a
+  new account type answers two questions: why that account type at all, and why this year rather than earlier or later.
+  The RRIF line says what a RRIF buys (money stays invested, counts as pension income for the credit at 65, and is the
+  only form allowed past 71) and then names the trigger: the year you turn 71, or the first year the plan draws from the
+  account. The LIF line says a LIRA cannot pay out at all, so the LIF is the only way locked-in money reaches you, and
+  then names the trigger: the age set on the card, or the first year the money is needed, with the yearly minimum
+  starting the year after. The unlock line says what the one-time federal right is and that it exists only within 60
+  days of the deposit, and it says plainly that nothing closes there: the locked-in account stays open and half of it
+  moves into the new RLIF. A replacement says it in the headline itself ("Open your RRIF, replacing your RRSP (now
+  closed)", "Open your LIF, replacing your LIRA (now closed)"), and a fresh open says "Nothing closes here" in its why.
+  Every reason comes from the trigger the engine fired on. Wording only; no number changes. The
+  provenance test now renders a plan and fails if an open-account line lacks either half.

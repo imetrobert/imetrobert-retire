@@ -60,6 +60,50 @@ check(HTML.count('Action resulting from the planner strategy') >= 3, 'every mech
 # 7. the line stays short: the visible action is the sentence before the first colon
 check("const k = what.indexOf(': ');" in HTML, 'the what is the text before the reason')
 
+
+# 7. Opening a new account type carries two reasons: why that account type, and why this year (2026-12-30).
+#    Both must come from the trigger the engine fired on, so every open-account line is checked on a rendered plan.
+chk_open = []
+try:
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        br = pw.chromium.launch()
+        pg = br.new_page(viewport={'width': 390, 'height': 900})
+        pg.route('**/*.js', lambda r: r.abort())
+        pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+        pg.wait_for_function("typeof calculateRetirementPlan === 'function'", timeout=30000)
+        pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+        pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+        pg.evaluate("""() => { const set=(i,v)=>{const e=document.getElementById(i); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+            const m=document.getElementById('optimizerMode'); if(m){m.value='manual'; m.dispatchEvent(new Event('change',{bubbles:true}));}
+            set('currentAge',56); set('targetAge',60); set('lifeExpectancy',92);
+            set('currentRrsp',300000); set('contribRrsp',0); set('spendAmount',4000);
+            set('liraBalance',200000); set('lifOpenAge',60); set('qppMonthlyAmt',900); set('oasMonthlyAmt',700); }""")
+        pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(1400)
+        rows = pg.evaluate("""() => [...document.querySelectorAll('#yearCards .yp-plan .yp-ol > li')].map(li => {
+            const w = li.querySelector('.yp-what'), y = li.querySelector('.yp-why');
+            return {what: w ? w.textContent.trim() : '', why: y ? y.textContent.trim() : ''};
+        })""")
+        br.close()
+    opens = [r for r in rows if re.match(r'^Open your (RRIF|LIF)', r['what']) or re.match(r'^Unlock .*unlocked RLIF', r['what'])]
+    check(len(opens) > 0, 'the rendered plan has at least one open-account line (%d)' % len(opens))
+    TYPE = ['keeps the money invested', 'LIRA itself cannot pay out', 'one-time federal right']
+    REPLACE = ['replacing your RRSP (now closed)', 'replacing your LIRA (now closed)']
+    FRESH = 'Nothing closes here'
+    YEAR = ['this year', 'turn 71', 'age-71 deadline', 'year of that deposit', 'following year']
+    for o in opens:
+        why = o['why']
+        check(any(t in why for t in TYPE), 'why that account type, on %r' % o['what'][:40])
+        check(any(t in why for t in YEAR), 'why this year, on %r' % o['what'][:40])
+        check(len(why) > 180, 'both reasons are stated in full on %r' % o['what'][:40])
+        # a replacement says it in the headline; a fresh open says nothing closes, in the why
+        says_replace = any(r in o['what'] for r in REPLACE)
+        says_fresh = FRESH in why
+        check(says_replace or says_fresh,
+            'says whether an account closes or nothing closes, on %r' % (o['what'][:60] + ' / ' + why[:40]))
+except ImportError:
+    print('SKIP  the rendered open-account check needs playwright')
+
 print()
 if fails:
     print('%d FAILED' % len(fails))
