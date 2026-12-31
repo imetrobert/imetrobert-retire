@@ -125,3 +125,10 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   (the automatic tax and OAS payback lines still follow it, since they are not actions). The last year is marked as the
   end of the plan. It reads the same yearPlanItems() the year cards read, so the two views cannot disagree; no number,
   no strategy and no calculation changed. Test: scripts/test_plan_by_year.py.
+- 2026-12-30 [Instinct]: a LIF you already hold is declared in the LIF card (change file lif-held-in-lif-card-01). Its
+  balance, the year it opened and the yearly cap override were sitting inside the Bell DC card, a leftover from the Bell
+  income-estimate build, while the LIF card's own note told the user they were in that card. All three fields moved into
+  the LIF card under a "A LIF you already hold" heading, the note now says "right below" and is true, and a saved plan
+  that carries a held LIF reopens with the LIF card ticked (lifCardFromHeld) so the number has somewhere to show. The
+  Bell card keeps only Bell. No id, no field name and no calculation changed; the engine reads the same fields as
+  before. Test: scripts/test_lif_card.py.
