@@ -1,4 +1,64 @@
-[index.html lines 10790-10898; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10740-10908; generated piece: copy FIND text from here; the change file names index.html]
+
+    // ---- 5. Two saved scenarios ----
+    function savedList() {
+        const all = getAllProfiles();
+        return Object.keys(all).map(k => ({ id: k, p: all[k] })).filter(x => x.p.savedExplicitly || x.p.results)
+            .sort((a, b) => (b.p.timestampMs || 0) - (a.p.timestampMs || 0));
+    }
+    window.ptFillSaved = function () {
+        const list = savedList(), box = $('ptBoxSaved');
+        if (!box) return;
+        if (list.length < 1) { box.innerHTML = '<p class="note-text">Save at least one scenario with its results first (Results, then Save scenario).</p>'; $('ptSavedPick').hidden = true; return; }
+        $('ptSavedPick').hidden = false;
+        ['ptSavedA', 'ptSavedB'].forEach((id, n) => {
+            const s = $(id), keep = s.value;
+            s.innerHTML = (lastFinalRun ? '<option value="__now">The plan on screen now</option>' : '') +
+                list.map(x => '<option value="' + escHtml(x.id) + '">' + escHtml(x.p.name || 'Unnamed scenario') + '</option>').join('');
+            if (keep && Array.from(s.options).some(o => o.value === keep)) s.value = keep;
+            else if (n === 1 && s.options.length > 1) s.selectedIndex = 1;
+        });
+        box.innerHTML = '';
+    };
+    function sideOf(v) {
+        if (v === '__now') {
+            const p = lastExportProfile, r = resultsSummary();
+            return p && r ? { name: 'The plan on screen now', p: p, r: r } : null;
+        }
+        const x = getAllProfiles()[v];
+        return x ? { name: x.name || 'Unnamed scenario', p: x, r: x.results || null } : null;
+    }
+    window.ptCompareSaved = function () {
+        const box = $('ptBoxSaved'), a = sideOf($('ptSavedA').value), b = sideOf($('ptSavedB').value);
+        if (!a || !b) { box.innerHTML = '<p class="note-text">Pick two scenarios.</p>'; return; }
+        const f = x => (x.r ? x.r : null);
+        const lasts = r => r ? (r.depletionAge === null || r.depletionAge === undefined ? 'Yes' : 'Short at ' + r.depletionAge) : 'No results saved';
+        const m = (r, k) => (r && typeof r[k] === 'number' && isFinite(r[k])) ? money(r[k]) : '—';
+        const est = r => (r && typeof r.taxAtDeath === 'number' && isFinite(r.taxAtDeath)) ? money((r.finalPortfolio || 0) - r.taxAtDeath) : '—';
+        const spend = p => money(p.spendAmount) + ' ' + (p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month');
+        const rows = [
+            ['Retirement age', String(a.p.targetAge), String(b.p.targetAge)],
+            ['Plan until age', String(a.p.lifeExpectancy), String(b.p.lifeExpectancy)],
+            ['Spending (after tax)', spend(a.p), spend(b.p)],
+            ['Money lasts', lasts(f(a)), lasts(f(b))],
+            ['Total income tax', m(f(a), 'totalTaxesPaid'), m(f(b), 'totalTaxesPaid')],
+            ['Savings left at the end', m(f(a), 'finalPortfolio'), m(f(b), 'finalPortfolio')],
+            ['Tax at death', m(f(a), 'taxAtDeath'), m(f(b), 'taxAtDeath')],
+            ['Left to family after tax', est(f(a)), est(f(b))],
+            ['Saved on', a.r && a.r.savedAt ? a.r.savedAt.slice(0, 10) : '—', b.r && b.r.savedAt ? b.r.savedAt.slice(0, 10) : '—']];
+        finish(box, '<div class="ptbox">' + table(['', escHtml(a.name), escHtml(b.name)], rows, -1) +
+            note('These are the results saved with each scenario, in future dollars when inflation is on, using the tax rules of the day it was saved. If you changed the tax rules since, open the scenario, press Show my plan and save it again.') + '</div>');
+    };
+
+    // ---- 6. One-page summary ----
+    const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RRSP / RRIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + LIRA)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+    function onePageHtml() {
+        const f = lastFinalRun, p = lastExportProfile, q = (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o = lastAuditMeta.chosenOasAge;
+        const infl = (p.inflationMode || 'none') !== 'none';
+        const rows = scaleRowsForDisplay(f.scheduleRows, !!p.showRealDollars).filter(r => r.age <= p.lifeExpectancy);
+        const sa = shortAge(f, p), te = f.taxAtDeath;
+        const real = infl && p.showRealDollars;
+        const estate = real ? te.afterTaxEstateToday : te.afterTaxEstate;
         const nm = (($('profileName') || {}).value || '').trim();
         const per = p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month';
         const kv = (k, v) => '<tr><td>' + k + '</td><td><b>' + v + '</b></td></tr>';
