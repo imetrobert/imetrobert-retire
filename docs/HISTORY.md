@@ -141,3 +141,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   card lines, 4 next-action lines, 94 timeline lines, all figures equal). The ledger row labels that carry a slash
   (Unlocked RRSP / RRIF, LIRA / LIF (other)) are internal row keys and were left alone. Test:
   scripts/test_plan_account_names.py.
+- 2026-12-30 [Instinct]: the moves card's row keys name one account each (change file ledger-names-01). "Unlocked RRSP /
+  RRIF" is "Unlocked RLIF" (that row is the pool the unlock creates), "LIRA / LIF (other)" is "Locked-in (other)" (the
+  row holds other locked-in money, which is a LIRA before a LIF opens and a LIF after, so the name must be true in both
+  states), and "New unlocked RRSP / RRIF" is "New unlocked RLIF". Every literal, lookup, order entry and rendered span
+  moved with them, because these keys are matched by name in several places. Numbers unchanged: 366 ledger rows on the
+  same scenario, every figure identical row by row. Prose, table headers, CSV headers and the two combined balance
+  field labels keep their slash on purpose: they describe two accounts at once, which is true of them. Test:
+  scripts/test_ledger_names.py.
