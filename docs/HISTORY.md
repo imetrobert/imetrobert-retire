@@ -186,3 +186,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   provisional Bell-to-RLIF unlock and a confirmed dated route. Reason: Robert's ruling of December 30, 2026, that no
   lump-sum withdrawals are assumed from the DC pension and Bell Retirement Income is not modelled until Bell's written
   rules arrive; the money leaves by transfer and is then ordinary money. No other number or wording changed.
+- 2026-12-30 [Instinct]: the planner now decides the Bell exit and the RLIF dates itself (change file bell-route-proposal-01).
+  Robert said the dates should not be asked of him. A blank set of dates is no longer a missing answer: the planner proposes
+  the exit in January of the first modelled year (never before the calendar year he turns 55, and never a date already past),
+  the first deposit into its own federal RLIF a month later, and the one-time 50% unlock a month after that, inside the
+  federal 60-day window; it states that 55 is the minimum age instead of asking for an age, and reads the spouse answer from
+  the household setup instead of asking, keeping the signed-consent note in the why. Dates he enters himself still win, and
+  an unconfirmed dated route still fails closed. The Results banner labels a proposed transfer as proposed, pending Bell's
+  written confirmation. Test: scripts/test_bell_route_proposal.py.

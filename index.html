@@ -5908,48 +5908,50 @@ The numbers in that example are placeholders from a prior year — replace every
         const yrOfDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return null; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? y : null; };
         const routeTiming = (() => {
             if (!routeMode || !p.rlifUnlockEnabled || !(p.rlifUnlockPct > 0)) return null;
-            const entAge = p.rlifUnlockAgeEntered > 0 ? p.rlifUnlockAgeEntered : p.rlifUnlockAge;
-            const ageYr = currentYear + Math.round(entAge - p.currentAge), uY = yrOfDate(p.rlifUnlockDate), dY = yrOfDate(p.rlifDepositDate), bY = yrOfDate(p.bellExitDate);
+            const dateSet = d => String(d || '').trim() !== '';
+            // The planner decides the dates when the person has not entered any (2026-12-30): a blank set of dates is not a
+            // missing answer any more, it is a proposal the planner makes and labels.
+            const bellProp = (p.rlifSrc === 'bell' && bellHasFunds(p)) ? bellRouteProposal(p) : null;
+            const proposed = !!(bellProp && !dateSet(p.bellExitDate) && !dateSet(p.rlifDepositDate) && !dateSet(p.rlifUnlockDate));
+            const exitD = proposed ? bellProp.exit : p.bellExitDate, depD = proposed ? bellProp.deposit : p.rlifDepositDate, unlD = proposed ? bellProp.unlock : p.rlifUnlockDate;
+            const spouseAns = p.rlifHasSpouse || (bellProp ? bellProp.spouse : '');
+            const entAge = proposed ? bellProp.age : (p.rlifUnlockAgeEntered > 0 ? p.rlifUnlockAgeEntered : p.rlifUnlockAge);
+            const ageYr = currentYear + Math.round(entAge - p.currentAge), uY = yrOfDate(unlD), dY = yrOfDate(depD), bY = yrOfDate(exitD);
             const firstYr = currentYear + Math.round(p.targetAge - p.currentAge), lastYr = firstYr + Math.min(50, retDuration) - 1, dueYear = uY !== null ? uY : ageYr;
             let why = '';
             const provNoDates = provRun && p.rlifSrc === 'bell';   // provisional: no Bell dates are entered or invented, so the dated Bell gates do not apply
-            const dateSet = d => String(d || '').trim() !== '';
             const iso = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return false; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da; };
-            // Provisional route: every entered date must be a real calendar date and be placeable, by full date, in the assumed move year without contradicting another entered date.
             const provDateIssue = () => {
                 const due = uY !== null ? uY : ageYr, where = uY !== null ? ' (your unlock date)' : ' (age ' + entAge + ' in this plan)';
-                for (const [nm, v] of [['Bell eligibility date', p.bellExitDate], ['first-deposit date', p.rlifDepositDate], ['unlock date', p.rlifUnlockDate]])
-                    if (dateSet(v) && !iso(v)) return 'Blocked: the ' + nm + ' you entered (' + v + ') is not a real calendar date, so this assumed scenario cannot use it and did not move any money. Fix or clear it; an entered date is never ignored.';
-                if (dY !== null && dY !== due) return 'Blocked: the first deposit into the RLIF you entered (' + p.rlifDepositDate + ') is in ' + dY + ', but this assumed scenario moves the money in ' + due + where + '. Neither leg was made. Clear the date or change the age so they match; an entered date is never ignored.';
-                if (iso(p.bellExitDate)) {
-                    const B = p.bellExitDate;
-                    if (B > due + '-12-31') return 'Blocked: the Bell date you entered (' + B + ') is after the end of ' + due + ', the year this assumed scenario would move the money' + where + '. Neither leg was made.';
-                    if (iso(p.rlifDepositDate) && p.rlifDepositDate < B) return 'Blocked: the first deposit into the RLIF you entered (' + p.rlifDepositDate + ') is before the Bell date you entered (' + B + '). Neither leg was made, and the dates were not moved to fit.';
-                    if (iso(p.rlifUnlockDate) && p.rlifUnlockDate < B) return 'Blocked: the unlock date you entered (' + p.rlifUnlockDate + ') is before the Bell date you entered (' + B + '). Neither leg was made, and the dates were not moved to fit.';
+                for (const [nm, v] of [['Bell eligibility date', exitD], ['first-deposit date', depD], ['unlock date', unlD]])
+                    if (dateSet(v) && !iso(v)) return 'Blocked: the ' + nm + ' (' + v + ') is not a real calendar date, so this assumed scenario cannot use it and did not move any money. Fix or clear it; an entered date is never ignored.';
+                if (dY !== null && dY !== due) return 'Blocked: the first deposit into the RLIF (' + depD + ') is in ' + dY + ', but this assumed scenario moves the money in ' + due + where + '. Neither leg was made. Clear the date or change the age so they match; an entered date is never ignored.';
+                if (iso(exitD)) {
+                    const B = exitD;
+                    if (B > due + '-12-31') return 'Blocked: the Bell date (' + B + ') is after the end of ' + due + ', the year this assumed scenario would move the money' + where + '. Neither leg was made.';
+                    if (iso(depD) && depD < B) return 'Blocked: the first deposit into the RLIF (' + depD + ') is before the Bell date (' + B + '). Neither leg was made, and the dates were not moved to fit.';
+                    if (iso(unlD) && unlD < B) return 'Blocked: the unlock date (' + unlD + ') is before the Bell date (' + B + '). Neither leg was made, and the dates were not moved to fit.';
                 }
                 return '';
             };
-            const noBellRouteCase = p.__bellNoRoute === true && p.rlifSrc === 'bell';   // deferred and estimate cases: the confirmed dated route runs only in its own forecast
-            if (noBellRouteCase) why = 'Not used in this case: a confirmed, dated Bell route is shown only in its own forecast. Nothing moved here, and no Bell money is assumed to move.';
+            const noBellRouteCase = p.__bellNoRoute === true && p.rlifSrc === 'bell';   // deferred and estimate cases: the dated route runs only in its own forecast
+            if (noBellRouteCase) why = 'Not used in this case: a Bell transfer route is shown only in its own forecast. Nothing moved here, and no Bell money is assumed to move.';
             else if (provRun && dateSet(p.bellExitDate) && p.bellExitConfirmed === 'on') why = 'Not used: Bell eligibility is confirmed, so the real dated route applies instead of this scenario. No transfer was made.';
             else if (provRun && p.rlifSrc === 'bell' && provDateIssue()) why = provDateIssue();
-            else if (!provRun && p.rlifSrc === 'bell' && p.bellExitConfirmed === 'on' && dateSet(p.bellExitDate) && bY === null) why = 'Not confirmed: the Bell eligible date you entered (' + p.bellExitDate + ') is not a real calendar date, so no Bell transfer was made. Fix the date; it is never ignored.';
+            else if (!provRun && p.rlifSrc === 'bell' && p.bellExitConfirmed === 'on' && dateSet(exitD) && bY === null) why = 'Not confirmed: the Bell eligible date (' + exitD + ') is not a real calendar date, so no Bell transfer was made. Fix the date; it is never ignored.';
             if (why) { /* decided above */ }
-            else if (p.rlifSrc === 'bell' && !provNoDates && !(p.bellExitConfirmed === 'on' && p.bellExitDate)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && !proposed && !(p.bellExitConfirmed === 'on' && exitD)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
             else if (p.rlifSrc === 'bell' && !provNoDates && dY === null) why = 'Not confirmed: the date the Bell money is first deposited into the RLIF is missing or not a valid date, so neither the move into the RLIF nor the unlock was made.';
             else if (p.rlifSrc === 'bell' && !provNoDates && uY === null) why = 'Not confirmed: the unlock date is missing or not a valid date. A Bell route needs both the deposit date and the unlock date, so neither the move into the RLIF nor the unlock was made (it was not moved to the year of the entered age).';
             else if (uY !== null && uY !== ageYr) why = 'Dates and age disagree: the unlock date is in ' + uY + ', but age ' + entAge + ' is reached in ' + ageYr + ' in this plan (you are ' + p.currentAge + ' in ' + currentYear + '). No transfer was made; change the date or the age so they match.';
             else if (uY !== null && dY !== null && dY !== uY) why = 'Not modelled: the first deposit into the RLIF (' + dY + ') and the unlock (' + uY + ') fall in different calendar years, and this planner does both in one year. No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && !(p.bellExitConfirmed === 'on' && p.bellExitDate)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && !p.rlifDepositDate) why = 'Not confirmed: the date the Bell money is first deposited into the RLIF is missing, so no Bell transfer is shown as having happened.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && String(p.rlifDepositDate) < String(p.bellExitDate)) why = 'Blocked: the first deposit into the RLIF (' + p.rlifDepositDate + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). Neither the move into the RLIF nor the unlock was made, even though the later unlock date is eligible.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifUnlockDate && String(p.rlifUnlockDate) < String(p.bellExitDate)) why = 'Blocked: the unlock date (' + p.rlifUnlockDate + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && bY !== null && dueYear < bY) why = 'Blocked: the unlock year (' + dueYear + ') is before the confirmed Bell eligible date (' + p.bellExitDate + '). No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifHasSpouse !== 'yes' && p.rlifHasSpouse !== 'no') why = 'Not confirmed: whether you have a spouse or common-law partner is not answered (Step 2), so the route is not confirmed and no transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && p.rlifHasSpouse === 'yes' && p.rlifSpouseAttest !== 'yes') why = 'Not confirmed: your spouse or partner\'s signed consent attestation is required and is not ticked (Step 2), so the route is not confirmed and no transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && String(depD) < String(exitD)) why = 'Blocked: the first deposit into the RLIF (' + depD + ') is before the confirmed Bell eligible date (' + exitD + '). Neither the move into the RLIF nor the unlock was made, even though the later unlock date is eligible.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && unlD && String(unlD) < String(exitD)) why = 'Blocked: the unlock date (' + unlD + ') is before the confirmed Bell eligible date (' + exitD + '). No transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && bY !== null && dueYear < bY) why = 'Blocked: the unlock year (' + dueYear + ') is before the confirmed Bell eligible date (' + exitD + '). No transfer was made.';
+            else if (p.rlifSrc === 'bell' && !provNoDates && spouseAns !== 'yes' && spouseAns !== 'no') why = 'Not confirmed: whether you have a spouse or common-law partner is not answered and the household setup does not say, so the route is not confirmed and no transfer was made.';
             else if (dueYear < firstYr) why = 'Not modelled before retirement: the route is due in ' + dueYear + ' (age ' + entAge + ') but retirement starts in ' + firstYr + ', and this planner cannot move money before retirement. No transfer was made, and it was not moved to the first retirement year.';
             else if (dueYear > lastYr) why = 'No transfer: the unlock year (' + dueYear + ') is after the end of the plan (' + lastYr + ').';
-            return { dueYear: dueYear, age: entAge, why: why };
+            return { dueYear: dueYear, age: entAge, why: why, proposed: proposed, spouse: spouseAns, exit: exitD, deposit: depD, unlock: unlD };
         })();
 
         // Bell cash access: no Bell-funded draw or disposition before a valid, administrator-confirmed Bell eligible date. The engine works in whole calendar years,
@@ -6816,7 +6818,7 @@ The numbers in that example are placeholders from a prior year — replace every
             unknown: 'Bell eligibility, limits, floor, fees and tax treatment are unknown. Withdrawals are taxed once as ordinary pension withdrawals with no pension credit or splitting assumed.',
             label: 'Assumed, pending Bell confirmation' };
         const bellProvInfo = { asked: provRun, label: 'Assumed, pending Bell confirmation' };
-        return { bellIllus: bellIllusInfo, bellProv: bellProvInfo, legacyNoTransfer, acctLedger, acctTransfers: allXfers, routeSkipped, routeStatus: routeChk, bellFuture, bellAccess, rlifNotModelled: rlifFrozen, lifHeldNotModelled: lifHeldFrozen, bellIncome: { hasBell: bellFuture > 0.5, elected: p.bellIncomeElection === 'on', reason: 'Bell Retirement Income (the plan\'s own variable benefit) is Not modelled. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan\'s own variable benefit, not for an external LIF or RLIF. Bell\'s own terms still need confirmation. Its withdrawals are not counted as spendable cash, and a confirmed Bell eligible date is not an election to start it.' }, acctTimeline, acctIncomplete, preClawToday, yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rrif: simRrifPart, rlif: simRlifUnlocked, rlifAcct: simRlif, heldAcct: simLifHeld, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog, accum: { yearsToRet, preRate } };
+        return { routeTiming: routeTiming, bellIllus: bellIllusInfo, bellProv: bellProvInfo, legacyNoTransfer, acctLedger, acctTransfers: allXfers, routeSkipped, routeStatus: routeChk, bellFuture, bellAccess, rlifNotModelled: rlifFrozen, lifHeldNotModelled: lifHeldFrozen, bellIncome: { hasBell: bellFuture > 0.5, elected: p.bellIncomeElection === 'on', reason: 'Bell Retirement Income (the plan\'s own variable benefit) is Not modelled. CRA Registered Plans technical manual, section 14.8: the federal minimum for an in-plan variable benefit is nil before the year the member turns 72. That rule is for the plan\'s own variable benefit, not for an external LIF or RLIF. Bell\'s own terms still need confirmation. Its withdrawals are not counted as spendable cash, and a confirmed Bell eligible date is not an election to start it.' }, acctTimeline, acctIncomplete, preClawToday, yearReturns, taxAtDeath: estate, totalTaxesPaidToday, depletionAge, totalTaxesPaid, totalClawback, totalWithholdingTax, finalPortfolio: endPortfolio, endState: { rrsp: simRrsp, rrif: simRrifPart, rlif: simRlifUnlocked, rlifAcct: simRlif, heldAcct: simLifHeld, lira: simLira, pool: simBell, non: simNonReg, acb: nonRegACB, ftq: simFtq, tfsa: simTfsa, idx: idxEnd, age: estAge }, scheduleRows, rlifTransferDone, rlifTransferAge, rlifTransferAmount, eventLog, accum: { yearsToRet, preRate } };
     }
 
     // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
@@ -6905,7 +6907,10 @@ The numbers in that example are placeholders from a prior year — replace every
         const hasDated = !!(cmp.realRoute && cmp.dated);
         const datedMoved = !!(hasDated && cmp.dated && lastBellRuns && lastBellRuns.token === cmp.token ? (lastBellRuns.dated.acctTransfers || []).some(t => t.kind === 'to-rlif') : (hasDated && cmp.dated && cmp.dated.bellMovedToRlif > 0.5));
         const datedWhy = hasDated && cmp.dated ? (cmp.dated.routeSkipped || 'the route did not run') : '';
-        ban.innerHTML = hasDated && datedMoved
+        const pr = cmp.proposed ? cmp.proposedDates : null;
+        ban.innerHTML = pr
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b45309; background:#fffbeb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Bell transfer out, proposed by the planner.</b> <b>Assumed, pending Bell confirmation.</b> The dates are the planner\'s: leave Bell ' + bellEsc(pr.exit) + ', the money into its own federal RLIF on ' + bellEsc(pr.deposit) + ', and the one-time 50% unlock on ' + bellEsc(pr.unlock) + ' at age ' + bellEsc(pr.age) + ', inside the federal 60-day window' + (pr.spouse === 'yes' ? '; your spouse or partner\'s signed consent is required before the unlock' : '') + '. Bell has not confirmed this route in writing, so this is a scenario you can compare, not an instruction. Nothing is assumed to be withdrawn from the pension itself.</div>'
+            : hasDated && datedMoved
             ? '<div class="bell-assume" role="note" style="border:1px solid #1d4ed8; background:#eff6ff; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Confirmed dated Bell route.</b> This forecast moves Bell money only through the route and dates you entered and the plan administrator confirmed (Step 2). It contains no assumed Bell withdrawals. The deferred case and the planning estimate below do not run that route.</div>'
             : hasDated
             ? '<div class="bell-assume" role="note" style="border:2px solid #b91c1c; background:#fef2f2; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Dated route: no move, needs confirmation.</b> No Bell transfer was modelled in this forecast. What is missing or blocking it: ' + bellEsc(datedWhy) + ' A Bell eligibility date alone is not confirmation that the route ran; Bell stays deferred and pays nothing here.' + '</div>'
@@ -7149,7 +7154,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const prov = provOn ? rr(() => runSimulation(Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: p.bellProvDest || '', rlifUnlockEnabled: true }), chosenQppAge, chosenOasAge, taxRules, true)) : null;
             const annualT = getAnnualNetNeed(p);
             lastBellRuns = { conservative: conservative, illus: illus, prov: prov, dated: dated, token: ++bellRunToken };
-            bellCmp = { token: bellRunToken, realRoute: realRoute, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
+            bellCmp = { token: bellRunToken, realRoute: realRoute, proposed: !!(finalRun.routeTiming && finalRun.routeTiming.proposed), proposedDates: (finalRun.routeTiming && finalRun.routeTiming.proposed) ? { exit: finalRun.routeTiming.exit, deposit: finalRun.routeTiming.deposit, unlock: finalRun.routeTiming.unlock, age: finalRun.routeTiming.age, spouse: finalRun.routeTiming.spouse } : null, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
                 provAsked: p.bellProvOptIn === 'on', provAvail: avail, provDestMissing: provOn && !(ACCT_RULES.routeDest(p.bellProvDest || '')), mode: 'none' };
         } else lastBellRuns = null;
         finalRun.bellCmp = bellCmp;
@@ -7493,13 +7498,43 @@ The numbers in that example are placeholders from a prior year — replace every
     }
     // The route's inputs, the same for Setup, the simulation and the strategy table. rrspExists/rrifExists are true only if that account exists when the plan starts
     // or a planned RRSP-to-RRIF transfer opens the RRIF at or before the unlock age. The simulation re-checks both on the actual transfer date.
+    // The planner decides the Bell exit and the RLIF dates itself (2026-12-30, Robert's ruling): the exit is January of the
+    // first modelled year, never before the calendar year he turns 55; the first deposit into its own federal RLIF follows a
+    // month later and the one-time 50% unlock a month after that, inside the federal 60-day window. The spouse answer comes
+    // from the household setup instead of a question, and the consent note stays in the why.
+    function bellRouteProposal(p) {
+        const curY = new Date().getFullYear();
+        const cur = Math.max(0, p.currentAge || 0), ret = Math.max(cur, p.targetAge || cur);
+        const firstYr = curY + Math.round(ret - cur), y55 = curY + Math.round(55 - cur);
+        const today = new Date(), nowMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+        let yr = Math.max(firstYr, y55);
+        // never propose a date that has already passed: if this year's unlock date is gone, the plan starts next year
+        while (Date.UTC(yr, 2, 15) < nowMs) yr += 1;
+        const ageAt = Math.round(cur + (yr - curY));
+        const pad = n => (n < 10 ? '0' + n : '' + n), dt = (m, d) => yr + '-' + pad(m) + '-' + pad(d);
+        const spouse = (p.calcMode === 'couple' || p.hhSpouse) ? 'yes' : 'no';
+        return {
+            year: yr, age: ageAt, spouse: spouse,
+            exit: dt(1, 15), deposit: dt(2, 15), unlock: dt(3, 15),
+            why: 'Proposed by the planner: leave Bell in ' + yr + ' (age ' + ageAt + '), the money moves into its own federal RLIF on ' + dt(2, 15) +
+                 ', and the one-time 50% unlock follows on ' + dt(3, 15) + ', inside the 60-day window. The earliest this is allowed is the calendar year you turn 55' +
+                 (yr === y55 && firstYr < y55 ? ', and your retirement year comes first, so the transfer waits for 55' : '') + '.' +
+                 (spouse === 'yes' ? ' Your spouse or partner\'s signed consent attestation is required before the unlock.' : '')
+        };
+    }
     function routeInputOf(p, over) {
         const q = Object.assign({}, p, over || {}), fedLira = (q.liraBalance > 0 && q.liraJurisdiction !== 'quebec');
         const rrifBal = q.rrifAlready === 'on' ? ((q.rrifOpenBal === null || q.rrifOpenBal === undefined) ? Math.max(0, q.currentRrsp) : Math.min(Math.max(0, q.currentRrsp), Math.max(0, q.rrifOpenBal))) : 0;
-        const age = Math.max(0, (q.rlifUnlockAgeEntered > 0 ? q.rlifUnlockAgeEntered : q.rlifUnlockAge) || 65), convs = (typeof rrifConvListOf === 'function') ? rrifConvListOf(q) : [];
+        const bellProp = (q.rlifSrc === 'bell' && bellHasFunds(q)) ? bellRouteProposal(q) : null;
+        const blankV = v => String(v === undefined || v === null ? '' : v).trim() === '';
+        const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
+        const ageIn = propDates ? bellProp.age : (q.rlifUnlockAgeEntered > 0 ? q.rlifUnlockAgeEntered : q.rlifUnlockAge);
+        const age = Math.max(0, ageIn || 65), convs = (typeof rrifConvListOf === 'function') ? rrifConvListOf(q) : [];
         return { src: q.rlifSrc || '', dest: q.rlifDest, hasBell: bellHasFunds(q), hasFedLira: fedLira, hasQuebecLira: q.liraBalance > 0 && q.liraJurisdiction === 'quebec',
-            bellConfirmed: q.bellExitConfirmed, bellExitDate: q.bellExitDate, ageReached: age, pct: q.rlifUnlockPct, hasSpouse: q.rlifHasSpouse, spouseAttest: q.rlifSpouseAttest,
-            depositDate: q.rlifDepositDate, unlockDate: q.rlifUnlockDate, priorUnlock: q.rlifPriorUnlock === 'on', rlifBal: q.rlifOpenBal || 0,
+            bellConfirmed: q.bellExitConfirmed, bellExitDate: bellProp ? (q.bellExitDate || bellProp.exit) : q.bellExitDate, ageReached: age, pct: q.rlifUnlockPct,
+            hasSpouse: q.rlifHasSpouse || (bellProp ? bellProp.spouse : ''), spouseAttest: q.rlifSpouseAttest, proposed: propDates,
+            depositDate: bellProp ? (q.rlifDepositDate || bellProp.deposit) : q.rlifDepositDate, unlockDate: bellProp ? (q.rlifUnlockDate || bellProp.unlock) : q.rlifUnlockDate,
+            priorUnlock: q.rlifPriorUnlock === 'on', rlifBal: q.rlifOpenBal || 0,
             rrspExists: (q.currentRrsp - rrifBal) > 0 || (q.contribRrsp || 0) > 0, rrifExists: q.rrifAlready === 'on' || convs.some(e => e.age <= age), ownerAgeAtYearEnd: age };
     }
     function renderMoves() {
