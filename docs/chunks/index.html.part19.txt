@@ -1,4 +1,110 @@
-[index.html lines 5836-6042; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5775-5986; generated piece: copy FIND text from here; the change file names index.html]
+                const otherAgeA = (p.calcMode === 'couple' && p.spouseAge > 0) ? p.spouseAge + i : (p.hhOtherAge > 0 ? p.hhOtherAge + i : null);
+                const factor = rrifMinFactor(ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on'), rulesA);
+                const zeroYear = opened || (p.rrifOpenYear > 0 && p.rrifOpenYear === calYear);
+                const wd = Math.min(pRrif, ACCT_RULES.rrifMinimumDue(startRrif, factor, zeroYear));
+                let incTax = 0, incClaw = 0;
+                if (opened) pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Open RRIF', source: 'RRSP', dest: 'RRIF', amount: 0, required: 0, optional: 0, reason: 'First transfer into a RRIF: it owes no minimum this year.' });
+                if (conv > 0) pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Transfer', source: 'RRSP', dest: 'RRIF', amount: conv, required: 0, optional: 0, reason: ACCT_RULES.rrspMustMature(a) ? 'An RRSP must be closed or matured by the end of the year you turn 71. Turning the rest into a RRIF is the planner\'s default (an annuity or cash are other legal options).' : 'Your chosen direct transfer (not income, not cash, no tax, no withholding).' });
+                if (wd > 0) {
+                    const work = (p.workIncomeAmt || 0) * idxA;
+                    const qppA = pensionAmt(p.qppMonthlyAmt, qppAge, a) * idxA, oasA = oasAmt(p.oasMonthlyAmt, oasAge, a) * idxA;
+                    const clawF = (inc) => Math.max(0, Math.min(oasA, (inc - rulesA.oasClawbackThreshold) * rulesA.oasClawbackRate));
+                    const baseInc = work + qppA + oasA;
+                    const c0 = clawF(baseInc), c1 = clawF(baseInc + wd);
+                    const t0 = calculateTax(Math.max(0, baseInc - c0), a, 0, rulesA, { alone: aloneP }).totalTax;
+                    const t1 = calculateTax(Math.max(0, baseInc + wd - c1), a, a >= 65 ? wd : 0, rulesA, { alone: aloneP }).totalTax;
+                    incTax = Math.max(0, t1 - t0); incClaw = Math.max(0, c1 - c0);
+                    if (p.workIncomeAmt === null || p.workIncomeAmt === undefined) { if (acctIncomplete.indexOf('employment income before retirement') < 0) acctIncomplete.push('employment income before retirement'); }
+                    if (p.calcMode === 'couple' && acctIncomplete.indexOf('legacy couple mode before retirement') < 0) acctIncomplete.push('legacy couple mode before retirement');
+                    const net = wd - incTax - incClaw;
+                    pNonReg += net; preInject += net;
+                    preTaxSum += incTax; preTaxToday += incTax / idxA; preClaw += incClaw; preClawToday += incClaw / idxA;
+                    pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Withdraw', source: 'RRIF', dest: 'Non-registered account (planner policy)', amount: wd, required: wd, optional: 0, tax: incTax, clawback: incClaw, withheld: 0, cash: net, netTo: 'Non-registered account (planner policy: the planner puts the after-tax cash there)', jan1: startRrif, ageUsed: ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on'), factor: factor, empIncome: work, govIncome: qppA + oasA, reason: 'Required RRIF minimum on the January 1 balance (' + (factor * 100).toFixed(2) + '% at age ' + ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on') + '). Withholding does not apply to the minimum; the tax is the extra tax on top of your employment income.' });
+                }
+                preAcc.gRrsp += pRrspOnly * preRate; preAcc.gRrif += (pRrif - wd) * preRate; preAcc.conv += conv; preAcc.wd += wd;
+                pRrspOnly *= (1 + preRate); pRrif = (pRrif - wd) * (1 + preRate); pNonReg *= (1 + preRate);
+                yrEv.forEach(e => { e.rrspLeft = pRrspOnly; });
+            }
+            rrspFuture = pRrspOnly + pRrif; rrifPartFuture = pRrif; nonRegFuture = pNonReg;
+        }
+
+        // RREGOP setup: the pension only starts once your spouse actually
+        // retires from HER own job, which may be a different age/year than
+        // yours. Previously this assumed she retired the same calendar year
+        // as you and applied the 65+ QPP-coordination reduction as a single
+        // static check at that instant — both are now evaluated per-year
+        // against her own age track inside the loop below.
+        let baseAnnualRregop = 0;
+        let rregopReductionPct = 0;      // early-retirement reduction on her public-sector pension (0 when not applied)
+        let rregopRuleState = 'rregop';  // which plan's unreduced ages measure that reduction
+        const spouseRetAge = p.spouseRetirementAge || p.targetAge;
+        // Household mode runs each person separately, so her public-sector pension has to be computed there too: the
+        // household profile carries her card, and without this the couple's numbers showed no pension at all
+        // (2026-12-30).
+        const hasSpousePensionCard = (p.calcMode === 'couple' || p.hhKey === 'me' || p.hhKey === 'sp');
+        if (hasSpousePensionCard && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
+            const spouseRetirementYear = currentYear + Math.max(0, spouseRetAge - p.spouseAge);
+            const totalServiceYears = Math.max(0, Math.min(40, spouseRetirementYear - p.spouseRregopStartYear));
+            baseAnnualRregop = 0.02 * totalServiceYears * p.spouseRregopSalary;
+            // Which rules apply (2026-12-30). The RREGOP has no qualification period. The RRPE, the managers' plan,
+            // has a 24- or 48-month qualification period during which the RREGOP rules govern, then a 5-year
+            // additional participation period; only after that do its own earlier ages apply. The card can force a
+            // set of ages; on auto the dates decide, and with no manager year it is the RREGOP.
+            const promoYear = parseInt(p.spouseRrpeYear, 10) || 0;
+            if (promoYear > 0) {
+                const qualEnd = promoYear + (p.spouseRrpeQual === '48' ? 4 : 2);
+                rregopRuleState = spouseRetirementYear >= qualEnd + 5 ? 'rrpe-full' : 'rregop';
+            }
+            if (p.spouseRrpeRules === 'rregop' || p.spouseRrpeRules === 'rrpe-full') rregopRuleState = p.spouseRrpeRules;
+            if (p.spouseRregopReduction === 'apply') {
+                // Retraite Quebec reduces by 0.5% a month from the start of the pension to the FIRST date she would
+                // have met any one of the unreduced tests, so the earliest of the three sets the wait.
+                const ageAtJoin = Math.max(18, (p.spouseAge || 60) - (currentYear - p.spouseRregopStartYear));
+                const svc = totalServiceYears;
+                const byService = svc >= 35 ? ageAtJoin + 35 : Infinity;      // 35 years of service
+                const byFactor = (90 + ageAtJoin) / 2;                        // age + service = 90, both growing together
+                const unreduced = rregopRuleState === 'rrpe-full'
+                    ? Math.min(61, svc >= 35 ? Math.max(56, ageAtJoin + 35) : Infinity, Math.max(58, byFactor))
+                    : Math.min(61, byService, byFactor);
+                rregopReductionPct = Math.min(100, Math.max(0, 6 * (unreduced - spouseRetAge)));
+            }
+        }
+
+        let simRrsp = rrspFuture, simLira = liraFuture, simNonReg = nonRegFuture, simFtq = ftqFuture;
+        let simTfsa = tfsaFuture + spouseTfsaFuture;
+        let simBell = bellFuture; // the Bell DC (federal) part of simLira
+        let simLifHeld = lifHeldFuture; // the LIF you already hold, part of simLira
+        let simRlif = rlifFuture; // the federal RLIF part of simLira (restricted LIF: stays locked in, never freely drawable)
+        const routeMode = !!ACCT_RULES.routeDest(p.rlifDest);
+        const routeChk = routeMode ? ACCT_RULES.rlifRouteCheck(routeInputOf(p)) : null;
+        let routeTried = false, routeSkipped = null, legacyNoTransfer = null;
+        // Locked-in minimums are worked out per account (LIF, RLIF, Bell income account), each on its own January 1 balance and its own opening year.
+        // An RLIF you already hold needs the year it opened; without it (or after a spousal rollover that would merge two RLIFs) the RLIF is Not modelled:
+        // it stays locked, owes and pays nothing in this planner, and is never treated as spendable.
+        let rlifFrozen = '', rlifOpenYrSim = null, lifHeldFrozen = '', lifHeldOpenYr = null;
+        // ---- Bell in-plan income illustration (assumed, pending Bell confirmation). Only the Results run sets p.__bellIllus; rankings, strategy rows and the saved Bell fields never see it. ----
+        // It is its own bucket (simBell), separate from every LIRA, LIF and RLIF. Start age is an editable assumption: draws start at that age, never earlier, and never before the first modelled year.
+        const bellIllusAgeIn = Math.round(p.bellIllusAge > 0 ? p.bellIllusAge : 65);
+        const bellIllusAsked = p.__bellIllus === true;
+        let bellIllusLimit = '';
+        if (bellIllusAsked && !(bellFuture > 0.5)) bellIllusLimit = 'Not modelled: there is no Bell balance to draw from.';
+        else if (bellIllusAsked && p.calcMode === 'couple') bellIllusLimit = 'Not modelled in couple mode: the couple tax step splits all income 50/50, which would quietly assume pension splitting for Bell income. Bell stays deferred and pays nothing.';
+        else if (bellIllusAsked && bellIllusAgeIn < p.targetAge) bellIllusLimit = 'Assumed start age ' + bellIllusAgeIn + ' is before the first modelled year (age ' + p.targetAge + '): this planner models year by year from retirement, so withdrawals between ' + bellIllusAgeIn + ' and ' + (p.targetAge - 1) + ' are Not modelled (the Bell balance just keeps growing) and withdrawals can start from age ' + p.targetAge + '. The assumed age is not changed.';
+        const bellIllusOnRun = bellIllusAsked && bellFuture > 0.5 && p.calcMode !== 'couple';
+        const provRun = p.__bellProv === true;   // the provisional Bell unlock scenario: an alternative run, never mixed with the income illustration
+        const lifElected = p.lifOpenAge > 0;   // a LIRA never opens as a LIF by itself: only an explicit choice (age to open a LIF) does
+        if ((p.lifHeldBal || 0) > 0.5) {
+            const hy = parseInt(p.lifHeldYear, 10);
+            if (hy >= 1990 && hy <= currentYear) lifHeldOpenYr = hy;
+            else lifHeldFrozen = 'Not modelled: you hold a LIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
+        }
+        if ((p.rlifOpenBal || 0) > 0.5) {
+            const oy = parseInt(p.rlifOpenYear, 10);
+            if (oy >= 1990 && oy <= currentYear) rlifOpenYrSim = oy;
+            else rlifFrozen = 'Not modelled: you hold an RLIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
+        }
+        let rrifBaseExists = false, rrifNewExists = false;   // which RRIF accounts exist: 'rrif' (yours / opened by a planned transfer) and 'rrif-new' (opened by the unlock route)
         const rrspExistsAtStart = (p.currentRrsp - (rrifLegacyAll ? Math.max(0, p.currentRrsp) : rrifTodayBal)) > 0 || (p.contribRrsp || 0) > 0;
         const allXfers = [];   // THE transfer record: every account-to-account move the run makes (the timeline, CSVs, year cards, Setup and the ledger all read it)
         let simRlifUnlocked = 0; // receives the tax-free 50% transfer out of a federal LIRA/LIF
@@ -105,104 +211,3 @@
             const idxY = idxAtAge(currentAgeSim);                 // price level vs today
             const infY = infRateAtAge(currentAgeSim);             // this year's inflation
             const taxRules = scaleTaxRules(taxRulesBase, idxY);   // brackets/credits indexed to this year
-            const needBaseY = ((p.hhSurv && yr >= p.hhSurv.yr) ? p.hhSurv.need : annualNetNeed) * idxY;
-            // Lean year = the year after a losing year. Life events ticked "Skip it if that year is a lean year" are dropped first;
-            // the money they free counts toward the spending cut, so everyday spending is cut only by what is still missing.
-            const leanYearY = lastYearLossSim && leanFrac(p) > 0;   // only when the lower-spending option is on (single-person plans)
-            const leanSkipEv = leanYearY ? evMine(p, p.events).filter(e => e && e.skipLean && e.age === currentAgeSim && e.amount > 0)
-                .concat(evMine(p, p.recurringEvents).filter(re => re && re.skipLean && re.amount > 0 && re.startAge > 0 && currentAgeSim >= re.startAge && currentAgeSim <= re.endAge)) : [];
-            const leanSkippedY = leanSkipEv.reduce((t, e) => t + e.amount * idxY, 0);
-            const leanCutAmtY = leanYearY ? Math.max(0, needBaseY * leanFrac(p) - leanSkippedY) : 0;
-            const leanCutY = needBaseY > 0 ? leanCutAmtY / needBaseY : 0;
-            const annualNetNeedY = Math.max(0, needBaseY - leanCutAmtY + hsCostDelta(p, currentAgeSim, idxY));          // spending target in this year's dollars
-            let spouseAgeSim = p.calcMode === 'couple' ? (p.spouseAge + (currentAgeSim - p.currentAge)) : null;
-            // Her age track for her own pension only. In household mode each person runs alone, so spouseAgeSim is
-            // null there; the household already carries the other person's age (hhOtherAge) and the pension needs it
-            // to know when her pension starts and when it drops at 65 (2026-12-30). Nothing else uses this value, so
-            // the tax split and the government pensions keep their own rules.
-            const pensionSpouseAge = (p.calcMode === 'couple')
-                ? spouseAgeSim
-                : (p.hhOtherAge > 0 ? (p.hhOtherAge + (currentAgeSim - p.currentAge)) : null);
-            let rlifTransferThisYear = 0, rlifToRrsp = 0, rlifToRrif = 0;
-            let ul = { bB: 0, oB: 0, fB: 0, fO: 0, elig: 1 };
-            const yearXfers = [], rollIn = { rrsp: 0, rrif: 0, rlif: 0, lira: 0, bell: 0 };
-            if (p.hhSurv && yr === p.hhSurv.yr) {   // household mode: the first spouse has died; their savings roll over to this person tax-free
-                const sv = p.hhSurv, f = idxY / (sv.idx || 1);
-                simRrsp += sv.rrsp * f; simRlifUnlocked += sv.rlif * f; simLira += sv.lira * f; simBell += sv.pool * f;
-                rollIn.rrsp = sv.rrsp * f; rollIn.rlif = sv.rlif * f; rollIn.lira = sv.lira * f; rollIn.bell = sv.pool * f; rollIn.rrif = (sv.rrif || 0) * f;
-                if ((sv.heldAcct || 0) > 0.5) { simLifHeld += sv.heldAcct * f; lifHeldFrozen = 'Not modelled after the spousal rollover: the first spouse\'s LIF cannot be tracked as the same account once it joins the survivor\'s accounts, and two LIFs are never merged. The money stays locked, owes no minimum here, and is not treated as spendable.'; }
-                if ((sv.rlifAcct || 0) > 0.5) { simRlif += sv.rlifAcct * f; rlifFrozen = 'Not modelled after the spousal rollover: the first spouse\'s RLIF cannot be tracked as the same account once it joins the survivor\'s accounts, and two RLIFs are never merged. The RLIF money stays locked, owes no minimum here, and is not treated as spendable.'; }
-                simNonReg += sv.non * f; nonRegACB += sv.acb * f; simFtq += sv.ftq * f; simTfsa += sv.tfsa * f;
-                simRrifPart += (sv.rrif || 0) * f;
-                if (rrifFullDone) simRrifPart = simRrsp;   // this person already has a RRIF, so what rolls over joins it
-            }
-            // Turn RRSP money into a RRIF (a tax-free switch, not income). The earliest is the chosen age; whatever is
-            // left becomes a RRIF in the year you turn 71 (the legal deadline). A RRIF owes no minimum in the year it is
-            // set up, so converted money starts its minimum the next year. Someone already past 71 has a RRIF all along.
-            let rrifConvThisYear = 0, rrifOpenedThisYear = false;
-            if (!rrifFullDone) {
-                const avail = () => Math.max(0, simRrsp - simRrifPart);
-                if (currentAgeSim > 71) { simRrifPart = simRrsp; rrifFullDone = true; }
-                else if (currentAgeSim >= 71) { rrifConvThisYear = avail(); simRrifPart = simRrsp; rrifFullDone = true; }
-                else {
-                    rrifConvList.forEach((e, i) => {
-                        if (rrifConvDone[i] || currentAgeSim < e.age) return;
-                        rrifConvDone[i] = true;
-                        const c = e.amt > 0 ? Math.min(avail(), e.amt * idxY) : avail();
-                        rrifConvThisYear += c; simRrifPart += c;
-                    });
-                    // v39: a recommended strategy converts only when the person has declared nothing of their own. It moves RRSP money only: never the Bell bucket or its routes.
-                    if (p.__rrifStrat && !rrifConvList.length && p.rrifAlready !== 'on') {
-                        const c = rrifStratAmount(p.__rrifStrat, currentAgeSim, Math.round(Math.max(p.targetAge, p.currentAge)), avail(), simRrifPart, taxRules);
-                        if (c > 0) { rrifConvThisYear += c; simRrifPart += c; }
-                    }
-                }
-            }
-            if (rrifConvThisYear > 0 && !rrifExistsSim) rrifOpenedThisYear = true;
-            if (rrifConvThisYear > 0) yearXfers.push({ kind: 'convert', from: 'rrsp', to: (rrifBaseExists || !rrifNewExists) ? 'rrif' : 'rrif-new', amount: rrifConvThisYear, out: rrifConvThisYear, inn: rrifConvThisYear, direct: true, year: currentYear + Math.round(currentAgeSim - p.currentAge), age: currentAgeSim, owner: acctOwner });
-            if (rrifConvThisYear > 0 && !rrifBaseExists && !rrifNewExists) rrifBaseExists = true;
-            if (rrifConvThisYear > 0 || simRrifPart > 0.5) rrifExistsSim = true;
-            const calYearSim = currentYear + Math.round(currentAgeSim - p.currentAge);
-            const bellOpenY = bellOpenIn(calYearSim);
-            const firstSimYr = currentYear + Math.round(p.targetAge - p.currentAge), lifOpenAge0 = Math.max(55, p.lifOpenAge > 0 ? Math.round(p.lifOpenAge) : 0);
-            const lifOpenYr0 = currentYear + Math.round(lifOpenAge0 - p.currentAge);
-            // The Bell income account opens at the later of the confirmed eligible date and the LIF opening age; in its opening year it owes no minimum.
-            const bellOpenYear = Math.max(bellAccess.firstYear || -1e9, lifOpenYr0 > firstSimYr ? lifOpenYr0 : -1e9);
-            const bellOpeningYear = bellOpenY && calYearSim === bellOpenYear && bellOpenYear >= firstSimYr;
-            const bellMinOwedNow = bellOpenY && currentAgeSim >= lifOpenAge0 && !bellOpeningYear;
-            const tfsaLimitY = tfsaLimitAtAge(currentAgeSim);
-            tfsaRoom += tfsaLimitY + lastTfsaDraw;
-            // Sale of the family home (principal residence: no tax). The net money is added to the TFSA (up to its room) and/or the non-registered account.
-            let hsNet = 0, hsTfsa = 0, hsNon = 0;
-            if (hsActive(p) && Math.round(currentAgeSim) === hsAgeEff(p)) {
-                hsNet = hsNetProceeds(p, idxY);
-                if (hsNet > 0) {
-                    hsTfsa = (p.homeSaleDest === 'nonreg') ? 0 : Math.min(hsNet, Math.max(0, tfsaRoom));
-                    hsNon = hsNet - hsTfsa;
-                    simTfsa += hsTfsa; tfsaRoom -= hsTfsa;
-                    simNonReg += hsNon; nonRegACB += hsNon;
-                }
-            }
-            const opn = { held: simLifHeld, rlifAcct: simRlif, rrsp: simRrsp, rrspOnly: simRrsp - simRrifPart + rrifConvThisYear, rrif: simRrifPart - rrifConvThisYear, rlif: simRlifUnlocked, lira: simLira, bell: simBell, non: simNonReg, ftq: simFtq, tfsa: simTfsa };
-
-            // Her public-sector pension only pays out once she has actually reached her own retirement age, the
-            // early-retirement reduction (if the card asks for it) applies to every year, and the QPP-coordination
-            // cut applies only for the years she is actually 65+ — all evaluated fresh against her own age.
-            let annualRregop = 0;
-            // Household mode: the public-sector pension inside this run is the SPOUSE's, so it stops at the first
-            // death. What continues, if her card names a survivor share, is added further down (2026-12-30).
-            const spousePensionEnded = !!(p.hhSurv && yr >= p.hhSurv.yr);
-            if (baseAnnualRregop > 0 && !spousePensionEnded && pensionSpouseAge !== null && pensionSpouseAge >= spouseRetAge) {
-                annualRregop = baseAnnualRregop * (1 - rregopReductionPct / 100);
-                if (pensionSpouseAge >= 65) annualRregop *= (1 - (p.rregopQppDropPct ?? 15) / 100);
-                if (inflOn) {
-                    // Salary is in today's dollars, so the pension starts at the price level of
-                    // her retirement year, then is indexed at only a share of inflation
-                    // (RREGOP indexation is partial; default 50% of inflation).
-                    const kStart = Math.max(0, spouseRetAge - p.spouseAge);
-                    let f = inflationIndex(p, kStart, taxRulesBase);
-                    const share = ((p.rregopIndexPct ?? 50) / 100);
-                    for (let j = 1; j <= Math.max(0, pensionSpouseAge - spouseRetAge); j++) f *= (1 + share * inflationRateForYear(p, kStart + j, taxRulesBase));
-                    annualRregop *= f;
-                }
-            }

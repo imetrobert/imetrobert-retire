@@ -1,4 +1,99 @@
-[index.html lines 7776-8144; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7743-8123; generated piece: copy FIND text from here; the change file names index.html]
+
+    function copyAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const box = document.getElementById('auditExportBox');
+        box.style.display = 'block';
+        box.value = text;
+        box.focus();
+        box.select();
+        box.setSelectionRange(0, text.length);
+        let copied = false;
+        try { if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(text); copied = true; } } catch (e) { /* fall through */ }
+        if (!copied) { try { copied = document.execCommand('copy'); } catch (e) { /* manual copy below */ } }
+        statusEl.innerText = copied ? '✓ Audit export copied (' + Math.round(text.length / 1024) + ' KB) — paste it into the chat.' : 'Selected below — tap and hold the box → Copy, then paste it into the chat.';
+    }
+
+    function downloadAuditExport() {
+        const statusEl = document.getElementById('auditExportStatus');
+        if (!lastFinalRun || !lastExportProfile) { statusEl.innerText = 'Calculate a plan first, then export.'; return; }
+        const text = buildAuditExportText();
+        const blob = new Blob([text], { type: 'application/json;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'retirement-audit-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showSaveBadge('Audit file downloaded!');
+    }
+
+    // ---- Compare "extra registered withdrawals" levels on the current plan ----
+    function compareExtraWithdrawals() {
+        const box = document.getElementById('estateCompareBox');
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return; }
+        const p = lastExportProfile;
+        const rules = getTaxRules();
+        const qppAge = lastAuditMeta.chosenQppAge, oasAge = lastAuditMeta.chosenOasAge;
+        const start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge;
+        const defEnd = Math.max(start, Math.min(qppAge, oasAge) - 1);
+        const end = p.extraRegEndAge > 0 ? p.extraRegEndAge : defEnd;
+        const levels = [0, 10000, 20000, 30000, 40000, 60000];
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const results = levels.map(x => {
+            const q = Object.assign({}, p, { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end });
+            const r = runSimulation(q, qppAge, oasAge, rules);
+            return { x, tax: r.totalTaxesPaid, death: r.taxAtDeath.taxAtDeath, estate: r.taxAtDeath.afterTaxEstate, depl: r.depletionAge };
+        });
+        const base = results[0];
+        let best = null;
+        results.forEach(r => { if (r.depl === null && (best === null || r.estate > best.estate)) best = r; });
+        let html = `<div style="background:#f1f5f9; padding:10px; border-radius:6px; border:1px solid #cbd5e1;">
+            <strong>Extra RRSP/LIF withdrawals, ages ${start}–${end}</strong>
+            <div style="overflow-x:auto;"><table style="width:100%; font-size:12px; border-collapse:collapse; margin-top:6px;">
+            <tr style="text-align:right;"><th style="text-align:left;">Extra / yr</th><th>Lifetime tax</th><th>Tax at death</th><th>Left for family</th><th>vs. none</th></tr>`;
+        results.forEach(r => {
+            const diff = r.estate - base.estate;
+            const isBest = best && r.x === best.x;
+            const note = r.depl !== null ? 'runs out at ' + r.depl : (r.x === 0 ? '—' : (diff >= 0 ? '+' : '−') + fmt(Math.abs(diff)));
+            html += `<tr style="text-align:right; ${isBest ? 'background:#dcfce7; font-weight:bold;' : ''}"><td style="text-align:left;">${r.x === 0 ? 'None' : fmt(r.x)}</td><td>${fmt(r.tax)}</td><td>${fmt(r.death)}</td><td>${fmt(r.estate)}</td><td>${note}</td></tr>`;
+        });
+        html += `</table></div>
+            <span class="note-text">Highlighted = highest after-tax estate among levels where your spending is still fully funded. To use a level, enter it in "Extra RRSP/LIF withdrawals" and recalculate. Window defaults to retirement until the year before QPP/OAS start; set the From/To ages to change it. Estimates only — spousal rollover and estate fees are not modeled.</span></div>`;
+        box.innerHTML = html;
+    }
+
+    function toggleInflationFields() {
+        const m = document.getElementById('inflationMode').value;
+        document.getElementById('inflationCustomBox').style.display = (m === 'custom') ? 'block' : 'none';
+    }
+
+    // ---- Live "what is this in future dollars?" hints under each life event ----
+    function updateEventFutureHints() {
+        let p, rules;
+        try { p = getProfileData(); rules = getTaxRules(); } catch (e) { return; }
+        const on = (p.inflationMode || 'none') !== 'none';
+        const idx = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), rules);
+        const fmt = (v) => '$' + Math.round(v).toLocaleString();
+        const setHint = (cardId, hintId, text) => {
+            const card = document.getElementById(cardId);
+            if (!card) return;
+            let el = document.getElementById(hintId);
+            if (!el) {
+                el = document.createElement('span');
+                el.id = hintId;
+                el.className = 'note-text';
+                el.style.cssText = 'display:block; font-weight:600; color:#0f766e;';
+                card.appendChild(el);
+            }
+            el.textContent = text;
+        };
+        const tl = document.getElementById('tfsaLimitHint');
+        if (tl) {
             const lim = (age) => (on ? Math.round(7000 * idx(age) / 500) * 500 : 7000);
             const a0 = Math.max(p.targetAge, p.currentAge + 1);
             tl.textContent = '📈 Estimated yearly TFSA limit: $7,000 today → ' + fmt(lim(a0)) + ' at age ' + a0 + ', ' + fmt(lim(70)) + ' at 70, ' + fmt(lim(80)) + ' at 80' + (p.calcMode === 'couple' ? ' (each — doubled for the couple)' : '');
@@ -285,86 +380,3 @@
         const gq = card.querySelector('#qppMonthlyAmt, #spouseQppMonthlyAmt');
         if (gq) {
             const sp = gq.id.indexOf('spouse') === 0;
-            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
-            const mode = document.getElementById('optimizerMode');
-            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
-            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
-        }
-        if (/^(eventCard|recurCard)/.test(idm)) {
-            const nm = card.querySelector('input[type="text"]');
-            const am = card.querySelector('input[type="number"]');
-            const amt = am ? parseFloat(am.value) : 0;
-            const name = nm ? nm.value.trim() : '';
-            if (!(amt > 0) && !name) return 'Not used';
-            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
-        }
-        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
-        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance sits in the account's own card
-        // An account card always says what is there today and what is added each year, even when both are zero: a blank
-        // summary left the Bell, locked-in and FTQ cards with no line at all, which is exactly what the collapsed card is for.
-        const balNow = card.dataset.bal ? document.getElementById(card.dataset.bal) : null;
-        if (balNow) {
-            const b = parseFloat(balNow.value), hasB = !isNaN(b) && b !== 0;
-            const cEl = card.querySelector('input[id^="contrib"]');
-            const c = cEl ? parseFloat(cEl.value) : NaN;
-            let out = '$' + Math.round(hasB ? b : 0).toLocaleString();
-            out += ' · ' + ((c > 0) ? '+$' + Math.round(c).toLocaleString() + '/yr' : 'not adding');
-            if (hasB && balNow.dataset.touched !== '1') out += ' · example';
-            return out;
-        }
-        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
-        if (!first) {
-            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
-            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
-            return nums.length ? 'Not used' : '';
-        }
-        let s = fmtInputMoney(first.id, first.value);
-        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
-        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
-        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
-        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
-        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
-        return s;
-    }
-    function refreshCardSummary(card) {
-        const el = card.querySelector(':scope > h4 .ch-sum');
-        if (el) el.textContent = cardSummary(card);
-    }
-    function refreshCollapsibleSummaries() {
-        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
-    }
-    // ---- Which accounts do you have today (2026-12-30) ----
-    // Step 2 opens with one checklist instead of a wall of cards: only the account types ticked keep their section, and each
-    // section holds its own balance and its yearly contribution. Unticking a type counts as "not applicable" (the same empty
-    // state as before, saved as 0), and the number typed there is kept in the page so re-ticking puts it back.
-    const ACCT_PICK = [
-        { key: 'rrsp', bal: 'currentRrsp', label: 'RRSP' },
-        { key: 'tfsa', bal: 'currentTfsa', label: 'TFSA' },
-        { key: 'lira', bal: 'liraBalance', label: 'LIRA (locked-in retirement account)' },
-        { key: 'bell', bal: 'bellDcBalance', label: 'Bell pension (DC)' },
-        { key: 'ftq', bal: 'ftqBalance', label: 'FTQ fund' },
-        { key: 'fond', bal: 'fondBalance', label: 'Fondaction', off: true },
-        { key: 'dpsp', bal: 'dpspBalance', label: 'DPSP', off: true },
-        { key: 'vrsp', bal: 'vrspLocked', label: 'VRSP', off: true },
-        { key: 'prpp', bal: 'prppBalance', label: 'PRPP', off: true },
-        { key: 'db', card: 'dbCard', label: 'Defined-benefit pension', off: true },
-        { key: 'annuity', card: 'annuityCard', label: 'Annuity', off: true },
-        { key: 'crcd', bal: 'crcdBalance', label: 'CRCD shares', off: true },
-        { key: 'fhsa', bal: 'fhsaBalance', label: 'FHSA', off: true },
-        { key: 'nonreg', bal: 'currentNonReg', label: 'Non-registered savings' },
-        { key: 'lif', card: 'lifCard', label: 'LIF' },
-        { key: 'rrif', card: 'rrifCard', label: 'RRIF' },
-        { key: 'rlif', card: 'rlifCard', label: 'Federal RLIF' }
-    ];
-    function acctPickCard(bal) {
-        const el = document.getElementById(bal);
-        return el ? el.closest('.asset-row') : null;
-    }
-    function acctPickNote() {
-        const out = document.getElementById('acctPickNote');
-        if (!out) return;
-        const on = ACCT_PICK.filter(a => { const c = document.getElementById('pick' + a.key.charAt(0).toUpperCase() + a.key.slice(1)); return c && c.checked; });
-        out.innerHTML = on.length
-            ? '<b>' + on.length + ' of ' + ACCT_PICK.length + ':</b> ' + on.map(a => a.label).join(', ') + '.'
-            : '<b>None selected.</b> The planner will treat you as having no savings accounts. Tick at least one unless that is right.';
-    }

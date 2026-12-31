@@ -1,4 +1,98 @@
-[index.html lines 6867-7088; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 6835-7028; generated piece: copy FIND text from here; the change file names index.html]
+
+    // ---- Monte Carlo run summary: says what kind of market THIS run drew, so the headline numbers have context ----
+    function mcRunBannerHtml(p, run, mc, finals) {
+        if (!run || !mc || !run.yearReturns || p.hhRole || !finals || !finals.length) return '';
+        const yrs = run.yearReturns.filter(y => y.age <= p.lifeExpectancy);
+        if (!yrs.length) return '';
+        const pc = v => (v < 0 ? '−' : '+') + Math.abs(v * 100).toFixed(1) + '%';
+        const mean = a => a.reduce((t, y) => t + y.r, 0) / a.length;
+        let worst = yrs[0], best = yrs[0];
+        yrs.forEach(y => { if (y.r < worst.r) worst = y; if (y.r > best.r) best = y; });
+        const firstN = yrs.slice(0, 5), firstAvg = mean(firstN), assumed = p.mcAvgReturn / 100;
+        const rank = Math.round(100 * finals.filter(f => f < run.finalPortfolio).length / finals.length);
+        const kind = rank < 25 ? 'rough' : (rank > 75 ? 'lucky' : 'typical');
+        const verdict = { rough: 'a rougher-than-typical market', typical: 'a typical market', lucky: 'a luckier-than-typical market' }[kind];
+        const startNote = firstAvg < assumed - 0.03 ? 'A weak start hurts most: you are drawing money while prices are down.'
+            : (firstAvg > assumed + 0.03 ? 'A strong start helps most: early gains keep compounding for decades.' : '');
+        const chip = (label, val, extra) => '<div class="mc-chip"><span class="mc-l">' + label + '</span><b>' + val + '</b>' + (extra || '') + '</div>';
+        return '<div class="mc-run mc-' + kind + '">' +
+            '<div class="mc-run-top"><span class="mc-tag">Scenario <b>' + (mcRerunN + 1) + '</b></span>' +
+            '<span class="mc-run-title">This run:</span> <b class="mc-verdict">' + verdict + '</b></div>' +
+            '<div class="mc-chips">' +
+            chip('Average yearly return', pc(mean(yrs)), '<span class="mc-s"><span>you assumed</span> <b>' + pc(assumed).replace('+', '') + '</b></span>') +
+            chip('Worst year', pc(worst.r), '<span class="mc-s"><span>at age</span> <b>' + worst.age + '</b></span>') +
+            chip('Best year', pc(best.r), '<span class="mc-s"><span>at age</span> <b>' + best.age + '</b></span>') +
+            chip('First 5 years', pc(firstAvg), '<span class="mc-s"><span>average a year</span></span>') +
+            '</div>' +
+            (startNote ? '<p class="mc-note">' + startNote + '</p>' : '') +
+            '<p class="mc-foot"><span>This run ended with more savings than</span> <b>' + rank + '%</b> <span>of the</span> <b>' + finals.length + '</b> <span>simulated markets.</span> ' +
+            '<span>Every figure below (tax and savings left) comes from this one run.</span></p>' +
+            '<button type="button" class="save-btn mc-rerun" onclick="mcRerun()">Re-run another scenario</button>' +
+            '<span class="mc-hint">Draws a new random set of markets and recalculates.</span>' +
+            '</div>';
+    }
+    function mcRerun() { mcRerunN++; mcSeedShift++; calculateRetirementPlan(); }
+
+    function runMonteCarlo(p, qppAge, oasAge, taxRules, trials, collect) {
+        let successCount = 0, depletionAges = [], finalPortfolios = [], taxTotals = [];
+        const mcProfile = Object.assign({}, p, { returnModel: 'montecarlo' });
+        for (let t = 0; t < trials; t++) {
+            const sim = runSimulation(mcProfile, qppAge, oasAge, taxRules);
+            if (sim.depletionAge === null) successCount++;
+            else depletionAges.push(sim.depletionAge);
+            finalPortfolios.push(sim.finalPortfolio);
+            if (collect) collect.push(sim.finalPortfolio);
+            taxTotals.push(sim.totalTaxesPaid);
+        }
+        finalPortfolios.sort((a, b) => a - b);
+        depletionAges.sort((a, b) => a - b);
+        function pct(arr, frac) { if (!arr.length) return null; return arr[Math.floor(frac * (arr.length - 1))]; }
+        const avgTax = taxTotals.reduce((a, b) => a + b, 0) / (taxTotals.length || 1);
+        return {
+            trials,
+            successRate: successCount / trials,
+            medianDepletionAge: pct(depletionAges, 0.5),
+            p10Portfolio: pct(finalPortfolios, 0.10),
+            p50Portfolio: pct(finalPortfolios, 0.50),
+            p90Portfolio: pct(finalPortfolios, 0.90),
+            avgTotalTaxesPaid: avgTax
+        };
+    }
+
+    // living with others but planning just for me: only my % of each life event counts (household plans are split elsewhere: hhShareEvents)
+    function evMine(p, list) {
+        const arr = list || [];
+        if (p.hhRole || p.calcMode === 'couple' || p.livesAlone !== 'no') return arr;
+        return arr.map(e => { const v = parseFloat(e && e.pct); return (e && isFinite(v) && v >= 0 && v < 100) ? Object.assign({}, e, { amount: e.amount * v / 100, _full: e.amount, _share: v }) : e; });
+    }
+
+    // ---- Bell panel (Results): the assumption banner above the forecast, the side-by-side comparison, the shortfall explanation and the provisional unlock ----
+    function bellEsc(t) { return String(t === undefined || t === null ? '' : t).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c])); }
+    function bellOptInProvisional() {
+        const cb = document.getElementById('bellProvOptIn');
+        if (!cb || cb.disabled) return;
+        cb.checked = true;   // an explicit click: the only way this scenario turns on
+        try { calculateRetirementPlan(); } catch (e) { /* shown on the next calculation */ }
+    }
+    function bellRenderResults(run, p, shortRow) {
+        const ban = document.getElementById('bellIllusBanner'), card = document.getElementById('bellIllusCard');
+        if (!ban || !card) return;
+        ban.innerHTML = ''; card.innerHTML = '';
+        const cmp = run && run.bellCmp;
+        if (!cmp) return;
+        const I = run.bellIllus || {}, lab = 'Assumed, pending Bell confirmation';
+        const mainIsEstimate = !!(I && I.on);
+        const hasDated = !!(cmp.realRoute && cmp.dated);
+        const datedMoved = !!(hasDated && cmp.dated && lastBellRuns && lastBellRuns.token === cmp.token ? (lastBellRuns.dated.acctTransfers || []).some(t => t.kind === 'to-rlif') : (hasDated && cmp.dated && cmp.dated.bellMovedToRlif > 0.5));
+        const datedWhy = hasDated && cmp.dated ? (cmp.dated.routeSkipped || 'the route did not run') : '';
+        ban.innerHTML = hasDated && datedMoved
+            ? '<div class="bell-assume" role="note" style="border:1px solid #1d4ed8; background:#eff6ff; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Confirmed dated Bell route.</b> This forecast moves Bell money only through the route and dates you entered and the plan administrator confirmed (Step 2). It contains no assumed Bell withdrawals. The deferred case and the planning estimate below do not run that route.</div>'
+            : hasDated
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b91c1c; background:#fef2f2; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Dated route: no move, needs confirmation.</b> No Bell transfer was modelled in this forecast. What is missing or blocking it: ' + bellEsc(datedWhy) + ' A Bell eligibility date alone is not confirmation that the route ran; Bell stays deferred and pays nothing here.' + (cmp.mode === 'income' ? ' The planning estimate you selected is shown beside it below, not as this forecast, while a dated route is entered.' : '') + '</div>'
+            : mainIsEstimate
+            ? '<div class="bell-assume" role="note" style="border:2px solid #b45309; background:#fffbeb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>Planning estimate with Bell income assumptions.</b> <b>' + lab + '.</b> This forecast assumes in-plan Bell Retirement Income starts at age ' + I.startAge + '. That is an editable illustration, not an election and not a confirmed eligibility date. The conservative case (No Bell income modelled) is compared below, and you can switch to it in Step 2.</div>'
+            : '<div class="bell-assume" role="note" style="border:1px solid #9ca3af; background:#f9fafb; border-radius:8px; padding:8px 12px; margin:8px 0;"><b>No Bell income modelled.</b> In this forecast your Bell pension stays deferred and pays nothing. The planning estimate with Bell income assumptions is shown below for comparison (' + lab + ').</div>';
         const money = v => fmtNum(v || 0);
         // Every Bell figure follows the display mode. The summaries are rebuilt here from the runs themselves, so switching to today's dollars re-renders correctly.
         const real = !!p.showRealDollars && (p.inflationMode || 'none') !== 'none';
@@ -99,125 +193,3 @@
     ];
     const AUTO_RUN_CAP = 12;           // a hard ceiling on comparison runs per calculation
     const autoCache = new Map();       // plan signature + choice set -> score, so a re-render costs nothing
-
-    // Same "money lasts" test the results page uses, and the same after-tax estate the comparison tools rank by.
-    function autoScore(run, p) {
-        const t = (run && run.taxAtDeath) || {};
-        const estate = (t.afterTaxEstateToday !== undefined ? t.afterTaxEstateToday : t.afterTaxEstate) || 0;
-        const need = getAnnualNetNeed(p);
-        const short = (run.scheduleRows || []).find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
-        return { estate: estate, tax: (run && run.totalTaxesPaidToday) || 0, short: short ? short.age : null };
-    }
-
-    function autoResolveChoices(p0, q, o, rules) {
-        // The three TFSA choices are compared together (they interact), then the two money-source choices on top of the
-        // winner. Every option is scored on a complete plan, never against the word "auto".
-        const applies = c => p0[c.key] === 'auto' && (c.key !== 'homeSaleDest' || (p0.homeSaleMode && p0.homeSaleMode !== 'no'));
-        const onAutoKeys = AUTO_CHOICES.filter(applies).map(c => c.key);
-        lastAutoChoices = null;
-        if (!onAutoKeys.length) return p0;
-        const p = Object.assign({}, p0);
-        AUTO_CHOICES.forEach(c => { if (p[c.key] === 'auto') p[c.key] = c.options[0][0]; });
-        const sig = JSON.stringify([p.currentAge, p.targetAge, p.lifeExpectancy, p.currentRrsp, p.currentTfsa, p.currentNonReg,
-            p.spendAmount, p.returnPost, p.inflationMode, p.homeSaleMode, p.homeSalePrice, p.optimizerMode, q, o]);
-        const run = over => {
-            const key = sig + JSON.stringify(over);
-            if (autoCache.has(key)) return autoCache.get(key);
-            const r = runSimulation(Object.assign({}, p, over), q, o, rules);
-            const m = autoScore(r, Object.assign({}, p, over));
-            autoCache.set(key, m);
-            return m;
-        };
-        let used = 0;
-        const products = fields => {
-            let combos = [{}];
-            fields.forEach(c => {
-                const next = [];
-                combos.forEach(base => c.options.forEach(op => { const o2 = Object.assign({}, base); o2[c.key] = op[0]; next.push(o2); }));
-                combos = next;
-            });
-            return combos;
-        };
-        // Only options that still fund the spending can win; among them the most left after tax, then the least tax.
-        const bestOf = scored => {
-            const funded = scored.filter(x => x.m.short === null);
-            const pool = funded.length ? funded : scored.slice().sort((a, b) => (b.m.short || 999) - (a.m.short || 999)).slice(0, 1);
-            pool.sort((a, b) => (b.m.estate - a.m.estate) || (a.m.tax - b.m.tax));
-            return pool[0];
-        };
-        const picks = [];
-        const live = AUTO_CHOICES.filter(c => onAutoKeys.indexOf(c.key) >= 0);
-        // 1. The three TFSA choices interact, so they are compared together; the two money-source choices next.
-        [[AUTO_CHOICES[0], AUTO_CHOICES[1], AUTO_CHOICES[2]], [AUTO_CHOICES[3], AUTO_CHOICES[4]]].forEach(group => {
-            const g = group.filter(c => onAutoKeys.indexOf(c.key) >= 0);
-            if (!g.length) return;
-            const scored = [];
-            products(g).forEach(over => { if (used < 32) { scored.push({ over: over, m: run(over) }); used++; } });
-            if (!scored.length) return;
-            const win = bestOf(scored);
-            g.forEach(c => { p[c.key] = win.over[c.key]; });
-        });
-        // 2. Polish: no single choice can be improved with everything else as chosen. This is what makes the pick
-        //    honest when one choice changes what another is worth.
-        for (let pass = 0; pass < 2; pass++) {
-            let moved = false;
-            live.forEach(c => {
-                const scored = c.options.map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
-                used += scored.length;
-                const best = bestOf(scored);
-                if (best.value !== p[c.key]) { p[c.key] = best.value; moved = true; }
-            });
-            if (!moved) break;
-        }
-        // 3. The card, read from the plan that will actually run.
-        const finalM = run({});
-        live.forEach(c => {
-            const alts = c.options.filter(op => op[0] !== p[c.key]).map(op => ({ value: op[0], label: op[1], m: run({ [c.key]: op[0] }) }));
-            const bestAlt = alts.length ? alts.slice().sort((a, b) => ((a.m.short === null ? 1 : 0) - (b.m.short === null ? 1 : 0)) || (b.m.estate - a.m.estate))[0] : null;
-            const text = (c.options.find(op => op[0] === p[c.key]) || [null, p[c.key]])[1];
-            picks.push({ key: c.key, label: c.label, value: p[c.key], text: text,
-                gain: bestAlt ? Math.round((finalM.estate - bestAlt.m.estate) * 100) / 100 : 0,
-                funded: finalM.short === null, estate: finalM.estate, short: finalM.short,
-                compared: c.options.length, tied: !!(bestAlt && Math.abs(bestAlt.m.estate - finalM.estate) < 1) });
-        });
-        lastAutoChoices = { picks: picks, runs: used };
-        return p;
-    }
-    let lastAutoChoices = null;
-
-    function autoChoicesHtml(p) {
-        const a = lastAutoChoices;
-        if (!a || !a.picks.length) return '';
-        const esc = t => String(t).replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-        const rows = a.picks.map(k => {
-            const money = v => '$' + Math.round(v).toLocaleString();
-            const why = k.funded
-                ? (k.gain > 0 ? money(k.gain) + ' more left after tax than the next best' : 'the best of the options on your numbers')
-                : 'the option that funds your spending the longest (none of them fully does)';
-            return '<div style="display:flex;justify-content:space-between;gap:12px;border-top:1px solid var(--border);padding:7px 0;">'
-                + '<div><div>' + esc(k.label) + '</div><div class="note-text" style="margin:0;">Chose ' + esc(k.text) + ' — ' + why + '</div></div>'
-                + '<div style="text-align:right;white-space:nowrap;">' + (k.funded && k.gain > 0 ? '<strong>+' + money(k.gain) + '</strong><div class="note-text" style="margin:0;">vs next best</div>' : '<span class="note-text">best available</span>') + '</div></div>';
-        }).join('');
-        return '<div class="results-box" style="margin-bottom:14px;"><div style="font-weight:700;margin-bottom:4px;">Choices the planner made for you</div>'
-            + '<div class="note-text" style="margin:0 0 6px;">You left these on "Let the planner decide", so it tried each option on your own numbers and kept the one that leaves you the most after tax without cutting your yearly spending. Change any of them in Step 2 and the planner will follow your choice.</div>'
-            + rows + '</div>';
-    }
-    window.autoChoicesHtml = autoChoicesHtml;
-
-    function calculateRetirementPlanCore() {
-        const p0raw = hhActiveProfile || getProfileData();
-        const taxRules = getTaxRules();
-        saveProfileProgress();
-
-        const __ch = hhChooseAges(p0raw, taxRules);
-        let chosenQppAge = __ch.q, chosenOasAge = __ch.o, optimizationMessage = __ch.msg;
-        // "Let the planner decide" choices are settled first, on the ages just chosen, so everything below reads one profile.
-        const p0 = autoResolveChoices(p0raw, chosenQppAge, chosenOasAge, taxRules);
-        // v39: the planner tests the RRIF conversion strategies itself, then runs the recommended one (or the one the person picked) as the forecast.
-        const rrifRec = rrifRecommendCompute(p0, chosenQppAge, chosenOasAge, taxRules);
-        lastRrifRec = rrifRec;
-        const p = (rrifRec && rrifRec.eligible && rrifRec.specs[rrifRec.active]) ? Object.assign({}, p0, { __rrifStrat: rrifRec.specs[rrifRec.active] }) : p0;
-
-        // v39-fix1: the run that becomes the main forecast shares the market draw the strategy rows used (same seed: the saved one with Repeatable on, a fresh one per calculation with it off).
-        const rrifSeed = (rrifRec && rrifRec.eligible && rrifRec.seed !== null && rrifRec.seed !== undefined) ? rrifRec.seed : null;
-        const rrifMainIllus = !!(rrifRec && rrifRec.eligible && rrifRec.scenario === 'illus');

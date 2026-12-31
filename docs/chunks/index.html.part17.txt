@@ -1,4 +1,177 @@
-[index.html lines 5122-5526; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4994-5377; generated piece: copy FIND text from here; the change file names index.html]
+    function saveScenario() { saveWithChoice(saveScenarioNow); }
+    function saveScenarioNow() {
+        saveProfileAndResultsNow();
+        if (!cloudOn()) return;
+        const cur = getAllProfiles()[justSavedId];
+        if (!cur) return;
+        window.awrSyncPlan(cur).then(function (r) {
+            if (r === 'ok') showSaveBadge('Saved on this device and in the cloud');
+            else if (r === 'fail') showSaveBadge('Saved on this device. Could not reach the cloud, try Sync to cloud later');
+            /* locked: the passphrase panel opened; the device copy is already saved */
+            updateCloudNote();
+        });
+    }
+    function updateCloudNote() {
+        const n = document.getElementById('cloudSaveNote'); if (!n) return;
+        n.textContent = cloudAvailable() ? (cloudOn() ? 'Cloud copy is on: each save also updates your cloud copy.' : 'Saved on this device only. You can turn on a cloud copy from Load scenario in the menu.') : '';
+    }
+    // Every saved scenario goes to the cloud when the copy is turned on.
+    function syncAllToCloud() {
+        const all = getAllProfiles(), ids = Object.keys(all).filter(k => all[k].savedExplicitly);
+        ids.reduce((p, k) => p.then(r => (r === 'locked' || r === 'fail') ? r : window.awrSyncPlan(all[k])), Promise.resolve('ok')).then(function (r) {
+            if (r === 'ok') showSaveBadge('Cloud copy is on: your saved scenarios are in the cloud');
+            else if (r === 'fail') showSaveBadge('Could not reach the cloud. It will sync on your next save');
+            renderProfileManager();
+        });
+    }
+    // A scenario that exists only in the cloud (saved on another device) is copied to this device, then loaded.
+    window.planAdopt = function (p) {
+        const all = getAllProfiles(); p.savedExplicitly = true; all[p.id] = p; putAllProfiles(all);
+        if (window.planCloudMark) window.planCloudMark(p);
+    };
+    function renderCloudBox() {
+        const box = document.getElementById('cloudBox'); if (!box) return;
+        updateCloudNote();
+        if (!cloudAvailable()) { box.innerHTML = ''; return; }
+        const on = cloudOn();
+        box.innerHTML = '<div class="ai-card"><label style="display:flex; gap:10px; align-items:flex-start; font-weight:600;"><input type="checkbox" id="cloudToggle" style="margin-top:4px;"' + (on ? ' checked' : '') + '><span>Also keep a copy in the cloud (to use on other devices)</span></label>' +
+            '<p class="note-text" style="margin:6px 0;">Optional. Every save goes to this device first. With this on, each save also updates an encrypted cloud copy.</p>' +
+            '<button type="button" class="secondary" id="awr-cloud-manage">Manage cloud copies</button><div id="cloudOnly"></div></div>';
+        document.getElementById('cloudToggle').onchange = function () {
+            try { localStorage.setItem(CLOUD_KEY, this.checked ? '1' : '0'); } catch (e) { /* ignore */ }
+            if (this.checked) syncAllToCloud(); else renderProfileManager();
+        };
+        document.getElementById('awr-cloud-manage').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
+        if (!window.awrCloudRows) return;
+        (on || !window.awrCloudCount ? Promise.resolve(1) : window.awrCloudCount()).then(function (n) { return n > 0 ? window.awrCloudRows() : []; }).then(function (rows) {
+            const o = document.getElementById('cloudOnly'); if (!o) return;
+            if (rows === null) {
+                o.innerHTML = '<p class="note-text" style="margin:8px 0 4px;">Unlock your cloud copies to see scenarios saved on other devices.</p><button type="button" id="cloudUnlock">Unlock cloud copies</button>';
+                document.getElementById('cloudUnlock').onclick = function () { if (window.awrOpenCloud) window.awrOpenCloud(); };
+                return;
+            }
+            const local = getAllProfiles(), only = rows.filter(r => r.p && r.p.id && !local[r.p.id]);
+            if (!only.length) return;
+            const h = document.createElement('p'); h.style.cssText = 'font-weight:600; margin:10px 0 4px;'; h.textContent = 'Only in the cloud'; o.appendChild(h);
+            only.forEach(function (r) {
+                const row = document.createElement('div'); row.style.cssText = 'display:flex; gap:8px; align-items:center; justify-content:space-between; margin:6px 0;';
+                const nm = document.createElement('strong'); nm.textContent = r.p.name || 'Unnamed scenario';
+                const bt = document.createElement('button'); bt.type = 'button'; bt.textContent = 'Download and load'; bt.style.cssText = 'padding:6px 12px; font-size:12px;';
+                bt.onclick = function () { window.planAdopt(r.p); loadSpecificProfile(r.p.id); };
+                row.appendChild(nm); row.appendChild(bt); o.appendChild(row);
+            });
+        });
+    }
+
+    // After a calculation the results on screen are new, so refresh the ones stored with the profile.
+    function syncSavedResults() {
+        try {
+            const cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null');
+            const r = resultsSummary();
+            if (cur && cur.id && r) {
+                cur.results = r;
+                localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(cur));
+                const all = getAllProfiles();
+                if (all[cur.id] && !cur.dirty) { all[cur.id].results = r; putAllProfiles(all); }
+            }
+        } catch (e) { /* the status line below still tells the truth about what is stored */ }
+        updateSaveStatus();
+    }
+
+    function updateSaveStatus() {
+        const el = document.getElementById('saveResultsStatus');
+        if (!el) return;
+        updateCloudNote();
+        const nameBox = document.getElementById('resultsProfileName');
+        if (nameBox && document.activeElement !== nameBox) nameBox.value = document.getElementById('profileName').value || '';
+        let cur = null;
+        try { cur = JSON.parse(localStorage.getItem('csl_retire_profile_v2026') || 'null'); } catch (e) { /* treated as not saved */ }
+        if (!cur) { el.style.color = '#64748b'; el.textContent = 'Not saved yet.'; return; }
+        const label = cur.name ? '“' + cur.name + '”' : 'this scenario';
+        if (cur.savedExplicitly && cur.dirty) {
+            el.style.color = '#a16207';
+            el.textContent = 'You changed “' + (((getAllProfiles()[cur.id] || {}).name) || cur.name || 'this scenario') + '” but have not saved the changes. Tap "Save scenario" to keep them (you can overwrite it or save a new scenario).';
+            return;
+        }
+        if (cur.savedExplicitly) {
+            el.style.color = '#166534';
+            el.textContent = '✓ Saved by you: ' + label + ' — ' + new Date(cur.explicitSavedMs || Date.now()).toLocaleString() +
+                '. Your profile setup and these results are under "Manage Saved Profiles".';
+        } else {
+            el.style.color = '#a16207';
+            el.textContent = 'Auto-saved as a draft (' + (cur.timestamp || '') + '). Tap "Save scenario" to keep it' + (cur.name ? '' : ' — add a name above first if you like') + '.';
+        }
+    }
+
+    function showSaveBadge(msg) {
+        const badge = document.getElementById('saveBadge');
+        badge.innerText = "✓ " + msg;
+        badge.style.display = 'block';
+        setTimeout(() => { badge.style.display = 'none'; }, 3000);
+    }
+
+    // ---- Saved Profiles Manager: names, rename, delete -------------------
+    // Delete uses an inline two-tap confirmation (not window.confirm, which
+    // some iPhone browsers/web views silently block). Deleting also clears
+    // the "currently loaded" pointer if it was that profile, so the next
+    // Calculate can't quietly re-create it.
+    let pendingDeleteId = null;
+    let renamingId = null;
+
+    function escHtml(t) {
+        return String(t).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function getAllProfiles() {
+        try { return JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}'); } catch (e) { return {}; }
+    }
+    function putAllProfiles(all) {
+        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(all));
+    }
+
+    // ---- Device vs cloud status per scenario --------------------------------
+    // The cloud copy is encrypted, so this page cannot read it. Instead it remembers a fingerprint of
+    // each scenario at the moment it was last saved to the cloud FROM THIS DEVICE and compares it.
+    let justSavedId = null;
+    const SYNC_KEY = 'csl_all_profiles_v2026_cloudsync';
+    function planSig(p) {
+        const c = Object.assign({}, p);
+        ['timestamp', 'timestampMs', 'explicitSavedMs', 'savedExplicitly', 'results', 'savedStep', 'dirty', 'balFc'].forEach(k => delete c[k]);
+        const norm = v => Array.isArray(v) ? v.map(norm) : (v && typeof v === 'object') ? Object.keys(v).sort().reduce((o, k) => (o[k] = norm(v[k]), o), {}) : v;
+        const str = JSON.stringify(norm(c));
+        let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0;
+        return String(h) + ':' + str.length;
+    }
+    function getSyncMap() { try { return JSON.parse(localStorage.getItem(SYNC_KEY) || '{}'); } catch (e) { return {}; } }
+    window.planCloudMark = function (p) {
+        try { const m = getSyncMap(); m[p.id] = planSig(p); localStorage.setItem(SYNC_KEY, JSON.stringify(m)); } catch (e) { /* status just stays unknown */ }
+    };
+    // For the cloud list: how does this device's copy of the same scenario compare with the cloud one?
+    window.planDeviceState = function (cloudP) {
+        const dv = cloudP && getAllProfiles()[cloudP.id];
+        if (!dv) return 'none';
+        return planSig(dv) === planSig(cloudP) ? 'same' : 'diff';
+    };
+
+    function renderProfileManager() {
+        renderCloudBox();
+        const container = document.getElementById('profileListContainer');
+        const allProfiles = getAllProfiles();
+        const keys = Object.keys(allProfiles).sort((a, b) => (allProfiles[b].timestampMs || 0) - (allProfiles[a].timestampMs || 0));
+
+        if (keys.length === 0) {
+            container.innerHTML = '<p>No saved profiles archived yet.</p>';
+            return;
+        }
+        let html = '';
+        const syncMap = getSyncMap();
+        let latestId = null, latestMs = 0;
+        keys.forEach(k => { const p = allProfiles[k]; if (p.savedExplicitly && (p.explicitSavedMs || 0) > latestMs) { latestMs = p.explicitSavedMs; latestId = k; } });
+        keys.forEach((k, i) => {
+            const p = allProfiles[k];
+            const isJust = justSavedId === k, isLatest = isJust || (k === latestId && Date.now() - latestMs < 24 * 3600 * 1000);
+            const sync = !syncMap[k] ? 'none' : (syncMap[k] === planSig(p) ? 'same' : 'diff');
+            const btn = 'padding:6px 12px; font-size:12px;';
             const syncBtn = (sync === 'same' || !cloudOn()) ? '' : `<button type="button" style="${btn}" data-act="sync" data-id="${escHtml(k)}">Sync to cloud</button>`;
             const syncHtml = !cloudOn() ? '' : sync === 'same' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#dcfce7; color:#166534; font-size:12px; font-weight:600;">☁ Same on this device and in the cloud</span>'
                 : sync === 'diff' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#ffedd5; color:#9a3412; font-size:12px; font-weight:600;">⚠ Newer on this device than in the cloud</span>'
@@ -210,197 +383,3 @@
         if (ageNow < startAge) return 0;
         let base = monthlyAmt * 12;
         // QPP can start between 60 and 72 (since 2024): -0.6%/month before 65, +0.7%/month after (58.8% at 72).
-        let diffMonths = (Math.max(60, Math.min(72, startAge)) - 65) * 12;
-        let mult = 1;
-        if (startAge < 65) mult = 1 + diffMonths * 0.006;
-        else if (startAge > 65) mult = 1 + diffMonths * 0.007;
-        return base * mult;
-    }
-
-    function oasAmt(monthlyAmt, startAge, ageNow) {
-        if (ageNow < startAge) return 0;
-        let base = monthlyAmt * 12;
-        // OAS can be deferred to 70 at most (36% max increase, 0.6%/month).
-        let diffMonths = (Math.min(70, startAge) - 65) * 12;
-        let mult = 1;
-        if (startAge > 65) mult = 1 + diffMonths * 0.006;
-        // Permanent 10% increase to OAS pension at age 75 and over (since July 2022).
-        if (ageNow >= 75) mult *= 1.10;
-        return base * mult;
-    }
-
-    // ============================================================
-    // INFLATION: spending is entered in TODAY'S dollars and grows with
-    // inflation each year so purchasing power stays constant. Modes:
-    //   none   = today's dollars, no inflation (legacy behaviour)
-    //   boc    = long-run rate (Bank of Canada 2% target; also the CPP and
-    //            QPP actuaries' ultimate assumption) every year
-    //   path   = near-term CPI path from the government actuaries (e.g.
-    //            2.1% next year) then the long-run rate
-    //   custom = your own fixed %
-    // Rates live in the Tax & Benefit Rules (inflationLongRunRate,
-    // inflationNearTermPath) so the AI update prompt can refresh them.
-    // ============================================================
-    function inflationRateForYear(p, k, rules) {
-        const mode = p.inflationMode || 'none';
-        if (mode === 'none' || k < 1) return 0;
-        const r = rules || getDefaultTaxRules();
-        const longRun = (typeof r.inflationLongRunRate === 'number') ? r.inflationLongRunRate : 0.02;
-        if (mode === 'custom') return (parseFloat(p.inflationPct) || 0) / 100;
-        if (mode === 'path') {
-            const path = Array.isArray(r.inflationNearTermPath) ? r.inflationNearTermPath : [];
-            return (k - 1 < path.length) ? path[k - 1] : longRun;
-        }
-        return longRun; // 'boc'
-    }
-    function inflationIndex(p, k, rules) {
-        let idx = 1;
-        for (let j = 1; j <= k; j++) idx *= (1 + inflationRateForYear(p, j, rules));
-        return idx;
-    }
-    // Index today's dollar tax parameters forward. Canada indexes brackets,
-    // credits and thresholds to inflation. NOT indexed: the $2,000 federal
-    // pension income amount and the withholding-tax dollar thresholds.
-    function scaleTaxRules(rules, f) {
-        if (!f || f === 1) return rules;
-        const r = Object.assign({}, rules);
-        ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedAgeAmountMax', 'fedAgeAmountThreshold',
-         'qcBpa', 'oasClawbackThreshold', 'qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold',
-         'qcExtraCreditsAnnual'].forEach(k => { if (typeof r[k] === 'number') r[k] = r[k] * f; });
-        const sb = (arr) => (arr || []).map(b => ({ upTo: (b.upTo === null || b.upTo === undefined || !isFinite(b.upTo)) ? b.upTo : b.upTo * f, rate: b.rate }));
-        r.fedBrackets = sb(rules.fedBrackets);
-        r.qcBrackets = sb(rules.qcBrackets);
-        return r;
-    }
-    const MONEY_FIELDS = ['lifHeldDraw', 'lifHeldBal', 'oHeld', 'lockMinHeld', 'lockMinOther', 'lockMinRlif', 'lockMinBell', 'bellAfterTax', 'bellIncCap', 'rlifAcctBal', 'rlifAcctDraw', 'liraOnlyDraw', 'oRlifAcct', 'rlifToRrsp', 'rlifToRrif', 'rlifMin', 'lifMin', 'splitAdj', 'rrspDraw', 'simRrsp', 'rrifConvThisYear', 'rrifDraw', 'simRrifPart', 'rrifMin', 'rrspOnlyDraw', 'simRrspOnly', 'oRrspOnly', 'oRrif', 'pensionCredFed', 'pensionCredMissed', 'whtRrif', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
-        'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
-        'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
-
-    // ============================================================
-    // WITHDRAWAL PURPOSES — what each account's withdrawal was FOR.
-    // Pure attribution: it splits amounts the simulation has already
-    // decided, so it cannot change any draw, tax, balance or outcome.
-    //
-    //   income   regular living costs (after QPP/OAS/pensions)
-    //   event    a named life event (shown by name)
-    //   tax      extra drawn so after-tax cash still reaches the target —
-    //            earmark it for the tax bill
-    //   transfer money that left the account without being spent: the
-    //            planned melt-down, TFSA top-ups, or a forced RRIF/LIF
-    //            minimum above what was needed (reinvested)
-    //
-    // Each account's draw is split into pieces by the step that drew it, so
-    // the four purposes always add back to that account's draw exactly.
-    // ============================================================
-    const PURPOSE_ACCOUNTS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
-    function attributeWithdrawalPurposes(c) {
-        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
-        const acct = {};
-        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
-        // c.draws.rrsp is the whole RRSP / RRIF withdrawal and c.draws.rrif the RRIF part of it (drawn first).
-        const dRrif = Math.max(0, c.draws.rrif || 0);
-        const draw = k => k === 'rrsp' ? Math.max(0, (c.draws.rrsp || 0) - dRrif) : (k === 'rrif' ? dRrif : Math.max(0, c.draws[k] || 0));
-        const drawAll = Math.max(0, c.draws.rrsp || 0);
-
-        // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
-        // the draw that was sized to meet spending, and whatever the minimum forced on top.
-        ['rrsp', 'rlif', 'lira'].forEach(k => {
-            const a = acct[k], d = k === 'rrsp' ? drawAll : draw(k);
-            a.refill = Math.min(d, c.refill[k] || 0);
-            a.melt = Math.min(d - a.refill, c.melt[k] || 0);
-            const base = d - a.refill - a.melt;
-            a.need = Math.min(base, c.need[k] || 0);
-            a.forced = base - a.need;
-        });
-        {   // Split the whole RRSP / RRIF withdrawal: the yearly minimum belongs to the RRIF; the rest is shared in proportion to what each part gave.
-            const all = acct.rrsp, forcedR = Math.min(all.forced, dRrif), restR = dRrif - forcedR, base = drawAll - all.forced;
-            const fr = base > 0 ? Math.min(1, restR / base) : 0, r = acct.rrif, pl = z();
-            ['refill', 'melt', 'need'].forEach(f => { r[f] = all[f] * fr; pl[f] = all[f] * (1 - fr); });
-            r.forced = forcedR; pl.forced = all.forced - forcedR;
-            acct.rrif = r; acct.rrsp = pl;
-        }
-        acct.ftq.need = draw('ftq');
-        {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
-            const a = acct.nonReg, d = draw('nonReg');
-            a.event = Math.min(d, c.eventNonReg || 0);
-            a.refill = Math.min(d - a.event, c.refillNonReg || 0);
-            a.gap = Math.min(d - a.event - a.refill, c.gapNonReg || 0);
-            a.need = d - a.event - a.refill - a.gap;
-        }
-        {   // TFSA: the event draw, then the after-tax gap-fill.
-            const a = acct.tfsa, d = draw('tfsa');
-            a.event = Math.min(d, c.eventTfsa || 0);
-            a.gap = d - a.event;
-        }
-
-        // Spending-sized draws: living costs first, the registered part of an event after.
-        const order = ['rrif', 'rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
-        const needTotal = order.reduce((t, k) => t + acct[k].need, 0);
-        const eventFromNeed = Math.min(needTotal, Math.max(0, c.eventRegisteredNeed || 0));
-        let incomeLeft = needTotal - eventFromNeed;
-        order.forEach(k => {
-            const inc = Math.min(acct[k].need, incomeLeft);
-            incomeLeft -= inc;
-            acct[k].income = inc;
-            acct[k].eventNeed = acct[k].need - inc;
-        });
-
-        // The tax bill is paid from cash beyond spending, so cash beyond spending is "tax" until
-        // the bill is covered, in this order: pension income above everyday spending, the gap-fill
-        // draws, forced minimums, the planned melt-down, then TFSA top-ups. Only what is left
-        // after the tax bill genuinely left the account without being spent — that is the
-        // transfer. A gap-fill draw larger than the tax went to living costs (an account ran
-        // short), so that remainder is income, not tax.
-        const taxBill = Math.max(0, c.tax || 0);
-        let taxLeft = Math.max(0, taxBill - Math.max(0, c.pensionExcess || 0));
-        const sumOf = f => PURPOSE_ACCOUNTS.reduce((t, k) => t + acct[k][f], 0);
-        const gapTotal = acct.nonReg.gap + acct.tfsa.gap;
-        const gapToTax = Math.min(gapTotal, taxLeft);
-        taxLeft -= gapToTax;
-        const forcedTotal = sumOf('forced');
-        const forcedToTax = Math.min(forcedTotal, taxLeft);
-        taxLeft -= forcedToTax;
-        const meltTotal = sumOf('melt');
-        const meltToTax = Math.min(meltTotal, taxLeft);
-        taxLeft -= meltToTax;
-        const refillTotal = sumOf('refill');
-        const refillToTax = Math.min(refillTotal, taxLeft);
-
-        const dest = [];
-        if ((c.reinvestToTfsa || 0) > 0.5) dest.push('TFSA');
-        if ((c.reinvestToNonReg || 0) > 0.5) dest.push('Non-reg');
-        const out = {};
-        PURPOSE_ACCOUNTS.forEach(k => {
-            const a = acct[k];
-            const share = (mine, total, used) => (total > 0 ? mine * used / total : 0);
-            const gapTax = share(a.gap, gapTotal, gapToTax);
-            const forcedTax = share(a.forced, forcedTotal, forcedToTax);
-            const meltTax = share(a.melt, meltTotal, meltToTax);
-            const refillTax = share(a.refill, refillTotal, refillToTax);
-            const forcedSurplus = a.forced - forcedTax, meltLeft = a.melt - meltTax, refillLeft = a.refill - refillTax;
-            const o = {
-                income: a.income + (a.gap - gapTax),
-                event: a.event + a.eventNeed,
-                tax: gapTax + forcedTax + meltTax + refillTax,
-                transfer: forcedSurplus + meltLeft + refillLeft,
-                tags: [],
-                taxTags: []
-            };
-            if (meltLeft > 0.5) o.tags.push('melt-down');
-            if (refillLeft > 0.5) o.tags.push('→ TFSA');
-            if (forcedSurplus > 0.5) o.tags.push(dest.length ? 'surplus → ' + dest.join(' / ') : 'above spending need');
-            if (meltTax > 0.5) o.taxTags.push('tax on melt-down');
-            // Guard: whatever float dust is left goes where it belongs by construction, and the
-            // four always add back to the draw.
-            Object.keys(o).forEach(f => { if (typeof o[f] === 'number' && o[f] < 0 && o[f] > -1e-6) o[f] = 0; });
-            const sum = o.income + o.event + o.tax + o.transfer, d = draw(k);
-            if (Math.abs(sum - d) > 1e-6) o.income += d - sum;
-            out[k] = o;
-        });
-        const eventTotal = PURPOSE_ACCOUNTS.reduce((t, k) => t + out[k].event, 0);
-        out.eventNames = eventTotal > 0.5 ? (c.eventNames || []).slice() : [];
-        out.rlifUnlock = c.rlifUnlock || 0;
-        out.reinvestToTfsa = c.reinvestToTfsa || 0;
-        out.reinvestToNonReg = c.reinvestToNonReg || 0;
-        return out;
-    }

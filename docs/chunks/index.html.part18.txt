@@ -1,4 +1,198 @@
-[index.html lines 5527-5835; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5378-5774; generated piece: copy FIND text from here; the change file names index.html]
+        let diffMonths = (Math.max(60, Math.min(72, startAge)) - 65) * 12;
+        let mult = 1;
+        if (startAge < 65) mult = 1 + diffMonths * 0.006;
+        else if (startAge > 65) mult = 1 + diffMonths * 0.007;
+        return base * mult;
+    }
+
+    function oasAmt(monthlyAmt, startAge, ageNow) {
+        if (ageNow < startAge) return 0;
+        let base = monthlyAmt * 12;
+        // OAS can be deferred to 70 at most (36% max increase, 0.6%/month).
+        let diffMonths = (Math.min(70, startAge) - 65) * 12;
+        let mult = 1;
+        if (startAge > 65) mult = 1 + diffMonths * 0.006;
+        // Permanent 10% increase to OAS pension at age 75 and over (since July 2022).
+        if (ageNow >= 75) mult *= 1.10;
+        return base * mult;
+    }
+
+    // ============================================================
+    // INFLATION: spending is entered in TODAY'S dollars and grows with
+    // inflation each year so purchasing power stays constant. Modes:
+    //   none   = today's dollars, no inflation (legacy behaviour)
+    //   boc    = long-run rate (Bank of Canada 2% target; also the CPP and
+    //            QPP actuaries' ultimate assumption) every year
+    //   path   = near-term CPI path from the government actuaries (e.g.
+    //            2.1% next year) then the long-run rate
+    //   custom = your own fixed %
+    // Rates live in the Tax & Benefit Rules (inflationLongRunRate,
+    // inflationNearTermPath) so the AI update prompt can refresh them.
+    // ============================================================
+    function inflationRateForYear(p, k, rules) {
+        const mode = p.inflationMode || 'none';
+        if (mode === 'none' || k < 1) return 0;
+        const r = rules || getDefaultTaxRules();
+        const longRun = (typeof r.inflationLongRunRate === 'number') ? r.inflationLongRunRate : 0.02;
+        if (mode === 'custom') return (parseFloat(p.inflationPct) || 0) / 100;
+        if (mode === 'path') {
+            const path = Array.isArray(r.inflationNearTermPath) ? r.inflationNearTermPath : [];
+            return (k - 1 < path.length) ? path[k - 1] : longRun;
+        }
+        return longRun; // 'boc'
+    }
+    function inflationIndex(p, k, rules) {
+        let idx = 1;
+        for (let j = 1; j <= k; j++) idx *= (1 + inflationRateForYear(p, j, rules));
+        return idx;
+    }
+    // Index today's dollar tax parameters forward. Canada indexes brackets,
+    // credits and thresholds to inflation. NOT indexed: the $2,000 federal
+    // pension income amount and the withholding-tax dollar thresholds.
+    function scaleTaxRules(rules, f) {
+        if (!f || f === 1) return rules;
+        const r = Object.assign({}, rules);
+        ['fedBpaFull', 'fedBpaReduced', 'fedBpaPhaseStart', 'fedBpaPhaseEnd', 'fedAgeAmountMax', 'fedAgeAmountThreshold',
+         'qcBpa', 'oasClawbackThreshold', 'qcAgeAmount', 'qcRetirementIncomeAmount', 'qcAloneAmount', 'qcSeniorReductionThreshold',
+         'qcExtraCreditsAnnual'].forEach(k => { if (typeof r[k] === 'number') r[k] = r[k] * f; });
+        const sb = (arr) => (arr || []).map(b => ({ upTo: (b.upTo === null || b.upTo === undefined || !isFinite(b.upTo)) ? b.upTo : b.upTo * f, rate: b.rate }));
+        r.fedBrackets = sb(rules.fedBrackets);
+        r.qcBrackets = sb(rules.qcBrackets);
+        return r;
+    }
+    const MONEY_FIELDS = ['lifHeldDraw', 'lifHeldBal', 'oHeld', 'lockMinHeld', 'lockMinOther', 'lockMinRlif', 'lockMinBell', 'bellAfterTax', 'bellIncCap', 'rlifAcctBal', 'rlifAcctDraw', 'liraOnlyDraw', 'oRlifAcct', 'rlifToRrsp', 'rlifToRrif', 'rlifMin', 'lifMin', 'splitAdj', 'rrspDraw', 'simRrsp', 'rrifConvThisYear', 'rrifDraw', 'simRrifPart', 'rrifMin', 'rrspOnlyDraw', 'simRrspOnly', 'oRrspOnly', 'oRrif', 'pensionCredFed', 'pensionCredMissed', 'whtRrif', 'liraDraw', 'simLira', 'homeSaleNet', 'homeSaleTfsa', 'homeSaleNon', 'nonRegDraw', 'simNonReg', 'ftqDraw', 'simFtq', 'tfsaDraw', 'simTfsa',
+        'rlifTransferThisYear', 'oRrsp', 'oRlif', 'oLira', 'oBell', 'oNon', 'oFtq', 'oTfsa', 'ulBellBefore', 'ulOtherBefore', 'ulFromBell', 'ulFromOther', 'rlifUnlockedDraw', 'simRlifUnlocked', 'qppInc', 'oasIncGross', 'oasIncNet', 'pensionInc', 'otherInc', 'bellDraw', 'simBellBal', 'clawback', 'taxPaid',
+        'withholdingTax', 'whtRrsp', 'whtRlif', 'whtLira', 'whtFtq', 'actualNetTakeHome', 'reinvested', 'nonRegYieldIncome', 'extraRegWithdrawal', 'eventTotalThisYear', 'targetSpend', 'tfsaContribution', 'tfsaAnnualLimit', 'tfsaRoomLeft', 'nonRegCostBase'];
+
+    // ============================================================
+    // WITHDRAWAL PURPOSES — what each account's withdrawal was FOR.
+    // Pure attribution: it splits amounts the simulation has already
+    // decided, so it cannot change any draw, tax, balance or outcome.
+    //
+    //   income   regular living costs (after QPP/OAS/pensions)
+    //   event    a named life event (shown by name)
+    //   tax      extra drawn so after-tax cash still reaches the target —
+    //            earmark it for the tax bill
+    //   transfer money that left the account without being spent: the
+    //            planned melt-down, TFSA top-ups, or a forced RRIF/LIF
+    //            minimum above what was needed (reinvested)
+    //
+    // Each account's draw is split into pieces by the step that drew it, so
+    // the four purposes always add back to that account's draw exactly.
+    // ============================================================
+    const PURPOSE_ACCOUNTS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+    function attributeWithdrawalPurposes(c) {
+        const z = () => ({ need: 0, forced: 0, melt: 0, refill: 0, gap: 0, event: 0, income: 0, eventNeed: 0 });
+        const acct = {};
+        PURPOSE_ACCOUNTS.forEach(k => { acct[k] = z(); });
+        // c.draws.rrsp is the whole RRSP / RRIF withdrawal and c.draws.rrif the RRIF part of it (drawn first).
+        const dRrif = Math.max(0, c.draws.rrif || 0);
+        const draw = k => k === 'rrsp' ? Math.max(0, (c.draws.rrsp || 0) - dRrif) : (k === 'rrif' ? dRrif : Math.max(0, c.draws[k] || 0));
+        const drawAll = Math.max(0, c.draws.rrsp || 0);
+
+        // Registered accounts, peeled in order: TFSA-refill extras, planned melt-down,
+        // the draw that was sized to meet spending, and whatever the minimum forced on top.
+        ['rrsp', 'rlif', 'lira'].forEach(k => {
+            const a = acct[k], d = k === 'rrsp' ? drawAll : draw(k);
+            a.refill = Math.min(d, c.refill[k] || 0);
+            a.melt = Math.min(d - a.refill, c.melt[k] || 0);
+            const base = d - a.refill - a.melt;
+            a.need = Math.min(base, c.need[k] || 0);
+            a.forced = base - a.need;
+        });
+        {   // Split the whole RRSP / RRIF withdrawal: the yearly minimum belongs to the RRIF; the rest is shared in proportion to what each part gave.
+            const all = acct.rrsp, forcedR = Math.min(all.forced, dRrif), restR = dRrif - forcedR, base = drawAll - all.forced;
+            const fr = base > 0 ? Math.min(1, restR / base) : 0, r = acct.rrif, pl = z();
+            ['refill', 'melt', 'need'].forEach(f => { r[f] = all[f] * fr; pl[f] = all[f] * (1 - fr); });
+            r.forced = forcedR; pl.forced = all.forced - forcedR;
+            acct.rrif = r; acct.rrsp = pl;
+        }
+        acct.ftq.need = draw('ftq');
+        {   // Non-registered: event draw, TFSA-refill sales, tax gap-fill, then the regular need.
+            const a = acct.nonReg, d = draw('nonReg');
+            a.event = Math.min(d, c.eventNonReg || 0);
+            a.refill = Math.min(d - a.event, c.refillNonReg || 0);
+            a.gap = Math.min(d - a.event - a.refill, c.gapNonReg || 0);
+            a.need = d - a.event - a.refill - a.gap;
+        }
+        {   // TFSA: the event draw, then the after-tax gap-fill.
+            const a = acct.tfsa, d = draw('tfsa');
+            a.event = Math.min(d, c.eventTfsa || 0);
+            a.gap = d - a.event;
+        }
+
+        // Spending-sized draws: living costs first, the registered part of an event after.
+        const order = ['rrif', 'rrsp', 'rlif', 'lira', 'nonReg', 'ftq'];
+        const needTotal = order.reduce((t, k) => t + acct[k].need, 0);
+        const eventFromNeed = Math.min(needTotal, Math.max(0, c.eventRegisteredNeed || 0));
+        let incomeLeft = needTotal - eventFromNeed;
+        order.forEach(k => {
+            const inc = Math.min(acct[k].need, incomeLeft);
+            incomeLeft -= inc;
+            acct[k].income = inc;
+            acct[k].eventNeed = acct[k].need - inc;
+        });
+
+        // The tax bill is paid from cash beyond spending, so cash beyond spending is "tax" until
+        // the bill is covered, in this order: pension income above everyday spending, the gap-fill
+        // draws, forced minimums, the planned melt-down, then TFSA top-ups. Only what is left
+        // after the tax bill genuinely left the account without being spent — that is the
+        // transfer. A gap-fill draw larger than the tax went to living costs (an account ran
+        // short), so that remainder is income, not tax.
+        const taxBill = Math.max(0, c.tax || 0);
+        let taxLeft = Math.max(0, taxBill - Math.max(0, c.pensionExcess || 0));
+        const sumOf = f => PURPOSE_ACCOUNTS.reduce((t, k) => t + acct[k][f], 0);
+        const gapTotal = acct.nonReg.gap + acct.tfsa.gap;
+        const gapToTax = Math.min(gapTotal, taxLeft);
+        taxLeft -= gapToTax;
+        const forcedTotal = sumOf('forced');
+        const forcedToTax = Math.min(forcedTotal, taxLeft);
+        taxLeft -= forcedToTax;
+        const meltTotal = sumOf('melt');
+        const meltToTax = Math.min(meltTotal, taxLeft);
+        taxLeft -= meltToTax;
+        const refillTotal = sumOf('refill');
+        const refillToTax = Math.min(refillTotal, taxLeft);
+
+        const dest = [];
+        if ((c.reinvestToTfsa || 0) > 0.5) dest.push('TFSA');
+        if ((c.reinvestToNonReg || 0) > 0.5) dest.push('Non-reg');
+        const out = {};
+        PURPOSE_ACCOUNTS.forEach(k => {
+            const a = acct[k];
+            const share = (mine, total, used) => (total > 0 ? mine * used / total : 0);
+            const gapTax = share(a.gap, gapTotal, gapToTax);
+            const forcedTax = share(a.forced, forcedTotal, forcedToTax);
+            const meltTax = share(a.melt, meltTotal, meltToTax);
+            const refillTax = share(a.refill, refillTotal, refillToTax);
+            const forcedSurplus = a.forced - forcedTax, meltLeft = a.melt - meltTax, refillLeft = a.refill - refillTax;
+            const o = {
+                income: a.income + (a.gap - gapTax),
+                event: a.event + a.eventNeed,
+                tax: gapTax + forcedTax + meltTax + refillTax,
+                transfer: forcedSurplus + meltLeft + refillLeft,
+                tags: [],
+                taxTags: []
+            };
+            if (meltLeft > 0.5) o.tags.push('melt-down');
+            if (refillLeft > 0.5) o.tags.push('→ TFSA');
+            if (forcedSurplus > 0.5) o.tags.push(dest.length ? 'surplus → ' + dest.join(' / ') : 'above spending need');
+            if (meltTax > 0.5) o.taxTags.push('tax on melt-down');
+            // Guard: whatever float dust is left goes where it belongs by construction, and the
+            // four always add back to the draw.
+            Object.keys(o).forEach(f => { if (typeof o[f] === 'number' && o[f] < 0 && o[f] > -1e-6) o[f] = 0; });
+            const sum = o.income + o.event + o.tax + o.transfer, d = draw(k);
+            if (Math.abs(sum - d) > 1e-6) o.income += d - sum;
+            out[k] = o;
+        });
+        const eventTotal = PURPOSE_ACCOUNTS.reduce((t, k) => t + out[k].event, 0);
+        out.eventNames = eventTotal > 0.5 ? (c.eventNames || []).slice() : [];
+        out.rlifUnlock = c.rlifUnlock || 0;
+        out.reinvestToTfsa = c.reinvestToTfsa || 0;
+        out.reinvestToNonReg = c.reinvestToNonReg || 0;
+        return out;
+    }
 
     // Round parts to whole dollars so they add to the (rounded) total shown for the cell.
     function roundToTotal(values, total) {
@@ -202,109 +396,3 @@
                 conv = Math.max(0, conv);
                 const openedNow = conv > 0 && !preRrifExists;
                 if (conv > 0) { pRrspOnly -= conv; pRrif += conv; preRrifExists = true; opened = openedNow; }
-                const otherAgeA = (p.calcMode === 'couple' && p.spouseAge > 0) ? p.spouseAge + i : (p.hhOtherAge > 0 ? p.hhOtherAge + i : null);
-                const factor = rrifMinFactor(ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on'), rulesA);
-                const zeroYear = opened || (p.rrifOpenYear > 0 && p.rrifOpenYear === calYear);
-                const wd = Math.min(pRrif, ACCT_RULES.rrifMinimumDue(startRrif, factor, zeroYear));
-                let incTax = 0, incClaw = 0;
-                if (opened) pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Open RRIF', source: 'RRSP', dest: 'RRIF', amount: 0, required: 0, optional: 0, reason: 'First transfer into a RRIF: it owes no minimum this year.' });
-                if (conv > 0) pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Transfer', source: 'RRSP', dest: 'RRIF', amount: conv, required: 0, optional: 0, reason: ACCT_RULES.rrspMustMature(a) ? 'An RRSP must be closed or matured by the end of the year you turn 71. Turning the rest into a RRIF is the planner\'s default (an annuity or cash are other legal options).' : 'Your chosen direct transfer (not income, not cash, no tax, no withholding).' });
-                if (wd > 0) {
-                    const work = (p.workIncomeAmt || 0) * idxA;
-                    const qppA = pensionAmt(p.qppMonthlyAmt, qppAge, a) * idxA, oasA = oasAmt(p.oasMonthlyAmt, oasAge, a) * idxA;
-                    const clawF = (inc) => Math.max(0, Math.min(oasA, (inc - rulesA.oasClawbackThreshold) * rulesA.oasClawbackRate));
-                    const baseInc = work + qppA + oasA;
-                    const c0 = clawF(baseInc), c1 = clawF(baseInc + wd);
-                    const t0 = calculateTax(Math.max(0, baseInc - c0), a, 0, rulesA, { alone: aloneP }).totalTax;
-                    const t1 = calculateTax(Math.max(0, baseInc + wd - c1), a, a >= 65 ? wd : 0, rulesA, { alone: aloneP }).totalTax;
-                    incTax = Math.max(0, t1 - t0); incClaw = Math.max(0, c1 - c0);
-                    if (p.workIncomeAmt === null || p.workIncomeAmt === undefined) { if (acctIncomplete.indexOf('employment income before retirement') < 0) acctIncomplete.push('employment income before retirement'); }
-                    if (p.calcMode === 'couple' && acctIncomplete.indexOf('legacy couple mode before retirement') < 0) acctIncomplete.push('legacy couple mode before retirement');
-                    const net = wd - incTax - incClaw;
-                    pNonReg += net; preInject += net;
-                    preTaxSum += incTax; preTaxToday += incTax / idxA; preClaw += incClaw; preClawToday += incClaw / idxA;
-                    pushEv({ year: calYear, age: a, owner: acctOwner, phase: 'working', type: 'Withdraw', source: 'RRIF', dest: 'Non-registered account (planner policy)', amount: wd, required: wd, optional: 0, tax: incTax, clawback: incClaw, withheld: 0, cash: net, netTo: 'Non-registered account (planner policy: the planner puts the after-tax cash there)', jan1: startRrif, ageUsed: ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on'), factor: factor, empIncome: work, govIncome: qppA + oasA, reason: 'Required RRIF minimum on the January 1 balance (' + (factor * 100).toFixed(2) + '% at age ' + ACCT_RULES.minAgeJan1(a, otherAgeA, p.rrifSpouseAge === 'on') + '). Withholding does not apply to the minimum; the tax is the extra tax on top of your employment income.' });
-                }
-                preAcc.gRrsp += pRrspOnly * preRate; preAcc.gRrif += (pRrif - wd) * preRate; preAcc.conv += conv; preAcc.wd += wd;
-                pRrspOnly *= (1 + preRate); pRrif = (pRrif - wd) * (1 + preRate); pNonReg *= (1 + preRate);
-                yrEv.forEach(e => { e.rrspLeft = pRrspOnly; });
-            }
-            rrspFuture = pRrspOnly + pRrif; rrifPartFuture = pRrif; nonRegFuture = pNonReg;
-        }
-
-        // RREGOP setup: the pension only starts once your spouse actually
-        // retires from HER own job, which may be a different age/year than
-        // yours. Previously this assumed she retired the same calendar year
-        // as you and applied the 65+ QPP-coordination reduction as a single
-        // static check at that instant — both are now evaluated per-year
-        // against her own age track inside the loop below.
-        let baseAnnualRregop = 0;
-        let rregopReductionPct = 0;      // early-retirement reduction on her public-sector pension (0 when not applied)
-        let rregopRuleState = 'rregop';  // which plan's unreduced ages measure that reduction
-        const spouseRetAge = p.spouseRetirementAge || p.targetAge;
-        // Household mode runs each person separately, so her public-sector pension has to be computed there too: the
-        // household profile carries her card, and without this the couple's numbers showed no pension at all
-        // (2026-12-30).
-        const hasSpousePensionCard = (p.calcMode === 'couple' || p.hhKey === 'me' || p.hhKey === 'sp');
-        if (hasSpousePensionCard && p.spouseRregopStartYear && p.spouseRregopSalary > 0) {
-            const spouseRetirementYear = currentYear + Math.max(0, spouseRetAge - p.spouseAge);
-            const totalServiceYears = Math.max(0, Math.min(40, spouseRetirementYear - p.spouseRregopStartYear));
-            baseAnnualRregop = 0.02 * totalServiceYears * p.spouseRregopSalary;
-            // Which rules apply (2026-12-30). The RREGOP has no qualification period. The RRPE, the managers' plan,
-            // has a 24- or 48-month qualification period during which the RREGOP rules govern, then a 5-year
-            // additional participation period; only after that do its own earlier ages apply. The card can force a
-            // set of ages; on auto the dates decide, and with no manager year it is the RREGOP.
-            const promoYear = parseInt(p.spouseRrpeYear, 10) || 0;
-            if (promoYear > 0) {
-                const qualEnd = promoYear + (p.spouseRrpeQual === '48' ? 4 : 2);
-                rregopRuleState = spouseRetirementYear >= qualEnd + 5 ? 'rrpe-full' : 'rregop';
-            }
-            if (p.spouseRrpeRules === 'rregop' || p.spouseRrpeRules === 'rrpe-full') rregopRuleState = p.spouseRrpeRules;
-            if (p.spouseRregopReduction === 'apply') {
-                // Retraite Quebec reduces by 0.5% a month from the start of the pension to the FIRST date she would
-                // have met any one of the unreduced tests, so the earliest of the three sets the wait.
-                const ageAtJoin = Math.max(18, (p.spouseAge || 60) - (currentYear - p.spouseRregopStartYear));
-                const svc = totalServiceYears;
-                const byService = svc >= 35 ? ageAtJoin + 35 : Infinity;      // 35 years of service
-                const byFactor = (90 + ageAtJoin) / 2;                        // age + service = 90, both growing together
-                const unreduced = rregopRuleState === 'rrpe-full'
-                    ? Math.min(61, svc >= 35 ? Math.max(56, ageAtJoin + 35) : Infinity, Math.max(58, byFactor))
-                    : Math.min(61, byService, byFactor);
-                rregopReductionPct = Math.min(100, Math.max(0, 6 * (unreduced - spouseRetAge)));
-            }
-        }
-
-        let simRrsp = rrspFuture, simLira = liraFuture, simNonReg = nonRegFuture, simFtq = ftqFuture;
-        let simTfsa = tfsaFuture + spouseTfsaFuture;
-        let simBell = bellFuture; // the Bell DC (federal) part of simLira
-        let simLifHeld = lifHeldFuture; // the LIF you already hold, part of simLira
-        let simRlif = rlifFuture; // the federal RLIF part of simLira (restricted LIF: stays locked in, never freely drawable)
-        const routeMode = !!ACCT_RULES.routeDest(p.rlifDest);
-        const routeChk = routeMode ? ACCT_RULES.rlifRouteCheck(routeInputOf(p)) : null;
-        let routeTried = false, routeSkipped = null, legacyNoTransfer = null;
-        // Locked-in minimums are worked out per account (LIF, RLIF, Bell income account), each on its own January 1 balance and its own opening year.
-        // An RLIF you already hold needs the year it opened; without it (or after a spousal rollover that would merge two RLIFs) the RLIF is Not modelled:
-        // it stays locked, owes and pays nothing in this planner, and is never treated as spendable.
-        let rlifFrozen = '', rlifOpenYrSim = null, lifHeldFrozen = '', lifHeldOpenYr = null;
-        // ---- Bell in-plan income illustration (assumed, pending Bell confirmation). Only the Results run sets p.__bellIllus; rankings, strategy rows and the saved Bell fields never see it. ----
-        // It is its own bucket (simBell), separate from every LIRA, LIF and RLIF. Start age is an editable assumption: draws start at that age, never earlier, and never before the first modelled year.
-        const bellIllusAgeIn = Math.round(p.bellIllusAge > 0 ? p.bellIllusAge : 65);
-        const bellIllusAsked = p.__bellIllus === true;
-        let bellIllusLimit = '';
-        if (bellIllusAsked && !(bellFuture > 0.5)) bellIllusLimit = 'Not modelled: there is no Bell balance to draw from.';
-        else if (bellIllusAsked && p.calcMode === 'couple') bellIllusLimit = 'Not modelled in couple mode: the couple tax step splits all income 50/50, which would quietly assume pension splitting for Bell income. Bell stays deferred and pays nothing.';
-        else if (bellIllusAsked && bellIllusAgeIn < p.targetAge) bellIllusLimit = 'Assumed start age ' + bellIllusAgeIn + ' is before the first modelled year (age ' + p.targetAge + '): this planner models year by year from retirement, so withdrawals between ' + bellIllusAgeIn + ' and ' + (p.targetAge - 1) + ' are Not modelled (the Bell balance just keeps growing) and withdrawals can start from age ' + p.targetAge + '. The assumed age is not changed.';
-        const bellIllusOnRun = bellIllusAsked && bellFuture > 0.5 && p.calcMode !== 'couple';
-        const provRun = p.__bellProv === true;   // the provisional Bell unlock scenario: an alternative run, never mixed with the income illustration
-        const lifElected = p.lifOpenAge > 0;   // a LIRA never opens as a LIF by itself: only an explicit choice (age to open a LIF) does
-        if ((p.lifHeldBal || 0) > 0.5) {
-            const hy = parseInt(p.lifHeldYear, 10);
-            if (hy >= 1990 && hy <= currentYear) lifHeldOpenYr = hy;
-            else lifHeldFrozen = 'Not modelled: you hold a LIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
-        }
-        if ((p.rlifOpenBal || 0) > 0.5) {
-            const oy = parseInt(p.rlifOpenYear, 10);
-            if (oy >= 1990 && oy <= currentYear) rlifOpenYrSim = oy;
-            else rlifFrozen = 'Not modelled: you hold an RLIF but the year it was opened is missing or not valid (Step 2). Its minimum depends on its opening year, so this planner takes nothing from it and does not treat it as spendable.';
-        }
-        let rrifBaseExists = false, rrifNewExists = false;   // which RRIF accounts exist: 'rrif' (yours / opened by a planned transfer) and 'rrif-new' (opened by the unlock route)

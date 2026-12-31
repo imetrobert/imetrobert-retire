@@ -1,4 +1,62 @@
-[index.html lines 10507-10765; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10511-10789; generated piece: copy FIND text from here; the change file names index.html]
+  function sync(){
+    var m=document.getElementById('optimizerMode'); if(!m) return;
+    var auto=m.value==='auto';
+    ['qppStartAge','oasStartAge'].forEach(function(id){
+      var i=document.getElementById(id); if(!i) return;
+      i.disabled=auto;
+      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
+    });
+    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
+  }
+  window.syncStartAgeFields=sync;
+  var m=document.getElementById('optimizerMode');
+  if(m) m.addEventListener('change',sync);
+  sync();
+})();
+// ============================================================
+// COMPARE AND STRESS-TEST TOOLS (v1.4)
+// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
+// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
+// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
+// ============================================================
+(function () {
+    'use strict';
+    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
+    const $ = id => document.getElementById(id);
+    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
+    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
+
+    function ctx(box) {
+        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
+        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
+    }
+    function sim(c, over, q, o) {
+        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
+    }
+    // Same test the results page uses to say "money runs out at age X".
+    function shortAge(r, p) {
+        const need = getAnnualNetNeed(p);
+        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return s ? s.age : null;
+    }
+    function metrics(r, p) {
+        const t = r.taxAtDeath;
+        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
+    }
+    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
+    function bestIdx(ms) {
+        let b = -1;
+        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
+        return b;
+    }
+    function table(head, rows, best) {
+        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
+        rows.forEach((r, i) => {
+            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
+        });
+        return h + '</table></div>';
+    }
     function finish(box, html) {
         box.innerHTML = html;
         if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
@@ -220,41 +278,3 @@
         const sa = shortAge(f, p), te = f.taxAtDeath;
         const real = infl && p.showRealDollars;
         const estate = real ? te.afterTaxEstateToday : te.afterTaxEstate;
-        const nm = (($('profileName') || {}).value || '').trim();
-        const per = p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month';
-        const kv = (k, v) => '<tr><td>' + k + '</td><td><b>' + v + '</b></td></tr>';
-        let h = '<div class="op-head"><div><h1>Retirement plan summary</h1><div class="op-sub">' + escHtml(nm || 'My plan') + ' · ' + new Date().toISOString().slice(0, 10) + '</div></div></div>';
-        h += '<div class="op-verdict' + (sa ? ' short' : '') + '">' + (sa ? 'Money runs short at age ' + sa : 'Your money lasts to age ' + p.lifeExpectancy) + '</div>';
-        h += '<div class="op-cols"><div><h2>Your plan</h2><table class="op-kv">' +
-            kv('Retire at age', p.targetAge) + kv('Plan until age', p.lifeExpectancy) + kv('Spending after tax', money(p.spendAmount) + ' ' + per) +
-            kv(PEN + ' starts at age', q) + kv('OAS starts at age', o) +
-            kv('Return before / after retirement', p.returnPre + '% / ' + (p.returnModel === 'montecarlo' ? p.mcAvgReturn : p.returnPost) + '%') +
-            kv('Inflation', infl ? 'On' : 'Off') + '</table></div>' +
-            '<div><h2>What it means</h2><table class="op-kv">' +
-            kv('Total income tax', money(rows.reduce((t, r) => t + (r.taxPaid || 0), 0))) +
-            kv('OAS paid back', money(rows.reduce((t, r) => t + (r.clawback || 0), 0))) +
-            kv('Savings left at age ' + te.age, money(real ? te.portfolioAtEndToday : te.portfolioAtEnd)) +
-            kv('Left to family after tax', money(estate)) + '</table>' +
-            '<div class="op-small">Amounts are in ' + (infl ? (real ? "today's dollars" : 'future dollars') : "today's dollars") + '.</div></div></div>';
-        h += planSummaryHtml(rows, p, q, o, sa || 0);
-        const first = rows[0];
-        if (first) {
-            const parts = ACCS.filter(a => Math.round(first[a[2]] || 0) > 0).map(a => '<tr><td>' + a[1] + '</td><td style="text-align:right"><b>' + money(first[a[2]]) + '</b></td></tr>');
-            h += '<h2>Your first year (age ' + first.age + ')</h2><table class="op-kv">' + (parts.length ? parts.join('') : '<tr><td>No withdrawal needed</td><td></td></tr>') + '</table>';
-        }
-        const show = rows.slice(0, 6); const lastR = rows[rows.length - 1]; if (lastR && show.indexOf(lastR) < 0) show.push(lastR);
-        h += '<h2>Year by year</h2><table class="op-grid"><tr><th>Age</th><th>Take-home</th><th>Income tax</th><th>Savings at year end</th></tr>' +
-            show.map(r => '<tr><td>' + r.age + '</td><td>' + money(r.actualNetTakeHome) + '</td><td>' + money(r.taxPaid) + '</td><td>' + money(rowTotalBalance(r)) + '</td></tr>').join('') + '</table>';
-        h += '<div class="op-foot">This is an estimate based on the figures entered and the 2026 tax rules, not tax, legal or investment advice. Real returns, rules and your own situation will differ. Review the plan each year.</div>';
-        return h;
-    }
-    window.ptOnePage = function () {
-        if (!lastFinalRun || !lastExportProfile || !lastAuditMeta) { alert('Calculate a plan first, then export.'); return; }
-        let el = $('onePagePrint');
-        if (!el) { el = document.createElement('div'); el.id = 'onePagePrint'; document.body.appendChild(el); }
-        el.innerHTML = onePageHtml();
-        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
-        const pg = document.createElement('style'); pg.id = 'onePagePage'; pg.textContent = '@media print{@page{size:portrait;margin:12mm}}';
-        document.head.appendChild(pg);
-        document.body.classList.add('print-onepage');
-        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);

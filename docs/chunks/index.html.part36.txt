@@ -1,4 +1,105 @@
-[index.html lines 10220-10506; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10181-10510; generated piece: copy FIND text from here; the change file names index.html]
+
+    // ---- Lower spending after a losing year ----
+    // Optional rule (Step 2, under the spending field): in the year AFTER a year whose market return was below zero,
+    // everyday spending is cut by leanPct %. It goes back to normal once a year is not a loss; Life events are not cut and the
+    // first plan year is never cut. Saved as leanOn ('on'/'off') and leanPct. With an expense list, each expense may carry a
+    // lean-year amount (item.lean, same frequency); the lean total is checked against the reduced target and flagged until it fits.
+    // Single-person plans only. Engine: leanFrac(p) in runSimulation (row fields leanCut, leanSaved). Recipe 21 in docs/common-edits.md.
+    function leanFrac(p) { return (p && p.leanOn === 'on' && p.calcMode !== 'couple') ? Math.min(50, Math.max(0, parseFloat(p.leanPct) || 0)) / 100 : 0; }
+    function leanOnNow() { const c = document.getElementById('leanOn'); return !!c && c.checked && !hhIsCouple(); }
+    function leanPctNow() { const e = document.getElementById('leanPct'); return Math.min(50, Math.max(0, e ? (parseFloat(e.value) || 0) : 0)); }
+    function leanHasNum(v) { return v !== null && v !== undefined && v !== '' && isFinite(parseFloat(v)); }
+    function leanExpTotal(items, unit, useLean) {
+        const share = expShareMode(); let t = 0;
+        (items || []).forEach(i => {
+            const a = Math.max(0, (useLean && i && leanHasNum(i.lean)) ? parseFloat(i.lean) : (parseFloat(i && i.amount) || 0));
+            const pc = (share && i && leanHasNum(i.pct)) ? Math.min(100, Math.max(0, parseFloat(i.pct))) : 100;
+            t += a * expMult(expFreqOf(i, unit)) * pc / 100;
+        });
+        return Math.round(t / expMult(unit) * 100) / 100;
+    }
+    function leanCheck(items, unit) {
+        const normal = leanExpTotal(items, unit, false), target = Math.round(normal * (1 - leanPctNow() / 100) * 100) / 100, lean = leanExpTotal(items, unit, true), gap = Math.round((lean - target) * 100) / 100;
+        return { normal: normal, target: target, lean: lean, gap: gap, fits: gap <= Math.max(1, target * 0.005) };
+    }
+    function leanFlagHtml(c, unit, fillFn, editBtn) {
+        if (c.fits) return '<div style="color:#166534;"><span>✓ Your lean-year expense amounts fit the lean-year spending.</span></div>';
+        return '<div style="color:#92400e;"><strong><span>Lean-year check:</span></strong> <span>your lean-year expenses add up to</span> <b>' + expMoney(c.lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span><span>, which is</span> <b>' + expMoney(c.gap) + '</b> <span>over the lean-year spending. Lower some expenses until they fit.</span></div>'
+            + '<div style="margin-top:6px;">' + (editBtn ? '<button type="button" class="secondary" onclick="openExpenses()">Edit expense list</button> ' : '') + '<button type="button" class="secondary" onclick="' + fillFn + '()">' + 'Cut every expense by ' + leanPctNow() + '%</button></div>';
+    }
+    function leanUi() {
+        const box = document.getElementById('leanBox'), f = document.getElementById('leanFields'), on = document.getElementById('leanOn');
+        if (!box || !f || !on) return;
+        const couple = hhIsCouple();
+        box.style.display = couple ? 'none' : '';
+        document.querySelectorAll('.lean-skip').forEach(l => { l.style.display = (couple || !on.checked) ? 'none' : 'flex'; });
+        f.hidden = !on.checked || couple;
+        if (!f.hidden) {
+            const st = expState(), unit = st.on ? st.freq : (document.getElementById('spendFrequency').value || 'monthly');
+            const spend = parseFloat(document.getElementById('spendAmount').value) || 0, lean = Math.round(spend * (1 - leanPctNow() / 100) * 100) / 100;
+            document.getElementById('leanLine').innerHTML = '<span>In a lean year, everyday spending drops to</span> <b>' + expMoney(lean) + '</b> <span>' + 'per ' + freqWord(unit) + '</span> <span>instead of</span> <b>' + expMoney(spend) + '</b>';
+            const fl = document.getElementById('leanFlag');
+            if (st.on && st.items.length) { fl.hidden = false; fl.innerHTML = leanFlagHtml(leanCheck(st.items, st.freq), st.freq, 'leanFillSaved', true); }
+            else { fl.hidden = true; fl.innerHTML = ''; }
+        }
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanFillSaved() {
+        const st = expState(), k = 1 - leanPctNow() / 100;
+        st.items.forEach(i => { i.lean = Math.round((parseFloat(i.amount) || 0) * k * 100) / 100; });
+        try { saveProfileProgress(); } catch (e) { /* kept with the next save */ }
+        leanUi();
+    }
+    function leanFillDraft() {
+        const k = 1 - leanPctNow() / 100;
+        expDraft.items.forEach(i => { const a = parseFloat(i.amount) || 0; if (a > 0) i.lean = String(Math.round(a * k * 100) / 100); });
+        expRender();
+    }
+    function leanSheetUpdate() {
+        const n = document.getElementById('expLeanNote');
+        if (!n || !expDraft) return;
+        if (!leanOnNow()) { n.hidden = true; return; }
+        n.hidden = false; n.innerHTML = leanFlagHtml(leanCheck(expDraft.items, expDraft.freq), expDraft.freq, 'leanFillDraft', false);
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function leanLoad(p) {
+        const on = document.getElementById('leanOn'), pc = document.getElementById('leanPct');
+        if (!on || !pc) return;
+        on.checked = !!p && p.leanOn === 'on'; pc.value = (p && p.leanPct > 0) ? p.leanPct : 10;
+        leanUi();
+    }
+    // Life events can be skipped in a lean year: a checkbox added to each event card (ids eventNSkipLean / recurNSkipLean), saved as skipLean.
+    function leanSkipBox(kind, n) {
+        const id = kind + n + 'SkipLean';
+        let cb = document.getElementById(id);
+        if (cb) return cb;
+        const card = document.getElementById((kind === 'event' ? 'eventCard' : 'recurCard') + n);
+        cb = document.createElement('input'); cb.type = 'checkbox'; cb.id = id; cb.style.cssText = 'width:auto;margin:0;';
+        if (!card) return cb;
+        const lb = document.createElement('label'); lb.className = 'lean-skip'; lb.style.cssText = 'display:none;align-items:center;gap:8px;margin-top:8px;font-weight:600;';
+        const sp = document.createElement('span'); sp.textContent = 'Skip it if that year is a lean year';
+        lb.appendChild(cb); lb.appendChild(sp);
+        const clear = card.querySelector('button[onclick^="clear"]');
+        if (clear) card.insertBefore(lb, clear); else card.appendChild(lb);
+        return cb;
+    }
+    for (let n = 1; n <= 10; n++) { leanSkipBox('event', n); leanSkipBox('recur', n); }   // shown only while 'Lower spending after a losing year' is ticked (leanUi)
+    function leanResultHtml(p, run) {
+        const f = leanFrac(p);
+        if (!run) return '';
+        const rows = run.scheduleRows.filter(r => r.age <= p.lifeExpectancy), n = rows.filter(r => r.leanCut > 0).length;
+        const skipped = []; rows.forEach(r => (r.leanSkipped || []).forEach(e => skipped.push({ age: r.age, name: e.name, amount: e.amount })));
+        if (!rows.length || !f) return '';
+        let h = '<div style="font-size:13px;margin:8px 0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;">';
+        h += '<div><strong><span>Lower-spending rule:</span></strong> <span>' + (n ? 'spending was cut by up to ' + Math.round(f * 100) + '% in ' + n + ' of ' + rows.length + ' years (the year after each losing year)' : (skipped.length ? 'skipped events covered the cut, so everyday spending was never lowered' : 'no losing year in this run, so spending was never cut')) + '</span></div>';
+        if (skipped.length) {
+            h += '<div style="margin-top:6px;"><strong><span>Events skipped in lean years (money not spent):</span></strong></div><ul style="margin:4px 0 0 18px;padding:0;">';
+            skipped.forEach(e => { h += '<li><span>' + escHtml(e.name) + '</span> <span>' + 'age ' + e.age + '</span> <b>' + fmtNum(e.amount) + '</b></li>'; });
+            h += '</ul>';
+        }
+        return h + '</div>';
+    }
     function leanRender(p, run) {
         const b = document.getElementById('leanResultBox');
         if (b) { b.innerHTML = leanResultHtml(p, run); if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh(); }
@@ -228,61 +329,3 @@
 <style id="yearPlanCss">.yp-plan .yp-ol{margin:6px 0 0 18px;padding:0}.yp-plan .yp-ol li{margin:3px 0}.yp-tag{display:inline-block;margin-right:6px;padding:1px 6px;border-radius:999px;font-size:10.5px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;vertical-align:1px;white-space:nowrap}.yp-tag.gov{background:#e0e7ff;color:#3730a3}.yp-tag.money{background:#dbeafe;color:#1e40af}.yp-tag.tax{background:#ffedd5;color:#9a3412}.yp-tag.watch{background:#fee2e2;color:#991b1b}.yp-none{margin:4px 0 0;color:#64748b;font-size:13px}.next-actions{margin:10px 0 14px;padding:12px 14px;border-radius:14px;background:#eff6ff;border:1px solid #bfdbfe}.next-actions b{color:#1e3a8a;font-size:14px}.next-actions ul{margin:8px 0 0 18px;padding:0;font-size:13px;color:#1e293b}.next-actions li{margin:3px 0}.next-actions .na-more{margin:6px 0 0;font-size:12px;color:#64748b}.next-actions .na-detail{margin:3px 0 0;font-size:12px;color:#475569;line-height:1.35}</style>
 <script id="autoAgeJs">
 (function(){
-  function sync(){
-    var m=document.getElementById('optimizerMode'); if(!m) return;
-    var auto=m.value==='auto';
-    ['qppStartAge','oasStartAge'].forEach(function(id){
-      var i=document.getElementById(id); if(!i) return;
-      i.disabled=auto;
-      var l=document.querySelector('label[for="'+id+'"]'); if(l) l.classList.toggle('age-off',auto);
-    });
-    if(typeof refreshCollapsibleSummaries==='function'){try{refreshCollapsibleSummaries();}catch(e){}}
-  }
-  window.syncStartAgeFields=sync;
-  var m=document.getElementById('optimizerMode');
-  if(m) m.addEventListener('change',sync);
-  sync();
-})();
-// ============================================================
-// COMPARE AND STRESS-TEST TOOLS (v1.4)
-// Start ages, withdrawal strategies, weak early markets, estate by age, two saved scenarios,
-// one-page summary, text size, life-event presets. They only CALL runSimulation with changed
-// copies of the plan; nothing here changes a calculation. Recipe 16 in docs/common-edits.md.
-// ============================================================
-(function () {
-    'use strict';
-    const PEN = 'QPP';                      // the pension name shown in tables ('CPP' in the Ontario planner)
-    const $ = id => document.getElementById(id);
-    const money = n => (n < 0 ? '−' : '') + '$' + Math.round(Math.abs(n)).toLocaleString();
-    const flatOf = p => (p.returnModel === 'montecarlo' ? Object.assign({}, p, { returnModel: 'flat', returnPost: p.mcAvgReturn }) : p);
-
-    function ctx(box) {
-        if (!lastExportProfile || !lastAuditMeta) { box.innerHTML = '<p class="note-text">Calculate a plan first.</p>'; return null; }
-        return { p: flatOf(lastExportProfile), rules: getTaxRules(), q: (lastAuditMeta.chosenQppAge ?? lastAuditMeta.chosenCppAge), o: lastAuditMeta.chosenOasAge };
-    }
-    function sim(c, over, q, o) {
-        return runSimulation(Object.assign({}, c.p, over || {}), q === undefined ? c.q : q, o === undefined ? c.o : o, c.rules);
-    }
-    // Same test the results page uses to say "money runs out at age X".
-    function shortAge(r, p) {
-        const need = getAnnualNetNeed(p);
-        const s = r.scheduleRows.find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
-        return s ? s.age : null;
-    }
-    function metrics(r, p) {
-        const t = r.taxAtDeath;
-        return { tax: r.totalTaxesPaidToday, left: t.portfolioAtEndToday, death: t.taxAtDeathToday, estate: t.afterTaxEstateToday, short: shortAge(r, p) };
-    }
-    const lastsTxt = m => (m.short === null ? 'Yes' : 'Short at ' + m.short);
-    function bestIdx(ms) {
-        let b = -1;
-        ms.forEach((m, i) => { if (m.short === null && (b < 0 || m.estate > ms[b].estate)) b = i; });
-        return b;
-    }
-    function table(head, rows, best) {
-        let h = '<div style="overflow-x:auto;"><table class="ptbl"><tr>' + head.map((x, i) => '<th' + (i ? '' : ' style="text-align:left"') + '>' + x + '</th>').join('') + '</tr>';
-        rows.forEach((r, i) => {
-            h += '<tr' + (best === i ? ' class="best"' : '') + '>' + r.map((x, j) => '<td' + (j ? '' : ' style="text-align:left"') + '>' + x + '</td>').join('') + '</tr>';
-        });
-        return h + '</table></div>';
-    }

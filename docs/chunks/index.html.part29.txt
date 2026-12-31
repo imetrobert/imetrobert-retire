@@ -1,4 +1,66 @@
-[index.html lines 8456-8704; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8456-8722; generated piece: copy FIND text from here; the change file names index.html]
+
+    // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
+    // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
+    // two never disagree; the money moves are yearActionList's; tax and the OAS recovery come from the row itself.
+    // GIS income cut-off for a single pensioner, from canada.ca (Guaranteed Income Supplement - Do you qualify:
+    // "I am single, divorced, or widowed - less than $23,208"). The test is income without OAS; later years are
+    // indexed by the plan's own price level. Hard-coded like the TFSA limit, and the only government reminder whose
+    // relevance depends on the money in the plan rather than on the calendar.
+    const GIS_SINGLE_MAX_INCOME = 23208;
+    function planContext(p, rows) {
+        const la = lastResultsArgs || [];
+        const rules = la[2] || ((typeof getTaxRules === 'function') ? getTaxRules() : {});
+        const govAge = +la[3] || 65, oasAge = +la[4] || 65;
+        return {
+            rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
+            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
+            cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
+        };
+    }
+    const PLAN_GROUP = { gov: 'Government', money: 'Money', tax: 'Tax', watch: 'Watch' };
+    function yearPlanItems(r, p, ctx) {
+        const out = [];
+        const push = (g, t) => { if (t) out.push({ g: g, t: t }); };
+        const has = v => Math.round(v || 0) !== 0;
+        const M = v => fmtNum(v);
+        // 1. Government: the applications, letters and deadlines that fall in this calendar year. A deadline the
+        //    plan is already acting on this year (the conversion, the LIF opening) is not repeated as a reminder.
+        const calYear = ctx.born + Math.round(r.age);
+        const moves = yearActionList(r, p);
+        const done = t => moves.some(m => new RegExp(t).test(m));
+        // The GIS test is done on the engine's own row, never on the display copy: the cards can be shown in
+        // today's dollars, and comparing a deflated income with an indexed cut-off would let the line through.
+        const eng = (((lastResultsArgs || [])[0] || {}).scheduleRows || []).find(x => x.age === r.age) || r;
+        const gisCap = GIS_SINGLE_MAX_INCOME * (eng.inflationIndex || 1);
+        // Same measure the engine uses for GIS itself: income without OAS, less the $5,000 of other income the
+        // federal test leaves out. A year where the plan already pays GIS always gets the reminder.
+        const gisIncome = Math.max(0, (eng.splitBase || 0) - (eng.oasIncGross || 0) - 5000);
+        const gisQualifies = (eng.gisInc || 0) > 0 || gisIncome <= gisCap;
+        const lockedIn = Math.max(0, (r.simLira || 0) - (r.oBell || 0));
+        (ctx.cal || []).filter(i => i.year === calYear).forEach(i => {
+            // A reminder only goes in when this plan's own figures could make it apply.
+            if (/Guaranteed Income Supplement/.test(i.title) && !gisQualifies) return;
+            if (/RRSP maturity deadline/.test(i.title) && done('^Open your RRIF')) return;
+            if (/RRSP maturity deadline/.test(i.title) && !has(r.simRrspOnly) && !has(r.rrifConvThisYear)) return;
+            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && done('^Open your LIF')) return;
+            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && lockedIn <= 0) return;
+            push('gov', i.title + '. ' + i.text);
+        });
+        // 2. Money moves: conversions, unlocks, take-outs, money going back in.
+        moves.forEach(t => push('money', t));
+        // 3. Tax and what to watch. Only once the plan is paying him: in a working year the tax is taken at the
+        //    payroll and this tool does not model it, so it must not claim a bill to set aside.
+        const retired = !!p.alreadyRetired || r.age >= (+p.targetAge || 0);
+        if (retired) {
+            const taxBill = (r.taxPaid || 0) + (r.clawback || 0), wh = r.withholdingTax || 0;
+            const owing = Math.max(0, taxBill - wh);
+            if (owing > 200) push('tax', 'Set aside ' + M(owing) + ' of the money you receive for income tax: this year\'s tax is ' + M(taxBill) + ' and ' + (wh > 0 ? 'the bank withholds ' + M(wh) : 'nothing is withheld on these withdrawals') + '.');
+            const inst = ctx.qc ? 1800 : 3000;
+            const all = ctx.rows || [], rowAt = a => all.find(x => Math.round(x.age) === Math.round(a));
+            const owedOf = x => x ? Math.max(0, (x.taxPaid || 0) + (x.clawback || 0) - (x.withholdingTax || 0)) : 0;
+            // The rule: instalments are required for a year whose net tax owing is over the threshold when either of
+            // the two years before it was over the threshold too. Say it once, in the first year it actually applies.
             const reqAt = a => owedOf(rowAt(a)) > inst && (owedOf(rowAt(a - 1)) > inst || owedOf(rowAt(a - 2)) > inst);
             if (reqAt(r.age) && !reqAt(r.age - 1)) push('tax', 'Instalments start this year: your net tax owing was over ' + M(inst) + ' last year too, so pay four times (March 15, June 15, September 15 and December 15) instead of one bill in April.');
             else if (!reqAt(r.age) && owing > inst) push('tax', 'Your net tax owing this year is about ' + M(owing) + ', over the ' + M(inst) + ' instalment threshold: if next year looks the same, instalments start next year (March 15, June 15, September 15 and December 15).');
@@ -204,47 +266,3 @@
                 if (has(x.evt)) {
                     acctHtml += '<div class="yp-al">Goes to life events <b>' + fmtNum(x.evt) + '</b></div>';
                     // Which events this withdrawal pays for: shared in proportion to each event's cost this year.
-                    const evDet = (r.eventDetailsThisYear && r.eventDetailsThisYear.length) ? r.eventDetailsThisYear : [{ name: (r.eventNamesThisYear || []).join(', ') || 'Life event', future: 1 }];
-                    const evSum = evDet.reduce((t, e) => t + (e.future || 0), 0) || 1;
-                    evDet.forEach(e => { acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.92em;">' + escHtml(e.name) + ' <b>' + fmtNum(x.evt * (e.future || 0) / evSum) + '</b></div>';
-                        // Shared event: say what part you cover and where the rest comes from (the Life events setup).
-                        if (e.share !== null && e.share !== undefined && e.share < 99.5 && e.full) {
-                            const otherK = p.hhKey === 'sp' ? 'me' : 'sp'; const who = p.hhKey ? (String((HH.names && HH.names[otherK]) || '').trim() || (otherK === 'me' ? 'you' : 'your spouse')) : 'your spouse or others';
-                            const whoTxt = who;
-                            acctHtml += '<div class="yp-al" style="padding-left:14px;font-size:.85em;color:#64748b;">You cover ' + Math.round(e.share) + '% of this event (total cost ' + fmtNum(e.full) + '). The other ' + Math.round(100 - e.share) + '% comes from ' + escHtml(whoTxt) + ', as set up on the Life events screen.</div>' +
-                                '<div class="yp-al" style="padding-left:14px;font-size:.85em;"><a href="#" onclick="event.preventDefault(); showStep(7);">Open Life events</a></div>';
-                        }
-                    });
-                }
-                if (has(x.tax)) acctHtml += '<div class="yp-al">Goes to tax' + whTag(whOf(lbl), x.tax) + ' <b>' + fmtNum(x.tax) + '</b></div>';
-                if (has(x.wd)) { const w = whOf(lbl); if (has(w)) acctHtml += '<div class="yp-al wht">The bank withholds ' + fmtNum(w) + ', which will automatically be used to pay part of your tax owed for the year. So you will receive ' + fmtNum(Math.max(0, x.wd - w)) + ' in pocket.' + (() => { const rest = Math.max(0, x.wd - w), need = Math.max(0, (x.tax || 0) - w); if (!has(need)) return ''; return need >= rest - 0.5 ? ' All of it is needed to pay the rest of your yearly tax bill, so set it aside.' : ' Of that, ' + fmtNum(need) + ' is needed to pay the rest of your yearly tax bill, so set it aside.'; })() + '</div>'; else if (has(x.tax)) acctHtml += '<div class="yp-al wht">There is no withholding tax, so put this money aside: it is needed to pay your tax bill.</div>'; }
-                if (has(x.tr)) {
-                    if (trDen > 0 && dest.length) dest.forEach(d => { const v = x.tr * d[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer out"><span>➜ Moved into ' + d[0] + '<small> part of this withdrawal</small></span><b>' + fmtNum(v) + '</b></div>'; });
-                    else acctHtml += '<div class="yp-al">Stays invested <b>' + fmtNum(x.tr) + '</b></div>';
-                }
-                if (has(x.recv) && has(x.wd)) acctHtml += '<div class="yp-al">Also receives <b>' + fmtNum(x.recv) + '</b></div>';
-                if (has(x.recv) && trDen > 0) {
-                    const dd = dest.find(d => d[0] === lbl);
-                    if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
-                }
-                x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
-                const RF = (() => {
-                    const L = r.oBell || 0;
-                    const dIn = ids => routeX.filter(t => t.kind === 'direct' && ids.indexOf(t.dstId ? String(t.dstId).split(':')[0] : t.to) >= 0).reduce((a, t) => a + (t.inn || 0), 0);
-                    const dOut = (id, kind) => routeX.filter(t => (kind ? t.kind === kind : true) && String(t.srcId ? t.srcId : t.from).split(':')[0] === id).reduce((a, t) => a + (t.out || 0), 0);
-                    if (lbl === 'RRSP') return [r.oRrspOnly, dIn(['rrsp', 'rrsp-new']), x.wd, r.rrifConvThisYear || 0];
-                    if (lbl === 'RRIF') return [r.oRrif, (r.rrifConvThisYear || 0) + dIn(['rrif', 'rrif-new']), x.wd, 0];
-                    if (routeX.length && lbl === 'Bell pension') return [L, 0, x.wd, dOut('bell')];
-                    if (routeX.length && lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, 0];
-                    if (routeX.length && /^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, dOut('rlif', 'direct')];
-                    if (lbl === 'Unlocked RRSP / RRIF') return [r.oRlif, unlock, x.wd, 0];
-                    if (lbl === 'Bell pension') return [L, 0, x.wd, r.ulFromBell || 0];
-                    if (lbl === 'LIRA') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, r.ulFromOther || 0];
-                    if (/^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, unlock];
-                    if (lbl === 'Non-registered savings') return [r.oNon, toNon, x.wd, 0];
-                    if (lbl === 'FTQ fund') return [r.oFtq, 0, x.wd, 0];
-                    if (lbl === 'TFSA') return [r.oTfsa, toTfsa, x.wd, 0];
-                    return null;
-                })();
-                if (RF) {
-                    const gr = bv - RF[0] - RF[1] + RF[2] + RF[3];

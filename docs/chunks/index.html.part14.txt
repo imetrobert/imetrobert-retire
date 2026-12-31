@@ -1,4 +1,110 @@
-[index.html lines 4086-4451; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4019-4387; generated piece: copy FIND text from here; the change file names index.html]
+
+        document.getElementById('returnPre').value = p.returnPre ?? 6.0;
+        document.getElementById('returnModel').value = p.returnModel ?? 'flat';
+        document.getElementById('returnPost').value = p.returnPost ?? 4.5;
+        document.getElementById('mcAvgReturn').value = p.mcAvgReturn ?? 4.5;
+        document.getElementById('mcVolatility').value = p.mcVolatility ?? 10.0;
+        portfolioStats = validatePortfolioStats(p.portfolioStats);
+        updateMcVolAvailability();
+        document.getElementById('mcVolBasis').value = p.mcVolBasis || 'recent';
+        document.getElementById('mcVolSource').value = p.mcVolSource || 'manual';
+        document.getElementById('mcRepeatable').checked = !!p.mcRepeatable;
+        applyMcVolSource();
+        document.getElementById('customSeqType').value = p.customSeqType ?? 'bear_early';
+        document.getElementById('customFallbackReturn').value = p.customFallbackReturn ?? 4.5;
+
+        document.getElementById('lifeExpectancy').value = p.lifeExpectancy ?? 90;
+        toggleSpouseMode();
+        toggleReturnSubConfigs();
+        toggleRlifBlock();
+        toggleRlifFields();
+        populateEvents(p.events || []);
+        populateRecurringEvents(p.recurringEvents || []);
+    }
+
+    // Life events: up to 10 fixed slots. populateEvents fills them from a
+    // saved profile; collectEvents reads them back for getProfileData().
+    function populateEvents(events) {
+        for (let n = 1; n <= 10; n++) {
+            const e = events[n - 1] || {};
+            document.getElementById('event' + n + 'Name').value = e.name || '';
+            document.getElementById('event' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('event' + n + 'Age').value = e.age || '';
+            document.getElementById('event' + n + 'Month').value = e.month || 1;
+            hhSetPct('event' + n + 'Pct', e.pct);
+            leanSkipBox('event', n).checked = !!e.skipLean;
+        }
+    }
+
+    function collectEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            events.push({
+                name: document.getElementById('event' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('event' + n + 'Amount').value) || 0,
+                age: parseFloat(document.getElementById('event' + n + 'Age').value) || 0,
+                month: parseFloat(document.getElementById('event' + n + 'Month').value) || 1,
+                pct: hhPctVal('event' + n + 'Pct'),
+                skipLean: leanSkipBox('event', n).checked
+            });
+        }
+        return events;
+    }
+
+    function clearEvent(n) {
+        document.getElementById('event' + n + 'Name').value = '';
+        document.getElementById('event' + n + 'Amount').value = 0;
+        document.getElementById('event' + n + 'Age').value = '';
+        document.getElementById('event' + n + 'Month').value = 1;
+        hhSetPct('event' + n + 'Pct', null);
+        leanSkipBox('event', n).checked = false;
+    }
+
+    // Recurring events: same idea as one-time events, but active for every
+    // year from startAge through endAge (inclusive) instead of a single age.
+    function populateRecurringEvents(recurringEvents) {
+        for (let n = 1; n <= 10; n++) {
+            const e = recurringEvents[n - 1] || {};
+            document.getElementById('recur' + n + 'Name').value = e.name || '';
+            document.getElementById('recur' + n + 'Amount').value = e.amount || 0;
+            document.getElementById('recur' + n + 'StartAge').value = e.startAge || '';
+            document.getElementById('recur' + n + 'EndAge').value = e.endAge || '';
+            document.getElementById('recur' + n + 'Month').value = e.month || 1;
+            hhSetPct('recur' + n + 'Pct', e.pct);
+            leanSkipBox('recur', n).checked = !!e.skipLean;
+        }
+    }
+
+    function collectRecurringEvents() {
+        const events = [];
+        for (let n = 1; n <= 10; n++) {
+            const startAge = parseFloat(document.getElementById('recur' + n + 'StartAge').value) || 0;
+            let endAge = parseFloat(document.getElementById('recur' + n + 'EndAge').value) || 0;
+            // A mistakenly lower end age becomes a single-year event at
+            // startAge rather than silently matching no year at all.
+            if (endAge < startAge) endAge = startAge;
+            events.push({
+                name: document.getElementById('recur' + n + 'Name').value.trim(),
+                amount: parseFloat(document.getElementById('recur' + n + 'Amount').value) || 0,
+                startAge, endAge,
+                month: parseFloat(document.getElementById('recur' + n + 'Month').value) || 1,
+                pct: hhPctVal('recur' + n + 'Pct'),
+                skipLean: leanSkipBox('recur', n).checked
+            });
+        }
+        return events;
+    }
+
+    function clearRecurringEvent(n) {
+        document.getElementById('recur' + n + 'Name').value = '';
+        document.getElementById('recur' + n + 'Amount').value = 0;
+        document.getElementById('recur' + n + 'StartAge').value = '';
+        document.getElementById('recur' + n + 'EndAge').value = '';
+        document.getElementById('recur' + n + 'Month').value = 1;
+        hhSetPct('recur' + n + 'Pct', null);
+        leanSkipBox('recur', n).checked = false;
+    }
 
     function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
         document.getElementById('spouseBlock').style.display = 'none';
@@ -261,107 +367,4 @@
         let a = seed | 0;
         Math.random = function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
         try { return fn(); } finally { Math.random = saved; }
-    }
-    function withRepeatableRandom(enabled, fn) {
-        if (!enabled) return fn();
-        return withMarketSeed(defaultMarketSeed(), fn);
-    }
-
-    // ---- Import from the ETF tracker ----
-    // The tracker's "Send to retirement planner" export carries today's market
-    // value per account and the non-registered gain against real ACB. Nothing
-    // is applied until it has been previewed and each figure ticked.
-    const TRACKER_FORMAT = 'etf-tracker-portfolio';
-    const TRACKER_FIELDS = [
-        { key: 'currentRrsp', id: 'currentRrsp', label: 'RRSP / RRIF balance', kind: 'money' },
-        { key: 'currentTfsa', id: 'currentTfsa', label: 'TFSA balance', kind: 'money' },
-        { key: 'liraBalance', id: 'liraBalance', label: 'LIRA / LIF balance (Bell DC pension not included)', kind: 'money' },
-        { key: 'currentNonReg', id: 'currentNonReg', label: 'Non-registered balance', kind: 'money' },
-        { key: 'nonRegCapitalGainsPct', id: 'nonRegCapitalGainsPct', label: 'Non-registered unrealized gain (% of value)', kind: 'pct', optional: true, missing: 'No cost basis in the tracker' },
-        { key: 'bellDcBalance', id: 'bellDcBalance', label: 'Bell Canada DC pension balance', kind: 'money', optional: true, missing: 'No Bell DC snapshot in the tracker' },
-        { key: 'contribBellDc', id: 'contribBellDc', label: 'Bell DC annual contribution (you + Bell)', kind: 'money', optional: true, missing: 'No contribution figure in the tracker' },
-        { key: 'nonRegYieldPct', id: 'nonRegYieldPct', label: 'Non-registered taxable income each year (% of balance)', kind: 'pct', optional: true, max: 10, missing: 'No statement income in the tracker' },
-        { key: 'mcVolatility', id: 'mcVolatility', label: 'Monte Carlo volatility, measured from your holdings (%)', kind: 'pct', optional: true, max: 40, missing: 'Not measured yet', note: 'used when the return model is Monte Carlo; also locks the volatility to your portfolio\'s history' }
-    ];
-    let pendingTrackerImport = null;
-
-    function trackerFmt(kind, v) {
-        if (v === null || v === undefined || isNaN(v)) return '—';
-        return kind === 'pct' ? (Math.round(v * 100) / 100) + '%' : '$' + Math.round(v).toLocaleString();
-    }
-
-    function validateTrackerImport(obj) {
-        const errors = [];
-        if (!obj || typeof obj !== 'object') return { errors: ['that is not a portfolio export'] };
-        if (obj.format !== TRACKER_FORMAT) return { errors: ['this is not an ETF-tracker portfolio export (missing "format": "' + TRACKER_FORMAT + '")'] };
-        if (obj.version !== 1) errors.push('unsupported export version ' + obj.version);
-        const pl = obj.planner;
-        if (!pl || typeof pl !== 'object') return { errors: ['the export has no "planner" section'] };
-        const values = {};
-        TRACKER_FIELDS.forEach(f => {
-            const v = pl[f.key];
-            // Optional fields may be absent (an older export) or null (the tracker has nothing to say).
-            if (f.optional && (v === null || v === undefined)) { values[f.key] = null; return; }
-            if (typeof v !== 'number' || !isFinite(v) || v < 0) { errors.push(f.key + ' must be a number of 0 or more'); return; }
-            const cap = f.max || 100;
-            if (f.kind === 'pct' && v > cap) { errors.push(f.key + ' can\'t be over ' + cap); return; }
-            values[f.key] = v;
-        });
-        return { errors, values };
-    }
-
-    function loadTrackerFile(input) {
-        const file = input.files && input.files[0];
-        if (!file) return;
-        const reader = new FileReader();
-        reader.onload = function () {
-            document.getElementById('trackerImportJson').value = String(reader.result || '');
-            previewTrackerImport();
-        };
-        reader.readAsText(file);
-        input.value = '';
-    }
-
-    function previewTrackerImport() {
-        const box = document.getElementById('trackerImportPreview');
-        const applyBtn = document.getElementById('trackerApplyBtn');
-        pendingTrackerImport = null;
-        applyBtn.style.display = 'none';
-        const raw = document.getElementById('trackerImportJson').value.trim();
-        if (!raw) { box.innerHTML = '<span style="color:#dc2626;">Paste the portfolio export first.</span>'; return; }
-        let obj;
-        try { obj = JSON.parse(raw); } catch (e) {
-            box.innerHTML = '<span style="color:#dc2626;">That isn\'t valid JSON (' + escHtml(e.message) + '). Copy the whole block again, including the { at the start and } at the end.</span>';
-            return;
-        }
-        const check = validateTrackerImport(obj);
-        if (check.errors.length) {
-            box.innerHTML = '<span style="color:#dc2626;">Nothing imported: ' + escHtml(check.errors.join('; ')) + '.</span>';
-            return;
-        }
-        pendingTrackerImport = obj;
-        let html = '<div style="margin:6px 0;">Portfolio as of <strong>' + escHtml(new Date(obj.asOf).toLocaleString()) + '</strong>' +
-            (obj.pricesAsOf ? ' (oldest price ' + escHtml(obj.pricesAsOf) + ')' : '') + '.</div>';
-        html += '<table style="width:100%; border-collapse:collapse;"><tr style="text-align:left; color:#64748b;"><th></th><th>Field</th><th style="text-align:right;">Now</th><th style="text-align:right;">Import</th></tr>';
-        TRACKER_FIELDS.forEach(f => {
-            const incoming = check.values[f.key];
-            const current = parseFloat(document.getElementById(f.id).value);
-            const noData = incoming === null || incoming === undefined;
-            // A zero would wipe a balance the tracker simply doesn't hold (say a
-            // LIRA at another institution), so it starts unticked.
-            const wipes = !noData && incoming === 0 && current > 0;
-            const checked = !noData && !wipes;
-            html += '<tr style="border-top:1px solid #e2e8f0;"><td><input type="checkbox" class="trackerTick" data-key="' + f.key + '" style="width:auto; margin:0;"' +
-                (checked ? ' checked' : '') + (noData ? ' disabled' : '') + '></td><td>' + escHtml(f.label) +
-                (wipes ? '<br><span style="color:#a16207;">Tracker holds nothing here — unticked so it doesn\'t zero your ' + escHtml(trackerFmt(f.kind, current)) + '</span>' : '') +
-                (noData ? '<br><span style="color:#a16207;">' + escHtml(f.missing || 'Nothing in the tracker') + ' — your current figure is kept</span>' : '') +
-                (!noData && f.note ? '<br><span style="color:#64748b;">' + escHtml(f.note) + '</span>' : '') +
-                '</td><td style="text-align:right;">' + escHtml(trackerFmt(f.kind, current)) + '</td><td style="text-align:right;"><strong>' + escHtml(trackerFmt(f.kind, incoming)) + '</strong></td></tr>';
-        });
-        html += '</table>';
-        (obj.warnings || []).forEach(w => { html += '<div style="color:#a16207; margin-top:6px;">⚠ ' + escHtml(w) + '</div>'; });
-        if (obj.notTracked) html += '<div style="color:#64748b; margin-top:6px;">' + escHtml(obj.notTracked) + ' Adjust the figures below if your real totals differ.</div>';
-        box.innerHTML = html;
-        pendingTrackerImport = { obj: obj, values: check.values };
-        applyBtn.style.display = 'inline-block';
     }

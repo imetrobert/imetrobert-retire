@@ -1,4 +1,87 @@
-[index.html lines 8145-8455; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8124-8455; generated piece: copy FIND text from here; the change file names index.html]
+            const val = id => { const e = document.getElementById(id); return e && e.value !== '' ? e.value : '?'; };
+            const mode = document.getElementById('optimizerMode');
+            if (!sp && mode && mode.value === 'auto') return 'Start age chosen in Results';
+            return 'Starts at ' + val(sp ? 'spouseQppStartAge' : 'qppStartAge') + ' / ' + val(sp ? 'spouseOasStartAge' : 'oasStartAge');
+        }
+        if (/^(eventCard|recurCard)/.test(idm)) {
+            const nm = card.querySelector('input[type="text"]');
+            const am = card.querySelector('input[type="number"]');
+            const amt = am ? parseFloat(am.value) : 0;
+            const name = nm ? nm.value.trim() : '';
+            if (!(amt > 0) && !name) return 'Not used';
+            return (name ? name.slice(0, 18) + (name.length > 18 ? '…' : '') + ' · ' : '') + (amt > 0 ? '$' + Math.round(amt).toLocaleString() : '');
+        }
+        const nums = Array.from(card.querySelectorAll('input[type="number"]'));
+        { const balEl = card.dataset.bal ? document.getElementById(card.dataset.bal) : null; if (balEl) nums.unshift(balEl); }   // the balance sits in the account's own card
+        // An account card always says what is there today and what is added each year, even when both are zero: a blank
+        // summary left the Bell, locked-in and FTQ cards with no line at all, which is exactly what the collapsed card is for.
+        const balNow = card.dataset.bal ? document.getElementById(card.dataset.bal) : null;
+        if (balNow) {
+            const b = parseFloat(balNow.value), hasB = !isNaN(b) && b !== 0;
+            const cEl = card.querySelector('input[id^="contrib"]');
+            const c = cEl ? parseFloat(cEl.value) : NaN;
+            let out = '$' + Math.round(hasB ? b : 0).toLocaleString();
+            out += ' · ' + ((c > 0) ? '+$' + Math.round(c).toLocaleString() + '/yr' : 'not adding');
+            if (hasB && balNow.dataset.touched !== '1') out += ' · example';
+            return out;
+        }
+        const first = nums.find(i => i.value !== '' && parseFloat(i.value) !== 0 && !/age/i.test(i.id)) || nums.find(i => i.value !== '' && parseFloat(i.value) !== 0);
+        if (!first) {
+            const ttl = (card.querySelector('.ch-title') || {}).textContent || '';
+            if (/employer pension|Bell pension/i.test(ttl)) { const sel = card.querySelector('select'); return sel && sel.options[sel.selectedIndex] ? sel.options[sel.selectedIndex].text.slice(0, 24) : ''; }
+            return nums.length ? 'Not used' : '';
+        }
+        let s = fmtInputMoney(first.id, first.value);
+        if (s.charAt(0) !== '$') return first.id === 'inflationPct' ? s + '%' : '';
+        const second = nums.find(i => i !== first && /^contrib/i.test(i.id) && parseFloat(i.value) > 0);
+        if (second) s += ' · +' + fmtInputMoney('Amount', second.value) + '/yr';
+        else if (nums.some(i => /^contrib/i.test(i.id))) s += ' · not adding';
+        if (s.charAt(0) === '$' && first.dataset.touched !== '1') s += ' · example';
+        return s;
+    }
+    function refreshCardSummary(card) {
+        const el = card.querySelector(':scope > h4 .ch-sum');
+        if (el) el.textContent = cardSummary(card);
+    }
+    function refreshCollapsibleSummaries() {
+        document.querySelectorAll('.asset-row.collapsible').forEach(refreshCardSummary);
+    }
+    // ---- Which accounts do you have today (2026-12-30) ----
+    // Step 2 opens with one checklist instead of a wall of cards: only the account types ticked keep their section, and each
+    // section holds its own balance and its yearly contribution. Unticking a type counts as "not applicable" (the same empty
+    // state as before, saved as 0), and the number typed there is kept in the page so re-ticking puts it back.
+    const ACCT_PICK = [
+        { key: 'rrsp', bal: 'currentRrsp', label: 'RRSP' },
+        { key: 'tfsa', bal: 'currentTfsa', label: 'TFSA' },
+        { key: 'lira', bal: 'liraBalance', label: 'LIRA (locked-in retirement account)' },
+        { key: 'bell', bal: 'bellDcBalance', label: 'Bell pension (DC)' },
+        { key: 'ftq', bal: 'ftqBalance', label: 'FTQ fund' },
+        { key: 'fond', bal: 'fondBalance', label: 'Fondaction', off: true },
+        { key: 'dpsp', bal: 'dpspBalance', label: 'DPSP', off: true },
+        { key: 'vrsp', bal: 'vrspLocked', label: 'VRSP', off: true },
+        { key: 'prpp', bal: 'prppBalance', label: 'PRPP', off: true },
+        { key: 'db', card: 'dbCard', label: 'Defined-benefit pension', off: true },
+        { key: 'annuity', card: 'annuityCard', label: 'Annuity', off: true },
+        { key: 'crcd', bal: 'crcdBalance', label: 'CRCD shares', off: true },
+        { key: 'fhsa', bal: 'fhsaBalance', label: 'FHSA', off: true },
+        { key: 'nonreg', bal: 'currentNonReg', label: 'Non-registered savings' },
+        { key: 'lif', card: 'lifCard', label: 'LIF' },
+        { key: 'rrif', card: 'rrifCard', label: 'RRIF' },
+        { key: 'rlif', card: 'rlifCard', label: 'Federal RLIF' }
+    ];
+    function acctPickCard(bal) {
+        const el = document.getElementById(bal);
+        return el ? el.closest('.asset-row') : null;
+    }
+    function acctPickNote() {
+        const out = document.getElementById('acctPickNote');
+        if (!out) return;
+        const on = ACCT_PICK.filter(a => { const c = document.getElementById('pick' + a.key.charAt(0).toUpperCase() + a.key.slice(1)); return c && c.checked; });
+        out.innerHTML = on.length
+            ? '<b>' + on.length + ' of ' + ACCT_PICK.length + ':</b> ' + on.map(a => a.label).join(', ') + '.'
+            : '<b>None selected.</b> The planner will treat you as having no savings accounts. Tick at least one unless that is right.';
+    }
     function acctPickShow(a, on) {
         if (!a.bal) {                                  // a payout account with no balance box of its own
             const c = document.getElementById(a.card);
@@ -248,65 +331,3 @@
         if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
         return out;
     }
-
-    // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
-    // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
-    // two never disagree; the money moves are yearActionList's; tax and the OAS recovery come from the row itself.
-    // GIS income cut-off for a single pensioner, from canada.ca (Guaranteed Income Supplement - Do you qualify:
-    // "I am single, divorced, or widowed - less than $23,208"). The test is income without OAS; later years are
-    // indexed by the plan's own price level. Hard-coded like the TFSA limit, and the only government reminder whose
-    // relevance depends on the money in the plan rather than on the calendar.
-    const GIS_SINGLE_MAX_INCOME = 23208;
-    function planContext(p, rows) {
-        const la = lastResultsArgs || [];
-        const rules = la[2] || ((typeof getTaxRules === 'function') ? getTaxRules() : {});
-        const govAge = +la[3] || 65, oasAge = +la[4] || 65;
-        return {
-            rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
-            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
-            cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
-        };
-    }
-    const PLAN_GROUP = { gov: 'Government', money: 'Money', tax: 'Tax', watch: 'Watch' };
-    function yearPlanItems(r, p, ctx) {
-        const out = [];
-        const push = (g, t) => { if (t) out.push({ g: g, t: t }); };
-        const has = v => Math.round(v || 0) !== 0;
-        const M = v => fmtNum(v);
-        // 1. Government: the applications, letters and deadlines that fall in this calendar year. A deadline the
-        //    plan is already acting on this year (the conversion, the LIF opening) is not repeated as a reminder.
-        const calYear = ctx.born + Math.round(r.age);
-        const moves = yearActionList(r, p);
-        const done = t => moves.some(m => new RegExp(t).test(m));
-        // The GIS test is done on the engine's own row, never on the display copy: the cards can be shown in
-        // today's dollars, and comparing a deflated income with an indexed cut-off would let the line through.
-        const eng = (((lastResultsArgs || [])[0] || {}).scheduleRows || []).find(x => x.age === r.age) || r;
-        const gisCap = GIS_SINGLE_MAX_INCOME * (eng.inflationIndex || 1);
-        // Same measure the engine uses for GIS itself: income without OAS, less the $5,000 of other income the
-        // federal test leaves out. A year where the plan already pays GIS always gets the reminder.
-        const gisIncome = Math.max(0, (eng.splitBase || 0) - (eng.oasIncGross || 0) - 5000);
-        const gisQualifies = (eng.gisInc || 0) > 0 || gisIncome <= gisCap;
-        const lockedIn = Math.max(0, (r.simLira || 0) - (r.oBell || 0));
-        (ctx.cal || []).filter(i => i.year === calYear).forEach(i => {
-            // A reminder only goes in when this plan's own figures could make it apply.
-            if (/Guaranteed Income Supplement/.test(i.title) && !gisQualifies) return;
-            if (/RRSP maturity deadline/.test(i.title) && done('^Open your RRIF')) return;
-            if (/RRSP maturity deadline/.test(i.title) && !has(r.simRrspOnly) && !has(r.rrifConvThisYear)) return;
-            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && done('^Open your LIF')) return;
-            if (/locked-in account \(LIRA\) to a LIF/.test(i.title) && lockedIn <= 0) return;
-            push('gov', i.title + '. ' + i.text);
-        });
-        // 2. Money moves: conversions, unlocks, take-outs, money going back in.
-        moves.forEach(t => push('money', t));
-        // 3. Tax and what to watch. Only once the plan is paying him: in a working year the tax is taken at the
-        //    payroll and this tool does not model it, so it must not claim a bill to set aside.
-        const retired = !!p.alreadyRetired || r.age >= (+p.targetAge || 0);
-        if (retired) {
-            const taxBill = (r.taxPaid || 0) + (r.clawback || 0), wh = r.withholdingTax || 0;
-            const owing = Math.max(0, taxBill - wh);
-            if (owing > 200) push('tax', 'Set aside ' + M(owing) + ' of the money you receive for income tax: this year\'s tax is ' + M(taxBill) + ' and ' + (wh > 0 ? 'the bank withholds ' + M(wh) : 'nothing is withheld on these withdrawals') + '.');
-            const inst = ctx.qc ? 1800 : 3000;
-            const all = ctx.rows || [], rowAt = a => all.find(x => Math.round(x.age) === Math.round(a));
-            const owedOf = x => x ? Math.max(0, (x.taxPaid || 0) + (x.clawback || 0) - (x.withholdingTax || 0)) : 0;
-            // The rule: instalments are required for a year whose net tax owing is over the threshold when either of
-            // the two years before it was over the threshold too. Say it once, in the first year it actually applies.
