@@ -212,3 +212,15 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   changes once Bell's written rules arrive (it then weighs the income fund managed at Bell against moving all or a share
   out, and recommends the split). Wording only: no number, no rule and no field changed, and the two inputs on the card
   (balance and yearly contribution) are untouched.
+- 2026-12-31 [Instinct]: account vocabulary fixed and a glossary added (change file account-terms-glossary-01). The three terms
+  stay distinct everywhere: RRSP is the regular one, "locked-in RRSP" is always spelled out in full (never shortened to RRSP,
+  never called a LIRA), and the RLIF is the vehicle that unlocks up to 50% and pays under LIF-style limits. On the Bell card,
+  step 2 of the route no longer states a direct RLIF transfer as fact: it says plainly that whether the money goes straight
+  there or must pass through a locked-in RRSP first is unconfirmed, and the unconfirmed list says the same. New: a collapsible
+  "What each account type is (glossary)" under the account picker, written contrast first. It opens on the two questions that
+  separate every account (locked or unlocked, and must it pay a minimum each year), then one plain line each for RRSP,
+  locked-in RRSP, RLIF, LIF, RRIF, TFSA and the Bell DC pension: who can withdraw, the minimum and maximum rules, what unlocks
+  what, and which entry is the unlocked or locked version of another. A plan line that opens an account type he has never had
+  (a RRIF, a LIF, an RLIF) now carries a "what is a ...?" link that shows that same glossary entry in place, over the page,
+  with one tap to the whole glossary: the text lives once, on the Money step. Wording and help text only: no number, no rule
+  and no field changed.
