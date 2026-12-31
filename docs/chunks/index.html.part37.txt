@@ -1,4 +1,116 @@
-[index.html lines 10575-10778; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10487-10746; generated piece: copy FIND text from here; the change file names index.html]
+    function openOtherIncome() {
+        if (!oiDraft) oiDraft = Object.assign({}, OI.list);
+        const sh = buildOiSheet();
+        document.getElementById('oiErr').hidden = true;
+        document.getElementById('oiStopBtn').style.display = OI.on ? '' : 'none';
+        oiRender();
+        sh.classList.add('open');
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+    }
+    function closeOi() { const sh = document.getElementById('oiSheet'); if (sh) sh.classList.remove('open'); }
+    function oiCancel() { oiDraft = null; closeOi(); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') closeOi(); });
+    function oiFill() {
+        const v = parseFloat(document.getElementById('oiFillVal').value), r = oiRange();
+        if (!r || !isFinite(v) || v < 0) return;
+        for (let a = r.start; a <= r.end; a++) oiDraft[a] = v;
+        oiRender();
+    }
+    function oiRender() {
+        const r = oiRange(), list = document.getElementById('oiList'); list.innerHTML = '';
+        document.getElementById('oiRangeNote').textContent = r
+            ? 'Ages ' + r.start + ' to ' + r.end + ', from the ages you entered in Steps 1 and 3 (you are ' + r.cur + ' today). Change them there to change this list.'
+            : 'First enter your age today and the age you retire in Step 1, and the age to plan until in Step 3. The list is built from them.';
+        document.getElementById('oiBasisNote').textContent = document.getElementById('otherIncBasis').value === 'year'
+            ? 'Amounts are in the dollars of each year: they are not raised for inflation.'
+            : 'Amounts are in today\'s dollars: the plan raises them for inflation each year. You can change this on the card.';
+        if (!r) { oiUpdateTotal(); return; }
+        for (let a = r.start; a <= r.end; a++) {
+            const row = document.createElement('div'); row.className = 'oi-row';
+            const ag = document.createElement('span'); ag.className = 'oi-a'; ag.textContent = 'Age ' + a;
+            const yr = document.createElement('span'); yr.className = 'oi-y'; yr.textContent = String(r.year + (a - r.cur));
+            const inp = document.createElement('input'); inp.type = 'number'; inp.min = '0'; inp.step = 'any'; inp.inputMode = 'decimal';
+            inp.setAttribute('aria-label', 'Income expected at age ' + a);
+            const cur = parseFloat(oiDraft[a]); inp.value = cur > 0 ? cur : '';
+            inp.oninput = () => { oiDraft[a] = inp.value; oiUpdateTotal(); };
+            row.appendChild(ag); row.appendChild(yr); row.appendChild(inp); list.appendChild(row);
+        }
+        oiUpdateTotal();
+    }
+    function oiUpdateTotal() {
+        const t = oiTotal(oiDraft || {}, oiRange());
+        document.getElementById('oiTotal').textContent = oiMoney(t.total);
+        document.getElementById('oiErr').hidden = true;
+    }
+    function oiCommit() {
+        const r = oiRange(), list = oiClean(oiDraft);
+        if (!r || !oiTotal(list, r).years) { document.getElementById('oiErr').hidden = false; return; }
+        OI = { on: true, list: list };
+        oiDraft = null; closeOi(); oiUi();
+        try { saveProfileProgress(); showSaveBadge('Saved for this scenario'); } catch (e) { /* ignore */ }
+    }
+
+    function showInfo(title, html) {
+        let sh = document.getElementById('infoSheet');
+        if (!sh) {
+            sh = document.createElement('div'); sh.id = 'infoSheet';
+            sh.innerHTML = '<div class="bd" onclick="closeInfo()"></div><div class="sh" role="dialog" aria-modal="true"><h3></h3><div class="tx"></div><button type="button" class="x secondary" onclick="closeInfo()">Got it</button></div>';
+            document.body.appendChild(sh);
+        }
+        sh.querySelector('h3').textContent = title || 'More info';
+        sh.querySelector('.tx').innerHTML = html;
+        sh.classList.add('open');
+    }
+    function closeInfo() { const sh = document.getElementById('infoSheet'); if (sh) sh.classList.remove('open'); }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeInfo(); closeExp(); } });
+    function initInfoNotes() {
+        document.querySelectorAll('.note-text').forEach(n => {
+            if (n.id || n.dataset.info || n.closest('#infoSheet')) return;
+            const txt = (n.textContent || '').trim();
+            if (txt.length <= 90) return;
+            let title = 'More info', prev = n.previousElementSibling;
+            for (let i = 0; i < 6 && prev; i++, prev = prev.previousElementSibling) {
+                if (prev.tagName === 'LABEL') { title = prev.textContent.trim().replace(/[:?]+$/, ''); break; }
+            }
+            if (title === 'More info') { const h = n.closest('.asset-row') && n.closest('.asset-row').querySelector('h4 .ch-title, h4'); if (h) title = h.textContent.trim(); }
+            // Two notes in a row share one button: the second is added to the first one's pop-up. A note that sits
+            // directly after a wrapper holding the card's first note (the LIRA card: the balance note lives inside
+            // .have-row, the jurisdiction note sits on the row itself) belongs to the same card, so it joins that
+            // button instead of stacking a second "Why this matters" under the first.
+            let prevBtn = n.previousElementSibling;
+            if (!(prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder)) {
+                // Same card only, and only a button that comes before this note: the LIRA card's jurisdiction note
+                // sits on the row while the balance note lives inside .have-row, so they never look adjacent.
+                const card = n.closest('.asset-row') || n.parentElement;
+                const chip = card && card.querySelector ? card.querySelector('.info-btn') : null;
+                if (chip && chip._holder && (chip.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING)) prevBtn = chip;
+            }
+            if (prevBtn && prevBtn.classList.contains('info-btn') && prevBtn._holder) {
+                prevBtn._holder.insertAdjacentHTML('beforeend', '<p>' + n.innerHTML + '</p>');
+                n.dataset.info = '1'; n.remove(); return;
+            }
+            const holder = document.createElement('div');
+            holder.innerHTML = '<p>' + n.innerHTML + '</p>';
+            const btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'info-btn';
+            btn._holder = holder;
+            btn.innerHTML = '<i class="info-i">i</i> Why this matters';
+            btn.addEventListener('click', () => showInfo(title, holder.innerHTML));
+            n.dataset.info = '1';
+            n.replaceWith(btn);
+        });
+        // Wordy blue/green banners become one-line expandable tips.
+        document.querySelectorAll('.question-step .verify-banner').forEach(b => {
+            if (b.dataset.tip) return; b.dataset.tip = '1';
+            const st = b.querySelector('strong:not([id])');
+            const head = st ? st.textContent.trim().replace(/\.$/, '') : 'Good to know';
+            if (st) st.remove();
+            const d = document.createElement('details'); d.className = 'tipbox';
+            d.innerHTML = '<summary>ⓘ ' + head + '</summary><div>' + b.innerHTML + '</div>';
+            b.replaceWith(d);
+        });
+    }
 
     function initUi() {
         // Number pads: decimals for money, plain digits for ages (returns can be negative, so they keep the full keypad).
@@ -147,59 +259,3 @@
             [60, 65, 70].filter(a => a >= first && a <= 71).forEach(a => defs.push({ id: 'all' + a, label: 'Move all of the remaining RRSP into a RRIF at ' + a, over: { rrifConvList: [{ age: a, amt: 0 }] } }));
             if (65 >= first) defs.push({ id: 'half65', label: 'Move half of the remaining RRSP at 65, the rest at 71', over: { rrifConvList: [{ age: 65, amt: Math.round(rrspOnly / 2) }] } });
         }
-        const lockedBal = (p.liraBalance || 0) + (bellHasFunds(p) ? Math.max(1, p.bellDcBalance || 0) : 0);
-        if (p.cmpOptLif === 'on' && (p.liraBalance || 0) > 0) [55, 60, 65, 70].filter(a => a >= first || a >= p.targetAge).forEach(a => defs.push({ id: 'lif' + a, label: 'Open the LIF at ' + a, over: { lifOpenAge: a } }));
-        // Federal unlock routes: each row names the source and the receiving account. A route is never ranked: its RLIF limits are an unverified assumption.
-        const routeWhy = (ro) => { const ck = ACCT_RULES.rlifRouteCheck(ro); return ck.label + ': ' + ck.reasons.join(' '); };
-        const reliesUnlock = 'Scenario only: needs confirmation: this run moves money through the federal RLIF route. The RLIF\'s own withdrawal limits and the qualifying direct transfer are not verified by this planner';
-        if (p.cmpOptRlif === 'on' && lockedBal > 0) {
-            const srcs = [];
-            if (bellHasFunds(p)) srcs.push(['bell', 'from the Bell pension']);
-            if (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec') srcs.push(['lira', 'from the LIRA']);
-            if (p.liraBalance > 0 && p.liraJurisdiction === 'quebec') srcs.push(['lira', 'from the Quebec LIRA']);
-            const dests = [['rrsp:existing', 'to your existing RRSP'], ['rrsp:new', 'to a new RRSP'], ['rrif:existing', 'to your existing RRIF'], ['rrif:new', 'to a new RRIF']];
-            srcs.forEach(sr => dests.forEach(d => {
-                const over = { rlifUnlockEnabled: true, rlifSrc: sr[0], rlifDest: d[0] };
-                defs.push({ id: 'rlif:' + sr[0] + ':' + d[0], label: 'Unlock ' + (p.rlifUnlockPct || 50) + '% ' + sr[1] + ' ' + d[1] + ' (via its own RLIF)', over: over, route: true, blocked: routeWhy(routeInputOf(p, over)) });
-            }));
-        }
-        if (p.cmpOptExtra === 'on') {
-            const minPen = Math.min(c.q, c.o), start = p.extraRegStartAge > 0 ? p.extraRegStartAge : p.targetAge, end = p.extraRegEndAge > 0 ? p.extraRegEndAge : Math.max(start, minPen - 1);
-            [10000, 20000].forEach(x => defs.push({ id: 'x' + x, label: 'Extra RRSP/RRIF withdrawal of ' + money(x) + ' a year (ages ' + start + ' to ' + end + ')', over: { extraRegAmt: x, extraRegStartAge: start, extraRegEndAge: end } }));
-        }
-        const bellConfirmed = p.bellExitConfirmed === 'on' && !!p.bellExitDate;
-        const legacyBlock = (p.rrifAlready === 'on' && (p.rrifOpenBal === null || p.rrifOpenBal === undefined) && p.currentRrsp > 0) ? 'older plan: confirm how much of the RRSP/RRIF balance is the RRIF (Step 2)' : '';
-        const globalBlock = legacyBlock;
-        const seen = {};
-        const cands = defs.filter(d => { const k = JSON.stringify(d.over); if (seen[k] && d.id !== 'base') return false; seen[k] = 1; return true; }).map(d => {
-            const r = sim(c, d.over), m = metrics(r, Object.assign({}, p, d.over));
-            // Any row whose run moves money through the unlock (even one inherited from Step 2) is not ranked.
-            const usesUnlock = (r.rlifTransferAmount || 0) > 0.5;
-            // Bell stays deferred in this planner: it never opens as a LIF and never draws, so holding Bell money, or opening a separate LIRA as a LIF, does not gate a row.
-            // Only an actual dated Bell-to-RLIF transfer record in THIS row's run counts as a Bell move; a skipped route (no record) shows its reason and moves nothing.
-            const usesBell = (r.bellFuture || 0) > 0.5;
-            const bellXfers = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' && /^bell/.test(String(x.srcId || x.from || '').toLowerCase()));
-            const bellMove = bellXfers.length ? { what: 'moves Bell funds into its own RLIF', year: bellXfers[0].year } : null;
-            const claw = r.scheduleRows.reduce((t, x) => t + (x.clawback || 0) / (x.inflationIndex || 1), 0) + (r.preClawToday || 0);
-            const mvTxt = (r.acctTransfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').map(x => (x.kind === 'direct' ? 'RLIF → ' + (x.dstId || x.to) : (x.srcId || x.from) + ' → RLIF') + ' ' + money(x.amount) + (x.kind === 'direct' ? ' (RLIF keeps ' + money(x.srcAfter) + ', still locked in)' : '')).join('; ') || (r.routeSkipped ? 'no transfer happened: ' + r.routeSkipped.reason : '');
-            return { moves: mvTxt, id: d.id, label: d.label, m: m, claw: claw, funded: m.short === null, incomplete: r.acctIncomplete || [], estate: m.estate, blocked: [d.blocked, usesUnlock && !d.blocked ? (r.routeStatus ? (r.routeStatus.label + ': ' + r.routeStatus.reasons.join(' ')) : 'Not modelled: this older unlock setting does not name the receiving account, so the planner will not guess it') : '', bellMove && !bellConfirmed ? 'Bell eligible date not confirmed (Step 2)' : '', globalBlock].filter(Boolean).join('; '), usesUnlock: usesUnlock, usesBell: usesBell, bellMove: bellMove, over: d.over, tl: r.acctTimeline };
-        });
-        window.__movesDebug = cands;
-        const rk = ACCT_RULES.rank(cands);
-        const reasonsAll = Array.from(new Set(cands.map(k => k.blocked).filter(Boolean).join('; ').split('; ').filter(Boolean))).slice(0, 3).join('; ');
-        const base = cands[0];
-        const rows = cands.map(k => {
-            const rej = rk.rejected.find(x => x.id === k.id), pos = rk.ranked.indexOf(k.id);
-            const d1 = k.estate - base.estate, d2 = k.m.tax - base.m.tax;
-            return [esc(k.label), money(k.m.tax), money(k.claw), lastsTxt(k.m), money(k.estate),
-                (k.moves ? '<div class="note-text" style="margin:0 0 3px;">What moves: ' + esc(k.moves) + '</div>' : '') + (k.id === 'base' ? '—' : ((d1 >= 0 ? '+' : '−') + money(Math.abs(d1)) + ' estate, ' + (d2 >= 0 ? '+' : '−') + money(Math.abs(d2)) + ' tax')),
-                rej ? 'Not ranked: ' + esc(rej.why) : '#' + (pos + 1)];
-        });
-        const bestRow = rk.ranked.length ? cands.findIndex(k => k.id === rk.ranked[0]) : -1;
-        let h = '<div class="ptbox">' + table(['Strategy', 'Lifetime tax', 'OAS recovery tax', 'Money lasts', 'Left to family after tax', 'Versus your baseline', 'Rank'], rows, bestRow);
-        h += rk.ranked.length ? note('Highlighted = the best of the strategies tested: the most left to your family after tax among those that fully fund your spending. It is not the best possible plan.')
-            : note('None of the strategies tested can be ranked' + (reasonsAll ? ': ' + reasonsAll : ' (they do not fund your spending, or something is unconfirmed or incomplete)') + '.');
-        if (cands.some(k => k.usesUnlock || /RLIF|older unlock/.test(k.blocked))) h += note('Rows that move money through the federal RLIF route keep their results but are Not ranked: the RLIF\'s own withdrawal limits and the qualifying direct transfer are an assumption this planner cannot verify, so they show as Scenario only: needs confirmation, Not modelled or Blocked, never as advice.');
-        h += note('Returns, inflation, lifespan and your spending target are the same in every row. Nothing is applied or saved: to use one, change that setting yourself.', unit());
-        finish(box, h + '</div>');
-    };

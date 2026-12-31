@@ -1,4 +1,32 @@
-[index.html lines 8749-8957; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8745-8952; generated piece: copy FIND text from here; the change file names index.html]
+            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
+            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
+            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
+            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
+            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
+            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
+            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
+            if (has(r.pensionCredFed)) s2 += R('Federal pension income credit: your RRIF and pension income saves you about ' + fmtNum(r.pensionCredFed) + ' of tax this year.', null, true);
+            if (has(r.pensionCredMissed)) s2 += R('Your RRSP withdrawal does not count as pension income. If that money were in a RRIF, the federal credit would be about ' + fmtNum(r.pensionCredMissed) + ' higher (and the provincial credit too).', null, true);
+            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
+                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
+            }
+            // 3) Moved or reinvested
+            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
+            const dTot = dest.reduce((t, d) => t + d[1], 0);
+            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
+            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
+            const penMove = Math.max(0, dTot - srcTot);
+            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
+            let s3 = '';
+            srcLines.forEach(x => {
+                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
+                else s3 += R(x[0] + ' (moved on)', x[1]);
+            });
+            if (has(unlock)) s3 += R(unlockTxt, unlock);
+            const moveTot = toTfsa + toNon + unlock;
+            // ---- Account-first "Do this" view ----
+            const AB = {};
             const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
             put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
             put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
@@ -179,32 +207,3 @@
         add('asm', 'The RLIF\'s own limits are treated like a LIF\'s here, because this planner cannot verify them.');
         add('fed', 'A second public option at 55 and over, separate from the 50%: if all of your federally locked-in accounts together are worth $37,300 or less (50% of the 2026 YMPE of $74,600), the whole balance can be unlocked as cash or moved to an RRSP or RRIF.');
         add('asm', 'The two moves are the unlock itself, which is a transfer and not spendable cash, and later withdrawals from the RRIF or RLIF, which are taxed as ordinary income.');
-
-        // What this plan actually does, from its own run. The forecast first; then the provisional Bell scenario, which is
-        // the only place Bell money moves today, labelled as the assumption it is; then a plain "nothing unlocked".
-        const unlocked = run.rlifTransferAmount || 0, uAge = run.rlifTransferAge;
-        const xfersOf = r => (r && r.acctTransfers ? r.acctTransfers : []);
-        const prov = (p.bellProvOptIn === 'on' && typeof lastBellRuns !== 'undefined' && lastBellRuns && lastBellRuns.prov) ? lastBellRuns.prov : null;
-        const pAmt = prov ? (prov.rlifTransferAmount || 0) : 0, pAge = prov ? prov.rlifTransferAge : null;
-        const bellAtExit = run.bellFuture || 0;
-        const sumX = list => list.reduce((t, x) => t + (x.amount || 0), 0);
-        const destLabel = v => { const d = ACCT_RULES.routeDest(v); return d ? d.label : 'the account you named'; };
-        let mine = '';
-        if (unlocked > 0 && uAge) {
-            const toRlif = xfersOf(run).filter(x => x.kind === 'to-rlif');
-            const srcTxt = toRlif.length ? money(sumX(toRlif)) : money(bellAtExit || unlocked * 2);
-            mine = 'In this forecast the locked-in money (' + srcTxt + ') moves into its own federal RLIF and ' + money(unlocked) + ' comes out to ' + destLabel(p.bellProvOptIn === 'on' ? p.bellProvDest : p.rlifDest) + ' at age ' + uAge + '.';
-        } else if (pAmt > 0 && pAge) {
-            const toRlif = xfersOf(prov).filter(x => x.kind === 'to-rlif');
-            mine = lifRlifTag('asm') + 'The provisional Bell scenario models this: ' + money(toRlif.length ? sumX(toRlif) : pAmt * 2) + ' into its own federal RLIF and ' + money(pAmt) + ' out to ' + destLabel(p.bellProvDest) + ' at age ' + pAge + '. It is shown beside the forecast, never as the forecast, and it assumes Bell allows the direct RLIF transfer and that the first deposit and the unlock fall in the same year.';
-        } else if (run.routeSkipped && run.routeSkipped.reason) {
-            mine = 'No move is modelled: ' + run.routeSkipped.reason;
-        } else {
-            mine = 'No unlock is modelled in this plan: the locked-in money stays locked and pays out under the LIF or RLIF limits. Tick the one-time unlock in Step 2 to see it with your numbers.';
-        }
-        return '<div class="chart-card" id="lifRlifCard"><h3>Your LIF and RLIF moves, in order</h3>' +
-            '<p class="chart-note">Each line is tagged with what it rests on: what Bell confirmed by phone on December 30, 2026, a public federal rule, or an assumption this planner takes until Bell confirms it. The ladder is Bell\'s confirmed terms first, then the public rules, then the best guess, and the guess is always shown as a guess.</p>' +
-            '<ul style="margin:6px 0 4px 0; padding-left:18px; font-size:13px; color:#1e293b; list-style:none;">' + items.join('') + '</ul>' +
-            '<p class="chart-note" style="margin-top:8px;"><b>This plan:</b> ' + (mine.indexOf('<span') === 0 ? mine : bellEsc(mine)) + '</p>' +
-            '<p class="chart-note">Not advice: the rules above are public and Bell\'s terms are verbal. Confirm the direct-to-RLIF route, the fees and the deadlines with Bell or Desjardins before you sign anything. Public rules read on osfi-bsif.gc.ca: "Unlocking funds from a pension plan or from a locked-in retirement savings plan" (the 55-and-over one-time 50% row, the 60-day window, Form 2 spouse consent, the small-balance option) and "Unlocking from restricted life income funds" (the 50% is measured on the withdrawal date), plus the Pension Members\' Guide (the transfer options on leaving, and the spouse\'s Form 3.1 consent for a transfer).</p></div>';
-    }

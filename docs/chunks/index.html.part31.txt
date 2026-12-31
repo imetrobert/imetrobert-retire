@@ -1,4 +1,33 @@
-[index.html lines 8958-9181; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8953-9175; generated piece: copy FIND text from here; the change file names index.html]
+
+        // What this plan actually does, from its own run. The forecast first; then the provisional Bell scenario, which is
+        // the only place Bell money moves today, labelled as the assumption it is; then a plain "nothing unlocked".
+        const unlocked = run.rlifTransferAmount || 0, uAge = run.rlifTransferAge;
+        const xfersOf = r => (r && r.acctTransfers ? r.acctTransfers : []);
+        const prov = (p.bellProvOptIn === 'on' && typeof lastBellRuns !== 'undefined' && lastBellRuns && lastBellRuns.prov) ? lastBellRuns.prov : null;
+        const pAmt = prov ? (prov.rlifTransferAmount || 0) : 0, pAge = prov ? prov.rlifTransferAge : null;
+        const bellAtExit = run.bellFuture || 0;
+        const sumX = list => list.reduce((t, x) => t + (x.amount || 0), 0);
+        const destLabel = v => { const d = ACCT_RULES.routeDest(v); return d ? d.label : 'the account you named'; };
+        let mine = '';
+        if (unlocked > 0 && uAge) {
+            const toRlif = xfersOf(run).filter(x => x.kind === 'to-rlif');
+            const srcTxt = toRlif.length ? money(sumX(toRlif)) : money(bellAtExit || unlocked * 2);
+            mine = 'In this forecast the locked-in money (' + srcTxt + ') moves into its own federal RLIF and ' + money(unlocked) + ' comes out to ' + destLabel(p.bellProvOptIn === 'on' ? p.bellProvDest : p.rlifDest) + ' at age ' + uAge + '.';
+        } else if (pAmt > 0 && pAge) {
+            const toRlif = xfersOf(prov).filter(x => x.kind === 'to-rlif');
+            mine = lifRlifTag('asm') + 'The provisional Bell scenario models this: ' + money(toRlif.length ? sumX(toRlif) : pAmt * 2) + ' into its own federal RLIF and ' + money(pAmt) + ' out to ' + destLabel(p.bellProvDest) + ' at age ' + pAge + '. It is shown beside the forecast, never as the forecast, and it assumes Bell allows the direct RLIF transfer and that the first deposit and the unlock fall in the same year.';
+        } else if (run.routeSkipped && run.routeSkipped.reason) {
+            mine = 'No move is modelled: ' + run.routeSkipped.reason;
+        } else {
+            mine = 'No unlock is modelled in this plan: the locked-in money stays locked and pays out under the LIF or RLIF limits. Tick the one-time unlock in Step 2 to see it with your numbers.';
+        }
+        return '<div class="chart-card" id="lifRlifCard"><h3>Your LIF and RLIF moves, in order</h3>' +
+            '<p class="chart-note">Each line is tagged with what it rests on: what Bell confirmed by phone on December 30, 2026, a public federal rule, or an assumption this planner takes until Bell confirms it. The ladder is Bell\'s confirmed terms first, then the public rules, then the best guess, and the guess is always shown as a guess.</p>' +
+            '<ul style="margin:6px 0 4px 0; padding-left:18px; font-size:13px; color:#1e293b; list-style:none;">' + items.join('') + '</ul>' +
+            '<p class="chart-note" style="margin-top:8px;"><b>This plan:</b> ' + (mine.indexOf('<span') === 0 ? mine : bellEsc(mine)) + '</p>' +
+            '<p class="chart-note">Not advice: the rules above are public and Bell\'s terms are verbal. Confirm the direct-to-RLIF route, the fees and the deadlines with Bell or Desjardins before you sign anything. Public rules read on osfi-bsif.gc.ca: "Unlocking funds from a pension plan or from a locked-in retirement savings plan" (the 55-and-over one-time 50% row, the 60-day window, Form 2 spouse consent, the small-balance option) and "Unlocking from restricted life income funds" (the 50% is measured on the withdrawal date), plus the Pension Members\' Guide (the transfer options on leaving, and the spouse\'s Form 3.1 consent for a transfer).</p></div>';
+    }
     function lifRlifRender(run, p) {
         const box = document.getElementById('lifRlifCard');
         if (!box) return;
@@ -193,33 +222,3 @@
 
     // ---- Ask an AI about my plan (2026-12-01): copies a short summary with no names, account numbers or exact
     // balances, plus a prompt, for any free AI chat. Nothing is sent anywhere by this page.
-    function askAiText(rows, p, govAge, oasAge, o) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? 'QPP' : 'CPP';
-        const r0 = rows[0] || {}, k = v => Math.round((v || 0) / 1000) * 1000;
-        const bal = (r0.simRrsp || 0) + (r0.simLira || 0) + (r0.simNonReg || 0) + (r0.simFtq || 0) + (r0.simTfsa || 0) + (r0.simRlifUnlocked || 0) + (r0.simFedDcBal || r0.simBellBal || 0);
-        const tax = rows.reduce((t, r) => t + (r.taxPaid || 0), 0), claw = rows.reduce((t, r) => t + (r.clawback || 0), 0), gis = rows.reduce((t, r) => t + (r.gisInc || 0), 0);
-        const lines = [
-            'Province: ' + (qc ? 'Quebec' : 'Ontario') + (p.calcMode === 'couple' ? ', couple' : ', single'),
-            'Age today: ' + p.currentAge + (p.alreadyRetired ? ' (already retired)' : ', retiring at ' + p.targetAge) + ', plan to age ' + p.lifeExpectancy,
-            'Everyday spending goal after tax: about $' + k((r0.targetSpend || 0)).toLocaleString('en-CA') + ' a year (' + o.dollars + ')',
-            GOV + ' starts at ' + govAge + ', OAS starts at ' + oasAge,
-            'Savings at the start of retirement (rounded): about $' + k(bal).toLocaleString('en-CA'),
-            'Employer pension in the first year: about $' + k(r0.pensionInc).toLocaleString('en-CA') + ' a year',
-            'Result: ' + (o.shortAge ? 'money runs short at age ' + o.shortAge : 'the plan is funded to age ' + p.lifeExpectancy) + (o.mc ? ', ' + Math.round(o.mc.successRate * 100) + '% of ' + o.mc.trials + ' simulated markets fund it' : ''),
-            'Lifetime income tax about $' + k(tax).toLocaleString('en-CA') + ', OAS paid back about $' + k(claw).toLocaleString('en-CA') + (gis > 0 ? ', Guaranteed Income Supplement received about $' + k(gis).toLocaleString('en-CA') : ''),
-            'Left to family after tax at the end: about $' + k(o.estate).toLocaleString('en-CA')
-        ];
-        const ask = fr
-            ? 'Voici le résumé d’un plan de retraite fait avec un planificateur en ligne (Canada). Explique-le-moi en mots simples, dis-moi les 3 points à vérifier en priorité, et donne-moi 5 questions à poser à un planificateur financier. Ne donne pas de conseil de placement précis. Réponds en français.'
-            : 'Here is the summary of a retirement plan made with an online planner (Canada). Explain it to me in plain words, tell me the 3 things to check first, and give me 5 questions to ask a financial planner. Do not give specific investment advice.';
-        return ask + '\n\n' + lines.join('\n');
-    }
-    function askAiHtml(rows, p, govAge, oasAge, o) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
-        window._askAiText = askAiText(rows, p, govAge, oasAge, o);
-        return '<div class="chart-card" id="askAi"><h3>' + (fr ? 'Demander à une IA d’expliquer mon plan' : 'Ask an AI to explain my plan') + '</h3>' +
-            '<p class="chart-note">' + (fr ? 'Copie un résumé sans nom, sans numéro de compte et avec des montants arrondis. Collez-le dans ChatGPT, Claude, Gemini ou une autre IA. Cette page n’envoie rien.' : 'Copies a summary with no names, no account numbers and rounded amounts. Paste it into ChatGPT, Claude, Gemini or any AI chat. This page sends nothing anywhere.') + '</p>' +
-            '<button type="button" class="save-btn" onclick="askAiCopy(this)">' + (fr ? '📋 Copier le résumé et la question' : '📋 Copy the summary and question') + '</button>' +
-            '<details style="margin-top:8px"><summary>' + (fr ? 'Voir le texte' : 'Show the text') + '</summary><pre style="white-space:pre-wrap;font-size:12px">' + window._askAiText.replace(/</g, '&lt;') + '</pre></details></div>';
-    }

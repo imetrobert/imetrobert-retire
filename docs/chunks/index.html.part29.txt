@@ -1,4 +1,4 @@
-[index.html lines 8467-8748; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8467-8744; generated piece: copy FIND text from here; the change file names index.html]
 
     // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
     // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
@@ -38,12 +38,36 @@
             if (g === 'tax') return { basis: 'rule', source: 'CRA / Revenu Qu\u00e9bec: the tax on that year\u2019s income.' };
             return { basis: 'method', source: 'Action resulting from the planner strategy: the planner\u2019s own arithmetic on the figures you entered.' };
         }
+        // Opening a new account type is the one action that needs two reasons, not one (2026-12-30): why that account
+        // type at all, and why this year rather than earlier or later. Both come from the trigger the engine actually
+        // fired on (the age, the deadline, the first draw, the deposit window), never from a generic sentence.
+        const openWhy = (what) => {
+            if (/^open your rrif/i.test(what)) {
+                // The engine's own sentence already says why this year (the 71 deadline, or the early conversion), so
+                // only the part it never states is added here: what the account type buys.
+                return 'A RRIF keeps the money invested while it counts as pension income: that is what the pension income credit at 65 needs, and it is the only form the money may take past 71.';
+            }
+            if (/^open your lif/i.test(what)) {
+                return 'A LIF is the only way locked-in money can pay you anything: the LIRA itself cannot pay out, so until the LIF exists that money stays untouchable. ' +
+                    (p && p.lifOpenAge
+                        ? 'You set the opening age on the LIF card and this year is that age, so it opens exactly when you asked and no earlier.'
+                        : 'The plan opens it in the first year it needs the locked-in money, and not before, because from the following year a LIF owes a minimum withdrawal whether you need the money or not.');
+            }
+            if (/^unlock .*into your unlocked rlif/i.test(what)) {
+                return 'Nothing closes here: your locked-in account stays open, and half of it moves into a new RLIF. ' +
+                    'The unlock is a one-time federal right: up to half of a federally regulated locked-in account can move into an RLIF and then out to savings you control. ' +
+                    'It only exists within 60 days of the money first landing in the locked-in account, so it has to happen in the year of that deposit.';
+            }
+            return null;
+        };
         const push = (g, t) => {
             if (!t) return;
             let what = String(t).trim(), why = '';
             const k = what.indexOf(': ');
             if (k > 0) { why = what.slice(k + 2).trim(); what = what.slice(0, k).trim(); }
             if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
+            const openReason = openWhy(what);
+            if (openReason) why = (why ? why + ' ' : '') + openReason;
             const meta = planBasis(g, what, why);
             out.push({ g: g, t: what, why: why, basis: meta.basis, basisLabel: BASIS_LABEL[meta.basis], source: meta.source });
         };
@@ -253,31 +277,3 @@
             const taxPen = Math.max(0, taxBill - sumP('tax'));
             const WH = { rrsp: r.whtRrsp, rrif: r.whtRrif, rlif: r.whtRlif, lira: r.whtLira, ftq: r.whtFtq };
             const whLines = accLines(k => WH[k] || 0);
-            const whOf = lbl => { const m = whLines.find(x => x[0] === lbl); return m ? m[1] : 0; };
-            // Tells the reader whether tax money is taken by the bank before they see it, or is theirs to set aside.
-            const whTag = (w, amt) => (w > 0.5 && w >= amt - 0.5) ? ' (withheld)' : (w > 0.5 ? ' (partly withheld)' : ' (set aside, do not spend)');
-            const taxAcc = accLines(k => pu[k] ? pu[k].tax : 0);
-            let s2 = taxAcc.map(x => R('From ' + x[0] + whTag(whOf(x[0]), x[1]), x[1]) + (/Non-registered/.test(x[0]) ? R('There is no withholding tax, so put this money aside: it is needed to pay your tax bill.', null, true) : (has(whOf(x[0])) ? R('The bank withholds ' + fmtNum(whOf(x[0])) + ' on this withdrawal. It will automatically be used to pay part of your tax owed for the year.' + (x[1] - whOf(x[0]) > 0.5 ? ' The other ' + fmtNum(x[1] - whOf(x[0])) + ' of this tax is not withheld. It comes from the money you receive in pocket, so set it aside.' : ''), null, true) : R('There is no withholding tax on this part (the yearly minimum), so put it aside: it is needed to pay your tax bill.', null, true)))).join('');
-            if (has(taxPen)) s2 += R('From QPP / OAS / pension', taxPen);
-            if (has(r.clawback)) s2 += R('Includes OAS paid back (clawback)', r.clawback, true);
-            if (has(r.pensionCredFed)) s2 += R('Federal pension income credit: your RRIF and pension income saves you about ' + fmtNum(r.pensionCredFed) + ' of tax this year.', null, true);
-            if (has(r.pensionCredMissed)) s2 += R('Your RRSP withdrawal does not count as pension income. If that money were in a RRIF, the federal credit would be about ' + fmtNum(r.pensionCredMissed) + ' higher (and the provincial credit too).', null, true);
-            if (has(r.withholdingTax) && r.withholdingTax - taxBill > 0.5) {
-                s2 += R('The bank withholds ' + fmtNum(r.withholdingTax - taxBill) + ' more than this year\'s tax. The difference comes back when you file.', null, true);
-            }
-            // 3) Moved or reinvested
-            const dest = [['TFSA', toTfsa], ['Non-registered savings', toNon]].filter(d => has(d[1]));
-            const dTot = dest.reduce((t, d) => t + d[1], 0);
-            const srcLines = accLines(k => pu[k] ? pu[k].transfer : 0);
-            const srcTot = srcLines.reduce((t, x) => t + x[1], 0);
-            const penMove = Math.max(0, dTot - srcTot);
-            if (penMove > 0.5) srcLines.push(['QPP / OAS / pension', penMove]);
-            let s3 = '';
-            srcLines.forEach(x => {
-                if (dTot > 0) dest.forEach(d => { const v = (srcTot + penMove > 0 ? x[1] * d[1] / (srcTot + penMove) : 0); if (has(v)) s3 += R(x[0] + ' → ' + d[0], v); });
-                else s3 += R(x[0] + ' (moved on)', x[1]);
-            });
-            if (has(unlock)) s3 += R(unlockTxt, unlock);
-            const moveTot = toTfsa + toNon + unlock;
-            // ---- Account-first "Do this" view ----
-            const AB = {};
