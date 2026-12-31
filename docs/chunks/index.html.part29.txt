@@ -1,4 +1,4 @@
-[index.html lines 8456-8718; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8457-8738; generated piece: copy FIND text from here; the change file names index.html]
 
     // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
     // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
@@ -131,6 +131,31 @@
             (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
     }
 
+    // The whole plan as one timeline (2026-12-30): one block per calendar year, the actions in the order to do them,
+    // the same "why" tap the year cards use, and one plain line for a year that asks nothing. It reads the same
+    // yearPlanItems() the cards read, so the two views can never disagree.
+    function planByYearHtml(rows, p, ctx) {
+        if (!rows || !rows.length) return '';
+        const born = ctx.born;
+        const lastAge = Math.round(rows[rows.length - 1].age);
+        let out = '<h4 class="pby-h">Plan by year</h4>' +
+            '<p class="pby-sub">Every year of the plan, in the order to do each thing. Tap "why" on a line for the reason and what it rests on.</p>';
+        rows.forEach(r => {
+            const items = yearPlanItems(r, p, ctx);
+            const yr = born + Math.round(r.age);
+            const last = Math.round(r.age) === lastAge;
+            out += '<div class="pby-year' + (last ? ' pby-last' : '') + '"><div class="pby-head"><b>' + yr + '</b>' +
+                '<span>age ' + r.age + '</span></div>';
+            // A year is quiet when nothing has to be done: no government step and no money move. A year that only
+            // carries the automatic tax and the OAS payback still says so plainly, then lists those lines.
+            const acts = items.filter(i => i.g === 'gov' || i.g === 'money');
+            if (!acts.length) out += '<p class="pby-quiet">Nothing to do this year.</p>';
+            if (items.length) out += '<ol class="yp-ol pby-ol">' + items.map(planLi).join('') + '</ol>';
+            if (last) out += '<p class="pby-note">The last year of the plan: this is where the money is meant to run out.</p>';
+            out += '</div>';
+        });
+        return out;
+    }
     function yearCardsHtml(rows, p, annualTarget) {
         const planCtx = planContext(p, rows);
         const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the LIRA', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
@@ -256,9 +281,3 @@
             const moveTot = toTfsa + toNon + unlock;
             // ---- Account-first "Do this" view ----
             const AB = {};
-            const put = (arr, key) => arr.forEach(x => { (AB[x[0]] = AB[x[0]] || { wd: 0, inc: 0, evt: 0, tax: 0, tr: 0, recv: 0, note: [] })[key] += x[1]; });
-            put(accLines(k => r[ACC.find(a => a[0] === k)[2]] || 0), 'wd');
-            put(accLines(k => pu[k] ? pu[k].income : 0), 'inc');
-            put(accLines(k => pu[k] ? pu[k].event : 0), 'evt');
-            put(accLines(k => pu[k] ? pu[k].tax : 0), 'tax');
-            put(accLines(k => pu[k] ? pu[k].transfer : 0), 'tr');
