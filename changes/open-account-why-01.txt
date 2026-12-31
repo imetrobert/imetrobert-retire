@@ -1,0 +1,178 @@
+@@@ FILE: index.html
+@@@ FIND
+            ? 'Open your RRIF: an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
+            : 'Open your RRIF now: this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
+@@@ REPLACE
+            ? 'Open your RRIF, replacing your RRSP (now closed): an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
+            : 'Open your RRIF now, replacing your RRSP (now closed): this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
+@@@ END
+@@@ FIND
+        if (r.lifOpenedThisYear) out.push('Open your LIF: that is where the locked-in money starts paying you (a scenario that still needs confirming).');
+@@@ REPLACE
+        if (r.lifOpenedThisYear) out.push('Open your LIF, replacing your LIRA (now closed): that is where the locked-in money starts paying you (a scenario that still needs confirming).');
+@@@ END
+@@@ FIND
+        }
+        const push = (g, t) => {
+@@@ REPLACE
+        }
+        // Opening a new account type is the one action that needs two reasons, not one (2026-12-30): why that account
+        // type at all, and why this year rather than earlier or later. Both come from the trigger the engine actually
+        // fired on (the age, the deadline, the first draw, the deposit window), never from a generic sentence.
+        const openWhy = (what) => {
+            if (/^open your rrif/i.test(what)) {
+                // The engine's own sentence already says why this year (the 71 deadline, or the early conversion), so
+                // only the part it never states is added here: what the account type buys.
+                return 'A RRIF keeps the money invested while it counts as pension income: that is what the pension income credit at 65 needs, and it is the only form the money may take past 71.';
+            }
+            if (/^open your lif/i.test(what)) {
+                return 'A LIF is the only way locked-in money can pay you anything: the LIRA itself cannot pay out, so until the LIF exists that money stays untouchable. ' +
+                    (p && p.lifOpenAge
+                        ? 'You set the opening age on the LIF card and this year is that age, so it opens exactly when you asked and no earlier.'
+                        : 'The plan opens it in the first year it needs the locked-in money, and not before, because from the following year a LIF owes a minimum withdrawal whether you need the money or not.');
+            }
+            if (/^unlock .*into your unlocked rlif/i.test(what)) {
+                return 'Nothing closes here: your locked-in account stays open, and half of it moves into a new RLIF. ' +
+                    'The unlock is a one-time federal right: up to half of a federally regulated locked-in account can move into an RLIF and then out to savings you control. ' +
+                    'It only exists within 60 days of the money first landing in the locked-in account, so it has to happen in the year of that deposit.';
+            }
+            return null;
+        };
+        const push = (g, t) => {
+@@@ END
+@@@ FIND
+            if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
+            const meta = planBasis(g, what, why);
+@@@ REPLACE
+            if (why) why = why.charAt(0).toUpperCase() + why.slice(1);
+            const openReason = openWhy(what);
+            if (openReason) why = (why ? why + ' ' : '') + openReason;
+            const meta = planBasis(g, what, why);
+@@@ END
+@@@ NEW FILE: scripts/test_plan_provenance.py
+"""Every line of the year plan says what it rests on (plan-provenance-01).
+
+The year card and the next-actions headline used to print one sentence per action with the reason inside it.
+Now the action is the visible line and the reason sits behind a "why" tap, tagged with what the line rests on:
+his entry, a rule we verified, the planner's own method, or an assumption. This test keeps that true.
+"""
+import io, os, re, sys
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+HTML = io.open(os.path.join(ROOT, 'index.html'), encoding='utf-8').read()
+fails = []
+
+
+def check(ok, label):
+    print(('PASS  ' if ok else 'FAIL  ') + label)
+    if not ok:
+        fails.append(label)
+
+
+# 1. the four tags exist and are the only ones used
+m = re.search(r'const BASIS_LABEL = \{([^}]*)\};', HTML)
+check(m is not None, 'the basis labels are declared')
+if m:
+    labels = re.findall(r"(\w+): '([^']+)'", m.group(1))
+    check([k for k, _ in labels] == ['entry', 'rule', 'method', 'assumption'],
+          'four bases, in order: entry, rule, method, assumption')
+    check(all(v for _, v in labels), 'every base has a visible label')
+    check(('method', 'Recommended strategy') in labels, 'the method tag is named "Recommended strategy"')
+
+# 2. push() splits the reason off and tags every item, so no item can be untagged
+check('function planBasis(' in HTML, 'planBasis() exists')
+check('const meta = planBasis(g, what, why);' in HTML, 'every line is classified as it is pushed')
+check("out.push({ g: g, t: what, why: why, basis: meta.basis, basisLabel: BASIS_LABEL[meta.basis], source: meta.source });" in HTML,
+      'every item carries basis, label, source and why')
+check("if (why) why = why.charAt(0).toUpperCase() + why.slice(1);" in HTML, 'a split reason still reads as a sentence')
+
+# 3. an assumption can never be silent: the classifier tags it before any other rule
+assum = HTML.find("/needs confirming|still to confirm|assum|we do not know/")
+first_rule = HTML.find("if (g === 'gov') return /^(apply|request|file)")
+check(assum > 0 and first_rule > assum, 'the assumption test runs before every other basis rule')
+
+# 4. both renderers go through one line builder, so nothing can render untagged
+check('function planLi(it)' in HTML, 'planLi() builds a plan line')
+check('items.map(planLi).join' in HTML, 'the year card renders through planLi')
+check('items.slice(0, 4).map(planLi).join' in HTML, 'the next-actions headline renders through planLi')
+check("+ it.t + '</li>'" not in HTML, 'no renderer prints a bare sentence any more')
+
+# 5. the reason is behind a tap: hidden by default, opened by the button
+check("'<span class=\"yp-why\" hidden>' + (it.why ? it.why + ' ' : '')" in HTML,
+      'the why block is closed until tapped')
+check('function toggleWhy(btn)' in HTML, 'the tap handler exists')
+check('.yp-why[hidden]{display:none}' in HTML, 'a closed why block is not shown')
+check('.yp-basis.assumption{' in HTML, 'the assumption tag has its own colour')
+
+# 6. the recommended tag carries optimization reasoning, and pure mechanics say so plainly
+check('The planner recommends this order' in HTML, 'the recommended strategy explains the optimization')
+check('Action resulting from the planner strategy' in HTML, 'a mechanics line says it results from the planner strategy')
+check(HTML.count('Action resulting from the planner strategy') >= 3, 'every mechanics source carries that wording')
+
+# 7. the line stays short: the visible action is the sentence before the first colon
+check("const k = what.indexOf(': ');" in HTML, 'the what is the text before the reason')
+
+
+# 7. Opening a new account type carries two reasons: why that account type, and why this year (2026-12-30).
+#    Both must come from the trigger the engine fired on, so every open-account line is checked on a rendered plan.
+chk_open = []
+try:
+    from playwright.sync_api import sync_playwright
+    with sync_playwright() as pw:
+        br = pw.chromium.launch()
+        pg = br.new_page(viewport={'width': 390, 'height': 900})
+        pg.route('**/*.js', lambda r: r.abort())
+        pg.goto('file://' + os.path.join(ROOT, 'index.html'))
+        pg.wait_for_function("typeof calculateRetirementPlan === 'function'", timeout=30000)
+        pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+        pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+        pg.evaluate("""() => { const set=(i,v)=>{const e=document.getElementById(i); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+            const m=document.getElementById('optimizerMode'); if(m){m.value='manual'; m.dispatchEvent(new Event('change',{bubbles:true}));}
+            set('currentAge',56); set('targetAge',60); set('lifeExpectancy',92);
+            set('currentRrsp',300000); set('contribRrsp',0); set('spendAmount',4000);
+            set('liraBalance',200000); set('lifOpenAge',60); set('qppMonthlyAmt',900); set('oasMonthlyAmt',700); }""")
+        pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(1400)
+        rows = pg.evaluate("""() => [...document.querySelectorAll('#yearCards .yp-plan .yp-ol > li')].map(li => {
+            const w = li.querySelector('.yp-what'), y = li.querySelector('.yp-why');
+            return {what: w ? w.textContent.trim() : '', why: y ? y.textContent.trim() : ''};
+        })""")
+        br.close()
+    opens = [r for r in rows if re.match(r'^Open your (RRIF|LIF)', r['what']) or re.match(r'^Unlock .*unlocked RLIF', r['what'])]
+    check(len(opens) > 0, 'the rendered plan has at least one open-account line (%d)' % len(opens))
+    TYPE = ['keeps the money invested', 'LIRA itself cannot pay out', 'one-time federal right']
+    REPLACE = ['replacing your RRSP (now closed)', 'replacing your LIRA (now closed)']
+    FRESH = 'Nothing closes here'
+    YEAR = ['this year', 'turn 71', 'age-71 deadline', 'year of that deposit', 'following year']
+    for o in opens:
+        why = o['why']
+        check(any(t in why for t in TYPE), 'why that account type, on %r' % o['what'][:40])
+        check(any(t in why for t in YEAR), 'why this year, on %r' % o['what'][:40])
+        check(len(why) > 180, 'both reasons are stated in full on %r' % o['what'][:40])
+        # a replacement says it in the headline; a fresh open says nothing closes, in the why
+        says_replace = any(r in o['what'] for r in REPLACE)
+        says_fresh = FRESH in why
+        check(says_replace or says_fresh,
+            'says whether an account closes or nothing closes, on %r' % (o['what'][:60] + ' / ' + why[:40]))
+except ImportError:
+    print('SKIP  the rendered open-account check needs playwright')
+
+print()
+if fails:
+    print('%d FAILED' % len(fails))
+    sys.exit(1)
+print('all plan-provenance checks passed')
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: opening an account now explains itself twice (change file open-account-why-01). A line that opens a
+  new account type answers two questions: why that account type at all, and why this year rather than earlier or later.
+  The RRIF line says what a RRIF buys (money stays invested, counts as pension income for the credit at 65, and is the
+  only form allowed past 71) and then names the trigger: the year you turn 71, or the first year the plan draws from the
+  account. The LIF line says a LIRA cannot pay out at all, so the LIF is the only way locked-in money reaches you, and
+  then names the trigger: the age set on the card, or the first year the money is needed, with the yearly minimum
+  starting the year after. The unlock line says what the one-time federal right is and that it exists only within 60
+  days of the deposit, and it says plainly that nothing closes there: the locked-in account stays open and half of it
+  moves into the new RLIF. A replacement says it in the headline itself ("Open your RRIF, replacing your RRSP (now
+  closed)", "Open your LIF, replacing your LIRA (now closed)"), and a fresh open says "Nothing closes here" in its why.
+  Every reason comes from the trigger the engine fired on. Wording only; no number changes. The
+  provenance test now renders a plan and fails if an open-account line lacks either half.
+@@@ END
