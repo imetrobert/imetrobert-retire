@@ -132,3 +132,12 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   that carries a held LIF reopens with the LIF card ticked (lifCardFromHeld) so the number has somewhere to show. The
   Bell card keeps only Bell. No id, no field name and no calculation changed; the engine reads the same fields as
   before. Test: scripts/test_lif_card.py.
+- 2026-12-30 [Instinct]: every plan line names the one account it acts on (change file plan-account-names-01). Lines that
+  read "your LIF / LIRA" or "your unlocked RRSP / RRIF" left the reader to guess which account the money left, and a
+  slash reads as either-or. The engine always knows: the locked-in draw is now "your LIF" (a LIRA cannot pay out, so a
+  draw is always from the LIF that was opened), the unlocked pool is "your unlocked RLIF", and the unlock line says the
+  money goes into that same RLIF instead of "an unlocked RRSP / RRIF". The moves card's sentences follow the same names.
+  Wording only: every number on every plan line is identical, checked line by line against the previous build (94 year
+  card lines, 4 next-action lines, 94 timeline lines, all figures equal). The ledger row labels that carry a slash
+  (Unlocked RRSP / RRIF, LIRA / LIF (other)) are internal row keys and were left alone. Test:
+  scripts/test_plan_account_names.py.
