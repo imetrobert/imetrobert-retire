@@ -115,7 +115,9 @@ with sync_playwright() as pw:
         return pg.evaluate("v=>{populateForm(Object.assign(getProfileData(),v)); calculateRetirementPlan(); showStep(4); const b=document.getElementById('plannerChose'); const f=lastFinalRun.scheduleRows.find(r=>r.rrifOpenedThisYear); return {hid:b.hidden, t:b.textContent, rrifAge:f?f.age:null, pos:!!(b.compareDocumentPosition(document.getElementById('balBoxResults'))&Node.DOCUMENT_POSITION_FOLLOWING), head:b.previousElementSibling.className}}", over)
     base = dict(optimizerMode='auto', currentAge=60, targetAge=60, currentRrsp=400000, liraBalance=150000, lifOpenAge=0, rlifUnlockEnabled=False, rrifRecommend='on', rrifAlready='', rrifConvList=[], rrifStrategyPick='')
     r = chose(base)
-    chk(not r['hid'] and r['t'].startswith('What the planner chose:') and r['pos'] and r['head'] == 'results-head', 'the line sits first on Results, above the first card: %s' % r)
+    # The section menu (results-nav-01) is a menu, not a card, so it may sit between the Results heading and this
+    # line; the line is still the first thing above the first card.
+    chk(not r['hid'] and r['t'].startswith('What the planner chose:') and r['pos'] and r['head'] in ('results-head', 'results-nav-wrap'), 'the line sits first on Results, above the first card: %s' % r)
     chk(r['rrifAge'] is not None and ('opens your RRIF at age %d' % r['rrifAge']) in r['t'], 'it names the age the results open the RRIF: %s' % r)
     chk('opens no LIF and keeps your LIRA locked' in r['t'] and 'does not use the 50% unlock' in r['t'] and 'starts QPP at ' in r['t'] and ' and OAS at ' in r['t'], 'it names the LIF, the unlock and the QPP and OAS ages: %s' % r['t'])
     ages = pg.evaluate("[lastAuditMeta.chosenQppAge, lastAuditMeta.chosenOasAge]")

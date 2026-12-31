@@ -493,6 +493,14 @@ details.more>.more-body{padding:0 14px 14px}
 .asset-row.info-only{border-left:4px solid #94a3b8;background:#f8fafc}
 .asset-row.info-only>h4{color:#334155}
 .info-tag{display:inline-block;margin-left:6px;padding:1px 8px;border-radius:999px;background:#e2e8f0;color:#475569;font-size:11px;font-weight:700;letter-spacing:.02em;vertical-align:middle}
+.results-nav-wrap{position:sticky;top:0;z-index:6;margin:6px 0 2px;background:rgba(255,255,255,.96);border-bottom:1px solid #e2e8f0;backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px)}
+.results-nav-wrap[hidden]{display:none}
+.results-nav{display:flex;gap:8px;overflow-x:auto;padding:10px 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.results-nav::-webkit-scrollbar{display:none}
+.results-nav-wrap.rn-more::after{content:'';position:absolute;top:0;right:0;bottom:0;width:46px;pointer-events:none;background:linear-gradient(to right,rgba(255,255,255,0),rgba(255,255,255,.98) 66%)}
+.results-nav-wrap.rn-more::before{content:'\203A';position:absolute;right:7px;top:50%;transform:translateY(-50%);z-index:1;pointer-events:none;font-size:19px;font-weight:700;line-height:1;color:#64748b}
+.results-nav-chip{flex:0 0 auto;border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:999px;padding:7px 13px;font-size:13px;font-weight:600;white-space:nowrap;cursor:pointer}
+.results-nav-chip:active{background:#e2e8f0}
 details.guardrails{margin:14px 0;border:2px dashed #7c3aed;border-radius:14px;background:#f5f3ff}
 details.guardrails>summary{padding:12px 14px;font-weight:700;font-size:15px;cursor:pointer;color:#4c1d95;list-style:none}
 details.guardrails>summary small{font-weight:400;color:#6d28d9}
@@ -1579,6 +1587,7 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
                 <button type="button" class="save-btn" style="min-height:42px;padding:0 1rem;" onclick="showStep(3)">Test different returns</button>
                 <button type="button" class="save-btn" id="saveScenarioTop" style="min-height:42px;padding:0 1rem;" onclick="saveScenario()">💾 Save scenario</button>
             </div>
+            <div id="resultsNavWrap" class="results-nav-wrap" hidden><nav id="resultsNav" class="results-nav" aria-label="Sections of this page"></nav></div>
             <div id="plannerChose" class="chose-line" hidden></div>
             <div class="balBox" id="balBoxResults"></div>
             <div id="leanResultBox"></div>
@@ -4171,7 +4180,10 @@ The numbers in that example are placeholders from a prior year — replace every
             if (typeof hhUi === 'function') hhUi();
             currentStep = step > 3 ? 3 : step;
             if (step <= 3) updateProgress();
-            window.scrollTo({ top: 0, behavior: 'smooth' });
+            // The Results page is drawn just after this runs, which cancels a smooth scroll part-way, so it lands at
+            // the top outright and again on the next frame (2026-12-30).
+            if (step === 4) { window.scrollTo(0, 0); requestAnimationFrame(() => window.scrollTo(0, 0)); }
+            else window.scrollTo({ top: 0, behavior: 'smooth' });
             if (typeof updateStepper === 'function') { updateStepper(step); refreshCollapsibleSummaries(); }
         }
     }
@@ -9259,6 +9271,51 @@ The numbers in that example are placeholders from a prior year — replace every
         if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
         if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
         setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+    }
+
+    // A small menu at the top of the Results page (2026-12-30): one chip per section that is actually on the page,
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Pension estimate'], ['rrifRecCard', 'RRIF strategy'],
+        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+        const wrap = document.getElementById('resultsNavWrap');
+        const items = [];
+        for (const [id, fallback] of RESULTS_SECTIONS) {
+            const el = document.getElementById(id);
+            if (!el || el.offsetParent === null) continue;
+            items.push([el, fallback]);   // a short, steady name for the menu, not the section's own sentence
+        }
+        nav.innerHTML = items.length < 2 ? '' : items.map(([el, label], i) => {
+            if (!el.id) el.id = 'resSection' + i;
+            return '<button type="button" class="results-nav-chip" onclick="resultsNavGo(\'' + el.id + '\')">' +
+                label.replace(/[<>&"]/g, '') + '</button>';
+        }).join('');
+        nav.hidden = nav.innerHTML === '';
+        if (wrap) wrap.hidden = nav.hidden;
+        if (!resultsNavWired) {
+            resultsNavWired = true;
+            nav.addEventListener('scroll', resultsNavEdge, { passive: true });
+            window.addEventListener('resize', resultsNavEdge);
+        }
+        resultsNavEdge();
+    }
+    // The row is wider than a phone, so while there is more of it to the right the wrapper carries a fade and an
+    // arrow at its right edge (2026-12-30). They go away once the last chip is in view, so they never cover one.
+    function resultsNavEdge() {
+        const nav = document.getElementById('resultsNav'), wrap = document.getElementById('resultsNavWrap');
+        if (!nav || !wrap) return;
+        const more = !nav.hidden && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
+        wrap.classList.toggle('rn-more', more);
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        const nav = document.getElementById('resultsNav');
+        const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
+        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });
     }
 
 
