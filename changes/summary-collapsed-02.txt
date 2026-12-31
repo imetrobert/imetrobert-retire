@@ -1,0 +1,322 @@
+@@@ FILE: index.html
+@@@ FIND
+    // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
+    // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
+    const CC_STATE = {}, CC_CLOSED_BY_DEFAULT = ['retCalendar'];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_CLOSED_BY_DEFAULT.indexOf(card.id) >= 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+    }
+@@@ REPLACE
+    // ---- Results cards fold open and closed (tap the title). The retirement calendar starts closed. ----
+    // State is kept while the page is open, so pressing "Show my plan" again keeps your choice.
+    // Every section of the results opens closed (2026-12-30): the page reads as a list of headings, and a heading
+    // opens on a tap or when the section menu jumps to it, which keeps a long plan from looking crowded.
+    // The household panel keeps its contents usable without a tap: it is a working form (person tabs, spending split,
+    // who-pays list), not a section to read. Every other results section starts folded.
+    const CC_STATE = {}, CC_OPEN_BY_DEFAULT = ['hhPanel'];
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            head.addEventListener('click', flip);
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+    }
+@@@ END
+@@@ FIND
+        wrap.classList.toggle('rn-more', more);
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        const nav = document.getElementById('resultsNav');
+        const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
+@@@ REPLACE
+        wrap.classList.toggle('rn-more', more);
+    }
+    // A chip in the section menu opens the section it jumps to (2026-12-30): every section starts closed, so a jump that
+    // left it closed would land on a heading and show nothing. Opening happens before the scroll, so the target is
+    // measured at its expanded height and the page does not drift under the reader.
+    function ccOpen(el) {
+        if (!el) return false;
+        const card = el.classList && el.classList.contains('cc-card') ? el : (el.querySelector ? el.querySelector('.cc-card') : null);
+        if (!card || !card.classList.contains('cc-closed')) return false;
+        const h = card.querySelector(':scope > .cc-head');
+        if (!h) return false;
+        h.click();
+        return true;
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        ccOpen(el);
+        const nav = document.getElementById('resultsNav');
+        const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
+@@@ END
+@@@ NEW FILE: scripts/test_summary_collapsed.py
+"""The results page opens as a list of sections (summary-collapsed-01).
+
+A long plan used to open with every card expanded, which read as a wall. Every section the section menu offers now starts
+closed, a heading opens on a tap, and a chip in the menu opens the section it jumps to, so the jump never lands on a
+closed heading. This test keeps all three true.
+
+Synthetic figures only (public repo). Run: python3 scripts/test_summary_collapsed.py
+"""
+import os, sys
+from playwright.sync_api import sync_playwright
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
+bad = []
+
+
+def chk(c, m):
+    if not c:
+        bad.append(m)
+
+
+with sync_playwright() as pw:
+    br = pw.chromium.launch()
+    pg = br.new_page(viewport={'width': 390, 'height': 900})
+    pg.route('**/*.js', lambda r: r.abort())
+    pg.goto(PAGE)
+    pg.wait_for_function("typeof calculateRetirementPlan === 'function'", timeout=30000)
+    pg.evaluate("document.documentElement.classList.remove('awr-locked')")
+    pg.evaluate("showStep(1)"); pg.select_option('#calcMode', 'single')
+    pg.evaluate("""() => { const set=(i,v)=>{const e=document.getElementById(i); if(e){e.value=v; e.dispatchEvent(new Event('input',{bubbles:true}));}};
+        set('currentAge',58); set('targetAge',60); set('lifeExpectancy',92);
+        set('currentRrsp',780000); set('currentTfsa',60000); set('spendAmount',3200); }""")
+    pg.evaluate("calculateRetirementPlan()"); pg.wait_for_timeout(1600)
+
+    out = pg.evaluate("""() => {
+        const secs = ['heroSummary','rrifRecCard','nextActions','yearCards','planByYear'];
+        const state = secs.map(id => { const el = document.getElementById(id);
+            if (!el || !el.children.length) return null;
+            const card = el.classList.contains('cc-card') ? el : el.querySelector('.cc-card');
+            return {id: id, folded: !!(card && card.classList.contains('cc-closed'))};
+        }).filter(Boolean);
+        const anyOpen = [...document.querySelectorAll('.question-step[data-step="4"] .cc-card')]
+            .filter(c => !c.classList.contains('cc-closed')).length;
+        return {sections: state, openCards: anyOpen};
+    }""")
+    for s in out['sections']:
+        chk(s['folded'], 'section %s starts folded' % s['id'])
+    chk(out['openCards'] == 0, 'no card on the page starts open (%d open)' % out['openCards'])
+
+    chips = pg.evaluate("""() => {
+        const res = [];
+        [...document.querySelectorAll('#resultsNav .results-nav-chip')].forEach(ch => {
+            const id = ch.getAttribute('onclick').match(/'([^']+)'/)[1];
+            const el = document.getElementById(id);
+            const card = el && (el.classList.contains('cc-card') ? el : el.querySelector('.cc-card'));
+            if (!card) { res.push({id: id, card: false}); return; }
+            if (!card.classList.contains('cc-closed')) card.querySelector(':scope > .cc-head').click();
+            const before = card.classList.contains('cc-closed');
+            ch.click();
+            res.push({id: id, card: true, before: before, after: card.classList.contains('cc-closed')});
+        });
+        return res;
+    }""")
+    withcard = [c for c in chips if c['card']]
+    chk(len(withcard) >= 4, 'most chips point at a section that can fold (%d)' % len(withcard))
+    for c in withcard:
+        chk(c['before'] and not c['after'], 'the %s chip opens its section' % c['id'])
+
+    manual = pg.evaluate("""() => {
+        const card = [...document.querySelectorAll('.question-step[data-step="4"] .cc-card')][0];
+        const h = card.querySelector(':scope > .cc-head');
+        if (!card.classList.contains('cc-closed')) h.click();
+        const closed = card.classList.contains('cc-closed');
+        h.click(); const open = !card.classList.contains('cc-closed');
+        h.click(); const closedAgain = card.classList.contains('cc-closed');
+        return {closed: closed, open: open, closedAgain: closedAgain,
+                aria: h.getAttribute('aria-expanded'), role: h.getAttribute('role')};
+    }""")
+    chk(manual['closed'] and manual['open'] and manual['closedAgain'], 'a heading still opens and closes by hand: %r' % manual)
+    chk(manual['role'] == 'button', 'the heading is a button for a screen reader')
+    br.close()
+
+if bad:
+    print('FAILED (%d):' % len(bad))
+    for b in bad:
+        print(' - ' + b)
+    sys.exit(1)
+print('all summary-collapse checks passed')
+@@@ END
+@@@ FILE: scripts/test_lif_rlif_moves.py
+@@@ FIND
+        const s=document.getElementById('bellProvDest'); if(s && d){s.value=d; s.dispatchEvent(new Event('change',{bubbles:true}));}}""", [prov, dest])
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(700)
+    return pg.evaluate("""()=>{
+@@@ REPLACE
+        const s=document.getElementById('bellProvDest'); if(s && d){s.value=d; s.dispatchEvent(new Event('change',{bubbles:true}));}}""", [prov, dest])
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+    pg.wait_for_timeout(700)
+    return pg.evaluate("""()=>{
+@@@ END
+@@@ FILE: scripts/test_tax_by_type.py
+@@@ FIND
+        setv(pg, i, v)
+    pg.evaluate("calculateRetirementPlan()")
+
+
+@@@ REPLACE
+        setv(pg, i, v)
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+
+
+@@@ END
+@@@ FILE: scripts/test_year_action_plan.py
+@@@ FIND
+        setv(pg, i, v)
+    pg.evaluate("calculateRetirementPlan()")
+
+
+@@@ REPLACE
+        setv(pg, i, v)
+    pg.evaluate("calculateRetirementPlan()")
+    pg.wait_for_timeout(250)
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+
+
+@@@ END
+@@@ FILE: scripts/test_rrif_recommend.py
+@@@ FIND
+        SET = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan();}"
+        setup = lambda o: pg.evaluate(SET, [o])
+        card = lambda: pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
+@@@ REPLACE
+        SET = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan();}"
+        setup = lambda o: pg.evaluate(SET, [o])
+        def card():
+            pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+            return pg.evaluate("document.getElementById('rrifRecCard').innerText")
+        # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
+@@@ END
+@@@ FILE: scripts/test_care.py
+@@@ FIND
+The home-care credit must follow the official formula (rate x capped cost, less the income reduction),
+the card must show the credit from the optional Step 2 cost (no input on the results page),
+and every results card must fold (calendar closed by default)."""
+import os, sys
+from playwright.sync_api import sync_playwright
+@@@ REPLACE
+The home-care credit must follow the official formula (rate x capped cost, less the income reduction),
+the card must show the credit from the optional Step 2 cost (no input on the results page),
+and every results card must fold and start folded (2026-12-30)."""
+import os, sys
+from playwright.sync_api import sync_playwright
+@@@ END
+@@@ FIND
+    pg.wait_for_timeout(50)
+    st = pg.evaluate("[document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card').length, !!document.querySelector('#retCalendar.cc-closed'), !!document.querySelector('#careCard.cc-closed')]")
+    if st[0] < 5 or not st[1] or st[2]: fails.append('collapsible cards wrong: %s' % st)
+    pg.evaluate("document.querySelector('#retCalendar > h3').click()")
+    if pg.evaluate("document.getElementById('retCalendar').classList.contains('cc-closed')"): fails.append('calendar did not open on tap')
+@@@ REPLACE
+    pg.wait_for_timeout(50)
+    st = pg.evaluate("[document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card').length, !!document.querySelector('#retCalendar.cc-closed'), !!document.querySelector('#careCard.cc-closed')]")
+    if st[0] < 5 or not st[1] or not st[2]: fails.append('collapsible cards wrong (every results card starts folded): %s' % st)
+    pg.evaluate("document.querySelector('#careCard > .cc-head').click()")
+    if pg.evaluate("document.getElementById('careCard').classList.contains('cc-closed')"): fails.append('the care card did not open on tap')
+    pg.evaluate("document.querySelector('#retCalendar > h3').click()")
+    if pg.evaluate("document.getElementById('retCalendar').classList.contains('cc-closed')"): fails.append('calendar did not open on tap')
+@@@ END
+@@@ FILE: scripts/test_home_sale.py
+@@@ FIND
+    check(abs(r5['t'] - lim) < 1 and abs(r5['n'] - (r5['net'] - lim)) < 1, 'TFSA part should be capped at the %d yearly limit: %s' % (lim, r5))
+    pg.evaluate("document.getElementById('homeSaleDecl').value = 'rent'; document.getElementById('homeSaleAge').value = 75; document.getElementById('tfsaRoomNow').value = 20000")
+    # results note
+    pg.evaluate("calculateRetirementPlan()")
+    check('Home sale at age 75' in pg.evaluate("document.getElementById('heroSummary').innerText"), 'results note missing')
+    # a sale before retirement age is moved to the first retirement year
+    pg.evaluate("document.getElementById('homeSaleAge').value = 50"); d4 = run()
+    check([r['age'] for r in d4['rows'] if r['net'] > 0] == [62], 'sale age below retirement age should happen at 62: %s' % [r['age'] for r in d4['rows'] if r['net'] > 0])
+    if pg.evaluate("!!(window.QCRP_I18N && window.QCRP_I18N.toggle)"):
+        pg.evaluate("document.getElementById('homeSaleAge').value = 75; calculateRetirementPlan(); window.QCRP_I18N.toggle()"); pg.wait_for_timeout(600)
+        txt = pg.evaluate("document.getElementById('homeSaleCard').innerText + ' ' + document.getElementById('heroSummary').innerText")
+        check('Vente de votre maison' in txt and 'Vente de la maison' in txt, 'French text missing: %r' % txt[:160])
+    # one term for the same thing: "Everyday spending" on the Money step, the year cards and the info note
+    pg.evaluate("document.getElementById('homeSaleDecl').value = 'no'; hsUi(); calculateRetirementPlan()")
+    lab = pg.evaluate("document.getElementById('spendAmountLabel').innerText")
+    cards = pg.evaluate("document.getElementById('yearCards').innerText")
+@@@ REPLACE
+    check(abs(r5['t'] - lim) < 1 and abs(r5['n'] - (r5['net'] - lim)) < 1, 'TFSA part should be capped at the %d yearly limit: %s' % (lim, r5))
+    pg.evaluate("document.getElementById('homeSaleDecl').value = 'rent'; document.getElementById('homeSaleAge').value = 75; document.getElementById('tfsaRoomNow').value = 20000")
+    # results note (every content section starts folded since 2026-12-30, so open them before reading the page text)
+    pg.evaluate("calculateRetirementPlan()")
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+    check('Home sale at age 75' in pg.evaluate("document.getElementById('heroSummary').innerText"), 'results note missing')
+    # a sale before retirement age is moved to the first retirement year
+    pg.evaluate("document.getElementById('homeSaleAge').value = 50"); d4 = run()
+    check([r['age'] for r in d4['rows'] if r['net'] > 0] == [62], 'sale age below retirement age should happen at 62: %s' % [r['age'] for r in d4['rows'] if r['net'] > 0])
+    if pg.evaluate("!!(window.QCRP_I18N && window.QCRP_I18N.toggle)"):
+        pg.evaluate("document.getElementById('homeSaleAge').value = 75; calculateRetirementPlan(); window.QCRP_I18N.toggle()"); pg.wait_for_timeout(600)
+        pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+        txt = pg.evaluate("document.getElementById('homeSaleCard').innerText + ' ' + document.getElementById('heroSummary').innerText")
+        check('Vente de votre maison' in txt and 'Vente de la maison' in txt, 'French text missing: %r' % txt[:160])
+    # one term for the same thing: "Everyday spending" on the Money step, the year cards and the info note
+    pg.evaluate("document.getElementById('homeSaleDecl').value = 'no'; hsUi(); calculateRetirementPlan()")
+    pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
+    lab = pg.evaluate("document.getElementById('spendAmountLabel').innerText")
+    cards = pg.evaluate("document.getElementById('yearCards').innerText")
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-30 [Instinct]: the results page opens as a list of sections (change file summary-collapsed-02). Every section the
+  section menu offers now starts folded, with its own heading as the tap target and the existing chevron as the sign that it
+  opens; a tap still opens and closes it by hand. A chip in the section menu opens the section it jumps to before it scrolls,
+  so a jump never lands on a closed heading. The household panel is the one exception: it starts open because it is a working
+  form (person tabs, spending split, who-pays list), not a section to read. Sections that already held a collapsible card were
+  left to that card, so nothing folds twice. The care check now expects every results card folded, including the care card,
+  and proves the care card still opens on a tap; the home-sale check opens the folded sections before it reads their text.
+  Reason: Robert said the summary page looked crowded. No number, no calculation and no wording changed.
+@@@ END
