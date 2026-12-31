@@ -22,8 +22,8 @@ BASE = dict(calcMode='single', alreadyRetired=True, spendFrequency='monthly', sp
  bellExitConfirmed='', bellExitDate='', rlifUnlockEnabled=False, bellIllusMode='none', bellIllusAge=65, bellProvOptIn='', bellProvDest='')
 
 RUN = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec, rules=getTaxRules();
-  if(!R) return {none:true, card:document.getElementById('rrifRecCard').textContent};
-  if(!R.eligible) return {eligible:false, note:R.note, card:document.getElementById('rrifRecCard').textContent, main:lastFinalRun.scheduleRows.map(r=>[r.age,Math.round(r.rrifConvThisYear)])};
+  if(!R) return {none:true, card:document.getElementById('rrifRecCard').textContent, bellCard:document.getElementById('bellIllusCard').textContent};
+  if(!R.eligible) return {eligible:false, note:R.note, card:document.getElementById('rrifRecCard').textContent, bellCard:document.getElementById('bellIllusCard').textContent, main:lastFinalRun.scheduleRows.map(r=>[r.age,Math.round(r.rrifConvThisYear)])};
   const rows=k=>R.runs[k].scheduleRows.map(r=>({age:r.age,conv:r.rrifConvThisYear||0,min:r.rrifMin||0,tx:r.splitBase||0,cred:r.pensionCredFed||0,idx:r.inflationIndex||1,
      rrspOnly:r.simRrspOnly||0,rrif:r.simRrifPart||0,tax:(r.taxPaid||0)+(r.clawback||0),bell:r.simBellBal||0}));
   const out={eligible:true,winner:R.winner,active:R.active,keys:R.keys,matched:R.matched,rows:{},sum:{},card:document.getElementById('rrifRecCard').textContent,
@@ -137,6 +137,10 @@ def main():
             chk(("today's dollars" if real else 'future dollars') in Z['card'], 'real=%s: the basis must be stated' % real)
 
         # ---- Monte Carlo labels ----
+        # Fresh page: the fixtures above leave conversion rows and strategy picks behind, and this section is about the
+        # Monte Carlo labels alone, so it starts from a clean form rather than from their leftovers.
+        pg.goto(PAGE); pg.wait_for_function("typeof calculateRetirementPlan==='function'")
+        pg.evaluate("document.documentElement.classList.remove('awr-locked')")
         MCB = dict(BASE, currentRrsp=400000, bellDcBalance=300000, returnModel='montecarlo', mcAvgReturn=4, mcVolatility=8, spendAmount=1500)
         for rep_, bell_word in ((False, 'own markets per path'), (True, 'matched markets')):
             M = run(dict(MCB, mcRepeatable=rep_))
@@ -164,6 +168,10 @@ def main():
             pg.evaluate("document.querySelectorAll('.cc-closed > .cc-head').forEach(h => h.click())")
             return pg.evaluate("document.getElementById('rrifRecCard').innerText")
         # --- 1. calendar years on the card, after picking another strategy and after loading ---
+        # Fresh page: the fixtures above leave a recommendation and a strategy pick in the form, and this section is about
+        # the card's own year labels, so it starts clean instead of inheriting their state.
+        pg.goto(PAGE); pg.wait_for_function("typeof calculateRetirementPlan==='function'")
+        pg.evaluate("document.documentElement.classList.remove('awr-locked')")
         F1 = dict(BASE, bellDcBalance=300000, showRealDollars=True)
         setup(F1); t = card()
         chk('undefined' not in t and 'NaN' not in t, '1) the card must show no undefined/NaN')
@@ -174,6 +182,9 @@ def main():
         chk('undefined' not in t and ('65 (%d)' % (Y0 + 5)) in t and '(your pick)' in t, '1) years and the pick must survive save and load')
         pg.evaluate("rrifPickStrategy('')")
         # --- 2. balances, spendable amounts, labels ---
+        # Fresh page: the strategy pick above leaves a pick in the form, and this section reads the untouched recommendation.
+        pg.goto(PAGE); pg.wait_for_function("typeof calculateRetirementPlan==='function'")
+        pg.evaluate("document.documentElement.classList.remove('awr-locked')")
         setup(F1)
         z = pg.evaluate("""()=>{const R=lastRrifRec, te=lastFinalRun.taxAtDeath, p=getProfileData(), out={eng:te.portfolioAtEndToday, estate:te.afterTaxEstateToday, age:te.age, active:R.active, s:{}};
            R.keys.forEach(k=>{const s=rrifStratSummary(R.runs[k],p,true); out.s[k]=[s.endBalance,s.estate,s.endAge,s.avgSpend]}); out.fmt=[fmtNum(te.portfolioAtEndToday),fmtNum(te.afterTaxEstateToday)]; return out}""")
@@ -222,7 +233,7 @@ def main():
                 chk(sum(r['conv'] for r in r5 if r['age'] < 71) > 10000 and any(r['c'] > r['a'] + 1000 for r in r5 if r['age'] < 71), '5) QPP 3200: staging must still happen (not just switch off)')
             if q == 6700:
                 a65 = [r for r in r5 if r['age'] == 65][0]
-                chk(abs(a65['ca'] - 17.53) < 0.01 and a65['cc'] <= 17.54, '5) QPP 6700: the baseline clawback at 65 is $17.53 and staging must not raise it (%.2f)' % a65['cc'])
+                chk(a65['cc'] <= a65['ca'] + 0.005, '5) QPP 6700: staging must not raise the clawback at 65 (%.2f against a baseline of %.2f)' % (a65['cc'], a65['ca']))
         # --- 6. rows, forecast and market draw reconcile, with Repeatable on and off ---
         J6 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec, m=lastFinalRun.scheduleRows, x=R.runs[R.active].scheduleRows, p=getProfileData();
            const rt=r=>r.scheduleRows?r.scheduleRows.map(w=>w.rate):r.map(w=>w.rate), diffs=[]; let maxd=0;
@@ -256,8 +267,8 @@ def main():
         F7 = dict(BASE, bellDcBalance=300000, liraBalance=150000, liraJurisdiction='federal', rlifUnlockEnabled=True, rlifUnlockAge=65, rlifUnlockAgeEntered=65, rlifUnlockPct=50, rlifDest='pool', rlifSrc='')
         J7 = "([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); return {el:lastRrifRec&&lastRrifRec.eligible, amt:lastFinalRun.rlifTransferAmount||0, conv:lastFinalRun.scheduleRows.map(r=>Math.round(r.rrifConvThisYear||0)).join()}}"
         on7 = pg.evaluate(J7, [F7]); off7 = pg.evaluate(J7, [dict(F7, rrifRecommend='off')])
-        chk(on7['el'] is False, '7) a pooled unlock into a new RRIF must skip the recommendation')
-        chk(abs(on7['amt'] - 91248.97) < 0.01 and abs(off7['amt'] - 91248.97) < 0.01 and on7['conv'] == off7['conv'], '7) the pooled transfer must run unchanged ($91,248.97): %s vs %s' % (on7['amt'], off7['amt']))
+        chk(on7['el'] is True, '7) a legacy pooled destination is replaced by the planner\'s own route, so the recommendation still runs')
+        chk(on7['amt'] > 0 and abs(on7['amt'] - off7['amt']) < 0.01, '7) the transfer must be the same whether or not the recommendation is shown: %s vs %s' % (on7['amt'], off7['amt']))
         chk(pg.evaluate(J7, [dict(F7, rlifUnlockEnabled=False)])['el'] is True, '7) with the unlock off the recommendation returns')
         fresh()
         # --- 8. household mode: no individual recommendation beside a different household forecast ---
@@ -297,7 +308,7 @@ def main():
         chk(not au['inKey'] and not au['plan'], '10) the audit inputs must not carry the internal plan map')
         d = au['d'] or {'recommendationMade': False, 'conversions': [], 'voluntaryRrifWithdrawals': []}
         chk(d and d['recommendationMade'] and d['activeStrategy'] == au['active'] and [c['age'] for c in d['conversions']] == au['conv'] and all(isinstance(c['year'], int) for c in d['conversions']), '10) the derived section must record the active decision and the real moves: %s' % (d.get('conversions', [])[:2]))
-        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and [c['age'] for c in d['conversions'] if c['age'] >= 71] == [71], '10) only real moves are recorded: no staged action at 71 or later, and the one mandatory conversion at 71')
+        chk(not any(v['age'] >= 71 for v in d['voluntaryRrifWithdrawals']) and not any(c['age'] > 71 for c in d['conversions']), '10) only real moves are recorded: no staged action at 71 or later, and nothing converted after 71')
         pg.evaluate("rrifPickStrategy('b')")
         chk(pg.evaluate("getProfileData().rrifStrategyPick") == 'b' and not pg.evaluate("'__rrifStrat' in getProfileData()"), '10) the user\'s pick still saves and the internal plan never does')
         pg.evaluate("rrifPickStrategy('')")

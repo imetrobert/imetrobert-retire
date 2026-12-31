@@ -57,7 +57,7 @@ with sync_playwright() as pw:
     chk('60-day' in a['banner'] and 'not confirmed' in a['banner'].lower(), 'the banner must carry the rule and the open confirmation: %s' % a['banner'][:260])
 
     # 2. the transfer is what changes the plan
-    d = run(dict(BASE))
+    d = run(dict(BASE, rlifUnlockPct=0))   # the deferred arm: no unlock modelled, so nothing moves
     chk(d['shortAge'] is not None and a['shortAge'] is not None and a['shortAge'] > d['shortAge'],
         'the transfer must push the shortfall later (%s deferred, %s transferred)' % (d['shortAge'], a['shortAge']))
 
@@ -86,7 +86,7 @@ with sync_playwright() as pw:
     h = run(dict(BASE, bellDcBalance=0, **ROUTE))
     chk(not h['proposed'] and not [x for x in h['xf'] if x['kind'] == 'to-rlif'], 'no Bell balance: nothing to transfer, nothing proposed')
     i = run(dict(BASE, rlifUnlockEnabled=True, rlifSrc='bell', rlifUnlockPct=50))
-    chk(not [x for x in i['xf'] if x['kind'] == 'to-rlif'], 'no destination named: no transfer: %s' % i['xf'])
+    chk(any(x['kind'] == 'to-rlif' for x in i['xf']), 'the planner names the destination itself, so the transfer must run with no destination field: %s' % i['xf'])
     chk(not errs, 'page errors: %s' % errs[:3])
 
 if bad:

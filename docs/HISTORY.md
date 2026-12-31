@@ -194,3 +194,13 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   the household setup instead of asking, keeping the signed-consent note in the why. Dates he enters himself still win, and
   an unconfirmed dated route still fails closed. The Results banner labels a proposed transfer as proposed, pending Bell's
   written confirmation. Test: scripts/test_bell_route_proposal.py.
+- 2026-12-31 [Instinct]: the Bell pension card holds facts only, and the planner declares the strategy (change file
+  rlif-card-cleanup-02, replacing rlif-card-cleanup-01 before it was ever uploaded). Nothing on the card is a question any
+  more: the "move it out when you leave Bell" tick and the "Where the unlocked money goes" dropdown are both gone. Until
+  Bell's written rules arrive, the working assumption is that this pension moves out at the time the planner judges best,
+  never before the calendar year you turn 55, and that the planner picks the destination itself; every date and every
+  destination it chooses is labelled an assumption, and the card says so in one plain sentence. The card keeps the balance,
+  the yearly additions, Bell's confirmed and unconfirmed lists, the Next items, and the optional "Year you plan to leave
+  Bell" (blank = the planner proposes it). Once Bell's DC income rules and its keep-at-Bell rules are known, the planner
+  compares the two instead of assuming. Tests: scripts/test_bell_route_proposal.py, scripts/test_step2_guardrails.py,
+  scripts/test_bell_illustration.py.

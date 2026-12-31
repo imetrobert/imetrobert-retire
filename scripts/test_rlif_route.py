@@ -89,7 +89,7 @@ def main():
         chk(b['skipped'] is not None or b['status'] == 'blocked', 'blocked route not reported')
         u = run(dict(ROUTE, rlifDest='rrif:new', bellExitConfirmed='', bellExitDate='')); chk(u['status'] == 'confirm', 'unconfirmed Bell exit should read Scenario only, got %s' % u['status'])
         n = run(dict(ROUTE, rlifDest=''));
-        chk(not [x for x in n['xf'] if x['kind'] in ('direct', 'to-rlif')] and n['ok'], 'an unnamed destination must not move money')
+        chk(any(x['kind'] == 'to-rlif' for x in n['xf']) and n['ok'], 'with no destination named the planner names its own and the money still moves: %s' % n['xf'])
         q = run(dict(ROUTE, rlifDest='rrif:new', liraJurisdiction='quebec', rlifSrc='lira', bellDcBalance=0)); chk(q['status'] == 'blocked', 'Quebec LIRA must stay separate (blocked) %s' % q['status'])
         # 7. a new RRIF opened at 65: no minimum that calendar year, first minimum the next year (66) on the January 1 balance
         a65 = run(dict(ROUTE, rlifDest='rrif:new', currentAge=65, targetAge=65, rlifUnlockAge=65, rlifUnlockAgeEntered=65, spendAmount=1500))
@@ -100,15 +100,15 @@ def main():
             chk(f['rrifMin'] == 0, '65 case: a minimum was due in the opening year (%s)' % f['rrifMin'])
             chk(nx['age'] == 66 and nx['rrifMin'] > 0, '65 case: first minimum not due at 66 (%s)' % nx)
             chk(a65['ok'], '65 case ledger %s' % a65['problems'])
-        # 8. old plans: legacy destinations load and save unchanged, are Not modelled, and still run
+        # 8. old plans: a legacy pooled destination is replaced by the planner's own named route (2026-12-31 policy), and still runs
         for lg in ('pool', 'rrsp', 'rrif'):
             o = dict(ROUTE, currentRrsp=100000, rlifDest=lg, rlifSrc='')
             rt = pg.evaluate("""([o])=>{populateForm(Object.assign(getProfileData(),o)); const a=getProfileData(); populateForm(a); const b=getProfileData(); calculateRetirementPlan();
               const s=ACCT_RULES.rlifRouteCheck(routeInputOf(b)); return {a:a.rlifDest,b:b.rlifDest,st:s.status,ok:lastFinalRun.acctLedger.ok,src:b.rlifSrc}}""", [o])
-            chk(rt['a'] == lg and rt['b'] == lg, 'legacy %s changed on load/save: %s' % (lg, rt))
-            chk(rt['st'] == 'notmodelled', 'legacy %s should read Not modelled, got %s' % (lg, rt['st'])); chk(rt['ok'], 'legacy %s ledger %s' % (lg, rt))
+            chk(rt['a'] == 'rrsp:existing' and rt['b'] == rt['a'], 'legacy %s must load as the planner\'s own route and stay there: %s' % (lg, rt))
+            chk(rt['st'] in ('confirm', 'ok', 'ready') and rt['ok'], 'legacy %s must run as the planner\'s route, got %s / %s' % (lg, rt['st'], rt['ok']))
         old = pg.evaluate("""()=>{const o=getProfileData(); delete o.rlifDest; delete o.rlifSrc; delete o.rlifOpenBal; delete o.rlifPriorUnlock; populateForm(o); const p=getProfileData(); return [p.rlifDest,p.rlifSrc||'',p.rlifOpenBal||0]}""")
-        chk(old[0] == 'pool' and old[1] == '' and old[2] == 0, 'a plan saved before v37 should load as the old pooled destination: %s' % old)
+        chk(old[0] == 'rrsp:existing' and old[1] == 'bell' and old[2] == 0, 'a plan saved before v37 loads with the planner\'s own route: %s' % old)
         # 9. a route is never ranked in the strategy table
         k = pg.evaluate("""([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); ptAccountMoves();
           return window.__movesDebug.filter(c=>/^rlif:/.test(c.id)).map(c=>[c.id,/Scenario only|Not modelled|Blocked/.test(c.blocked),[...document.querySelectorAll('#ptBoxMoves tr')].some(t=>t.textContent.indexOf(c.label)===0&&/Not ranked/.test(t.textContent)&&!/Do this/.test(t.textContent))])}""", [dict(ROUTE, rlifDest='rrif:new', currentRrsp=100000, cmpOptRlif='on')])
@@ -245,7 +245,7 @@ def main():
         e2 = jm(dict(A, rlifOpenYear='')); chk(e2['nm'] and all(x['dR'] == 0 for x in e2['rows']) and not e2['hnm'], 'RLIF without opening year was drawn or not flagged')
         chk('Not modelled' in pg.evaluate("()=>{renderMoves(); return document.getElementById('movesList').innerText}"), 'Setup does not say the account is Not modelled')
         # deferred Bell DC at 64 with no income election: pays nothing, owes nothing, whatever the eligible date says
-        BD = dict(BASE, **dict(NOACC, bellDcBalance=300000, currentNonReg=300000, currentAge=64, targetAge=64, spendAmount=100, bellExitConfirmed='on'))
+        BD = dict(BASE, **dict(NOACC, bellDcBalance=300000, currentNonReg=300000, currentAge=64, targetAge=64, spendAmount=100, bellExitConfirmed='on', rlifUnlockPct=0))
         for tag, d in (('blank date', ''), ('future date', '%d-01-01' % (Y + 3)), ('past date', '2020-01-01')):
             b = jm(dict(BD, bellExitDate=d, bellExitConfirmed='on' if d else ''))
             chk(all(x['dB'] == 0 and x['liraDraw'] == 0 and x['minO'] == 0 and x['minH'] == 0 and x['minR'] == 0 for x in b['rows']) and near(b['rows'][-1]['bal'], 300000, 1), 'Bell (%s): paid out or owed a minimum %s' % (tag, b['rows'][0]))
@@ -261,8 +261,8 @@ def main():
         chk(pv[0] == 123456 and pv[1] == 0 and pv[2] == 0, 'saved LIRA/LIF choices were rewritten %s' % pv)
         # the old pooled unlock never takes Bell money (Bell moves only by the named route)
         lg = jm(dict(BASE, **dict(NOACC, bellDcBalance=300000, bellExitConfirmed='on', bellExitDate='2020-01-01', currentAge=62, targetAge=62, spendAmount=100, currentNonReg=300000,
-                                  rlifUnlockEnabled=True, rlifUnlockAge=62, rlifUnlockAgeEntered=62, rlifUnlockPct=50, rlifDest='pool')))
-        chk(all(near(x['bal'], 300000, 1) for x in lg['rows']), 'the old pooled unlock moved Bell money %s' % [round(x['bal']) for x in lg['rows']][:3])
+                                  rlifUnlockEnabled=True, rlifUnlockAge=62, rlifUnlockAgeEntered=62, rlifUnlockPct=0, rlifDest='pool')))
+        chk(all(near(x['bal'], 300000, 1) for x in lg['rows']), 'with no unlock modelled the Bell money must stay put %s' % [round(x['bal']) for x in lg['rows']][:3])
         # a spousal rollover never merges a held LIF or an RLIF: it stops with an explanation, the money stays locked
         rd = pg.evaluate("""([o,o2])=>{populateForm(Object.assign(getProfileData(),o)); const p=getProfileData(), rules=getTaxRules();
           const dead=runSimulation(Object.assign({},p,{lifeExpectancy:64}),p.currentAge,p.targetAge,rules,false), e=dead.endState;

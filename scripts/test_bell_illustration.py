@@ -27,7 +27,7 @@ BASE = dict(calcMode='single', alreadyRetired=True, spendFrequency='monthly', sp
  currentRrsp=0, contribRrsp=0, currentTfsa=0, contribTfsa=0, currentNonReg=150000, contribNonReg=0, nonRegYieldPct=0, nonRegCapitalGainsPct=0, liraBalance=0, fedDcBalance=0,
  bellDcBalance=300000, contribBellDc=0, contribLira=0, ftqBalance=0, ownPensionAnnual=0, otherIncOn=False, otherIncAmt=0, inflationMode='none', returnPre=0, returnPost=0,
  returnModel='flat', lifeExpectancy=90, livesAlone='yes', events=[], recurringEvents=[], extraRegAmt=0, tfsaMaxMode='off', qppMonthlyAmt=0, cppMonthlyAmt=0, oasMonthlyAmt=0,
- gisOn='off', lifMaxPct=0, tfsaSkipLossYears='off', rrifAlready='off', rrifConvList=[], bellExitConfirmed='', bellExitDate='', rlifUnlockEnabled=False,
+ gisOn='off', lifMaxPct=0, tfsaSkipLossYears='off', rrifAlready='off', rrifConvList=[], bellExitConfirmed='', bellExitDate='', rlifUnlockEnabled=False, rlifUnlockPct=0,
  bellProvOptIn='', bellProvDest='')
 JS = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const r=lastFinalRun, B=lastBellRuns, c=r.bellCmp;
  const rows=x=>x.scheduleRows.map(w=>({age:w.age,bd:w.bellDraw||0,bmin:w.lockMinBell||0,bbal:w.simBellBal,ass:w.bellIncAssumed||0}));
@@ -71,7 +71,7 @@ with sync_playwright() as pw:
     chk(short and abs(short['bellBalance'] - 300000) < 1 and short['bellDraw'] == 0, 'the deferred balance must sit beside the shortfall %s' % short)
     chk('Spendable income falls short at age %d' % short['age'] in a['hero'] and 'Money runs out' not in a['hero'], 'headline wording: %s' % a['hero'][:120])
     chk('funded none of the spending' in a['card'] and '$300,000' in a['card'], 'the shortfall explanation must keep the deferred balance: %s' % a['card'][:300])
-    chk('No Bell income modelled' in a['card'], 'the panel must name the deferred case')
+    chk('Bell pays nothing directly' in a['card'], 'the panel must say Bell pays nothing directly in this case')
     chk('Planning estimate' not in a['card'] and 'Not modelled' in a['card'], 'the panel must carry no estimate column: %s' % a['card'][:400])
     for w in ('Bell Retirement Income', 'Not modelled', 'Deferral', 'Annuity'):
         chk(w in a['card'], 'the panel lacks %r' % w)
@@ -80,7 +80,7 @@ with sync_playwright() as pw:
     RLIF = dict(rlifUnlockEnabled=True, rlifUnlockAge=62, rlifUnlockAgeEntered=62, rlifUnlockPct=50, rlifSrc='bell', rlifHasSpouse='no')
     pr = run(dict(BASE, bellProvOptIn='on', bellProvDest='rrsp:new', **RLIF))
     chk(pr['prov'] is not None and 'to-rlif' in pr['provXf'], 'the provisional Bell->RLIF unlock must still run: %s' % pr['provXf'])
-    chk(pr['rows'] == a['rows'], 'the provisional scenario must not change the main forecast')
+    chk(pr['rows'] == run(dict(BASE, **RLIF))['rows'], 'the provisional scenario must not change the main forecast')
     dr = run(dict(BASE, bellExitConfirmed='on', bellExitDate='2027-06-01', rlifDest='rrsp:new', **RLIF))
     chk(dr['dateRoute'], 'a confirmed dated Bell route must still be recognised')
     chk(all(r['bd'] == 0 for r in dr['rows']), 'the dated route must never add assumed in-plan Bell draws')
