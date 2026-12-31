@@ -1,4 +1,44 @@
-[index.html lines 5139-5566; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5111-5515; generated piece: copy FIND text from here; the change file names index.html]
+            const syncBtn = (sync === 'same' || !cloudOn()) ? '' : `<button type="button" style="${btn}" data-act="sync" data-id="${escHtml(k)}">Sync to cloud</button>`;
+            const syncHtml = !cloudOn() ? '' : sync === 'same' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#dcfce7; color:#166534; font-size:12px; font-weight:600;">☁ Same on this device and in the cloud</span>'
+                : sync === 'diff' ? '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#ffedd5; color:#9a3412; font-size:12px; font-weight:600;">⚠ Newer on this device than in the cloud</span>'
+                : '<span style="display:block; margin-top:4px; padding:3px 8px; border-radius:6px; background:#f1f5f9; color:#475569; font-size:12px; font-weight:600;">Device only, not in the cloud yet</span>';
+            const pill = isLatest ? '<span style="display:inline-block; margin:0 0 6px; padding:2px 9px; border-radius:999px; background:#166534; color:#fff; font-size:11px; font-weight:700; letter-spacing:.05em;">' + (isJust ? 'JUST SAVED' : 'LATEST SAVE') + '</span><br>' : '';
+            const kind = p.calcMode === 'couple' ? 'Joint Profile (You + Spouse)' : 'Individual Profile';
+            const title = p.name ? escHtml(p.name) : ('Unnamed scenario ' + (keys.length - i));
+            const isRenaming = renamingId === k;
+            const isDeleting = pendingDeleteId === k;
+            const cloudCopy = cloudAvailable() && (cloudOn() || !!syncMap[k]);
+            html += `
+                <div id="pm-${escHtml(k)}" style="background:${isLatest ? '#f0fdf4' : '#fff'}; padding:10px; border-radius:6px; margin-bottom:8px; border:${isLatest ? '2px solid #16a34a' : '1px solid #cbd5e1'};">
+                    <div style="margin-bottom:6px;">
+                        ${pill}${isRenaming
+                            ? `<input type="text" id="renameInput" maxlength="60" value="${escHtml(p.name || '')}" placeholder="Scenario name" style="width:100%; box-sizing:border-box; padding:8px; margin-bottom:6px;">`
+                            : `<strong>${title}</strong><br>`}
+                        <small style="color:#64748b;">${kind} | Saved: ${escHtml(p.timestamp || '')} | Net spend: $${escHtml(p.spendAmount)}/${freqShort(p.spendFrequency)} | Retire age: ${escHtml(p.targetAge)}</small>
+                        <br><small style="color:${p.savedExplicitly ? '#166534' : '#a16207'};">${p.savedExplicitly ? '✓ Saved by you' : 'Auto-saved draft'}${p.results ? ' | ' + escHtml(resultsLine(p.results)) : ''}</small>${syncHtml}
+                    </div>
+                    <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                        ${isRenaming ? `
+                            <button type="button" style="${btn}" data-act="saveName" data-id="${escHtml(k)}">Save name</button>
+                            <button type="button" class="secondary" style="${btn}" data-act="cancelRename" data-id="${escHtml(k)}">Cancel</button>
+                        ` : isDeleting ? `
+                            ${cloudCopy ? `<button type="button" class="warn-btn" style="${btn}" data-act="confirmDelete" data-id="${escHtml(k)}">Delete on this device only</button>
+                            <button type="button" class="warn-btn" style="${btn}" data-act="confirmDeleteBoth" data-id="${escHtml(k)}">Delete on device and cloud</button>` : `<button type="button" class="warn-btn" style="${btn}" data-act="confirmDelete" data-id="${escHtml(k)}">Yes, delete permanently</button>`}
+                            <button type="button" class="secondary" style="${btn}" data-act="cancelDelete" data-id="${escHtml(k)}">Keep it</button>
+                        ` : `
+                            <button type="button" style="${btn}" data-act="load" data-id="${escHtml(k)}">Load</button>
+                            ${syncBtn}
+                            <button type="button" class="secondary" style="${btn}" data-act="rename" data-id="${escHtml(k)}">Rename</button>
+                            <button type="button" class="warn-btn" style="${btn}" data-act="delete" data-id="${escHtml(k)}">Delete</button>
+                        `}
+                    </div>
+                </div>`;
+        });
+        container.innerHTML = html;
+        if (justSavedId) { const jb = document.getElementById('pm-' + justSavedId); if (jb && jb.scrollIntoView) jb.scrollIntoView({ block: 'center' }); }
+        if (renamingId) { const el = document.getElementById('renameInput'); if (el) el.focus(); }
+    }
 
     function showProfileManager() {
         pendingDeleteId = null;
@@ -363,67 +403,4 @@
         out.reinvestToTfsa = c.reinvestToTfsa || 0;
         out.reinvestToNonReg = c.reinvestToNonReg || 0;
         return out;
-    }
-
-    // Round parts to whole dollars so they add to the (rounded) total shown for the cell.
-    function roundToTotal(values, total) {
-        const target = Math.round(total);
-        const out = values.map(v => Math.floor(Math.max(0, v) + 1e-9));
-        let diff = target - out.reduce((a, b) => a + b, 0);
-        const byFraction = values.map((v, i) => ({ i, f: Math.max(0, v) - out[i] })).sort((a, b) => b.f - a.f);
-        for (let k = 0; diff > 0 && byFraction.length; k++, diff--) out[byFraction[k % byFraction.length].i]++;
-        for (let k = 0; diff < 0 && k < 1000; k++, diff++) {
-            let big = 0; out.forEach((v, i) => { if (v > out[big]) big = i; });
-            if (out[big] > 0) out[big]--;
-        }
-        return out;
-    }
-
-    function scalePurposes(pu, f) {
-        const o = {};
-        Object.keys(pu).forEach(k => {
-            const v = pu[k];
-            if (PURPOSE_ACCOUNTS.indexOf(k) >= 0) {
-                o[k] = { income: v.income * f, event: v.event * f, tax: v.tax * f, transfer: v.transfer * f, tags: v.tags, taxTags: v.taxTags };
-            } else if (typeof v === 'number') o[k] = v * f;
-            else o[k] = v;
-        });
-        return o;
-    }
-
-
-    // ---- Withdrawal purposes: the table's expandable detail ----
-    const DRAW_FIELD = { rrsp: 'rrspOnlyDraw', rrif: 'rrifDraw', rlif: 'rlifUnlockedDraw', lira: 'liraDraw', nonReg: 'nonRegDraw', ftq: 'ftqDraw', tfsa: 'tfsaDraw' };
-    const PURPOSE_LABEL = { income: 'Income', event: 'Event', tax: 'Tax', transfer: 'Transfer' };
-
-    // Whole-dollar parts that add to the cell's displayed total.
-    function purposeParts(r, key) {
-        const pu = r.purposes && r.purposes[key];
-        if (!pu) return null;
-        const v = roundToTotal([pu.income, pu.event, pu.tax, pu.transfer], r[DRAW_FIELD[key]] || 0);
-        return { income: v[0], event: v[1], tax: v[2], transfer: v[3], tags: pu.tags || [], taxTags: pu.taxTags || [] };
-    }
-    function purposeLineHtml(kind, amount, note) {
-        return '<div class="pl pl-' + kind + '"><span class="pl-k">' + PURPOSE_LABEL[kind] + '</span><span class="pl-v">' + fmtNum(amount) + '</span>' +
-            (note ? '<span class="pl-n">' + escHtml(note) + '</span>' : '') + '</div>';
-    }
-    // One withdrawal cell: the total, as before. When there is something to say about it, it also
-    // carries the purpose breakdown (hidden until the cell, its year, or the whole table is expanded).
-    function drawCellHtml(r, key) {
-        const draw = r[DRAW_FIELD[key]] || 0;
-        const pu = r.purposes;
-        const unlock = key === 'lira' && pu && pu.rlifUnlock > 0.5;
-        if (!pu || (Math.round(draw) <= 0 && !unlock)) return '<td class="col-income">(' + fmtNum(draw) + ')</td>';
-        let lines = '';
-        if (Math.round(draw) > 0) {
-            const parts = purposeParts(r, key);
-            if (parts.income > 0) lines += purposeLineHtml('income', parts.income, '');
-            if (parts.event > 0) lines += purposeLineHtml('event', parts.event, pu.eventNames.join(', '));
-            if (parts.tax > 0) lines += purposeLineHtml('tax', parts.tax, parts.taxTags.join(', '));
-            if (parts.transfer > 0) lines += purposeLineHtml('transfer', parts.transfer, parts.tags.join(', '));
-        }
-        // Not a withdrawal (nothing leaves the registered plan), so it sits apart from the four purposes and their total.
-        if (unlock) lines += '<div class="pl pl-info"><span class="pl-k">RLIF unlock</span><span class="pl-v">' + fmtNum(pu.rlifUnlock) + '</span><span class="pl-n">move to unlocked RRIF · not a withdrawal</span></div>';
-        return '<td class="col-income has-purposes" onclick="togglePurposeCell(this)" title="Tap to see what this withdrawal is for">(' + fmtNum(draw) +
-            ') <span class="pchev">▸</span><div class="purpose-detail">' + lines + '</div></td>';
     }

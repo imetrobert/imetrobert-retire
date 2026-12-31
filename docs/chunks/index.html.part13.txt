@@ -1,4 +1,66 @@
-[index.html lines 3784-4149; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3731-4075; generated piece: copy FIND text from here; the change file names index.html]
+            const G = (b, d) => growWithPeriodicWithdrawals(b, d, r.rate, c.periods);
+            const year = c.currentYear + Math.round(r.age - p.currentAge), jan1 = {}; KINDS.forEach(k => { jan1[k] = bal[k]; });
+            const st = {}; KINDS.forEach(k => { st[k] = bal[k]; });
+            const fl = {}; KINDS.forEach(k => { fl[k] = { contrib: 0, inn: 0, out: 0, draw: 0 }; });
+            const move = (from, to, amt) => { if (!(amt > 0)) return; bal[from] -= amt; bal[to] += amt; fl[from].out += amt; fl[to].inn += amt; };
+            const rin = r.rollIn || {};
+            if (rin.rrsp > 0) { const a = rin.rrsp - (rin.rrif || 0); bal.rrsp += a; fl.rrsp.inn += a; bal.rrif += (rin.rrif || 0); fl.rrif.inn += (rin.rrif || 0); }
+            if (rin.lira > 0) { const k = (c.lifElected && c.lifOpenAge <= r.age) ? 'lif' : 'lira'; bal[k] += rin.lira; fl[k].inn += rin.lira; }
+            if (rin.bell > 0) { bal.bell += rin.bell; fl.bell.inn += rin.bell; }
+            if (rin.rlif > 0) { bal.legacy += rin.rlif; fl.legacy.inn += rin.rlif; }
+            // LIF opens
+            if (c.lifElected && c.lifOpenAge <= r.age && bal.lira > 0.005) move('lira', 'lif', bal.lira);
+            (r.xfers || []).forEach(x => {
+                const before = { src: bal[x.from], dst: bal[x.to] };
+                if (x.kind === 'convert') {
+                    let left = x.amount; ['rrsp', 'rrsp-new'].forEach(k => { const t = Math.min(left, Math.max(0, bal[k])); if (t > 0) { move(k, x.to, t); left -= t; } });
+                    if (left > 1) problems.push(year + ': conversion of ' + Math.round(x.amount) + ' found only ' + Math.round(x.amount - left) + ' in the RRSP accounts');
+                } else {
+                    // the source account holds the money at this point (LIRA money may already sit in the LIF account)
+                    let from = x.from; if (from === 'lira' && bal.lira < x.amount - 0.5 && bal.lif >= x.amount - 0.5) from = 'lif';
+                    x.fromAcct = from; before.src = bal[from];
+                    move(from, x.to, x.amount);
+                }
+                x.srcId = tid(x.fromAcct || x.from); x.dstId = tid(x.to);
+                x.srcBefore = before.src; x.srcAfter = bal[x.fromAcct || x.from]; x.dstBefore = before.dst; x.dstAfter = bal[x.to];
+            });
+            // withdrawals
+            const rrifTot = jan1.rrif + jan1['rrif-new'], rrifReq = Math.max(0, r.rrifMin || 0), rrifDraw = Math.max(0, r.rrifDraw || 0);
+            const takeIn = (kinds, total, mins) => { let left = total; const out = {}; kinds.forEach(k => { out[k] = 0; });
+                if (mins) kinds.forEach(k => { const t = Math.min(bal[k], mins[k] || 0, left); out[k] += t; left -= t; });
+                kinds.forEach(k => { const t = Math.min(left, Math.max(0, bal[k] - out[k])); out[k] += t; left -= t; });
+                if (left > 1) problems.push(year + ': ' + kinds.join('/') + ' withdrawal exceeds the balances by ' + Math.round(left));
+                kinds.forEach(k => { fl[k].draw += out[k]; }); };
+            const minShare = {}; ['rrif', 'rrif-new'].forEach(k => { minShare[k] = rrifTot > 0 ? Math.min(rrifReq, rrifDraw) * jan1[k] / rrifTot : 0; });
+            takeIn(['rrif', 'rrif-new'], rrifDraw, minShare);
+            takeIn(['rrsp', 'rrsp-new'], Math.max(0, r.rrspOnlyDraw || 0));
+            const lifK = bal.lif > 0.005 || (c.lifElected && c.lifOpenAge <= r.age) ? 'lif' : 'lira';
+            takeIn([lifK], Math.max(0, r.liraOnlyDraw || 0));
+            takeIn(['lifheld'], Math.max(0, r.lifHeldDraw || 0));
+            takeIn(['bell'], Math.max(0, r.bellDraw || 0));
+            takeIn(['rlif'], Math.max(0, r.rlifAcctDraw || 0));
+            takeIn(['legacy'], Math.max(0, r.rlifUnlockedDraw || 0));
+            KINDS.forEach(k => { bal[k] -= fl[k].draw; });
+            // growth (each account grows on what it held after the moves, less what it paid out, with the engine's own formula)
+            const rowL = [];
+            KINDS.forEach(k => {
+                const held = bal[k] + fl[k].draw, end = G(held, fl[k].draw), growth = end - (held - fl[k].draw);
+                bal[k] = end; flow(k, { inn: fl[k].inn, out: fl[k].out, draw: fl[k].draw, growth: growth });
+                if (st[k] > 0.005 || fl[k].inn > 0 || end > 0.005) acc[k].seen = true;
+                rowL.push({ id: tid(k), kind: k, label: LABEL[k], year: year, age: r.age, owner: owner, start: st[k], contrib: 0, inn: fl[k].inn, out: fl[k].out, draw: fl[k].draw, growth: growth, end: end });
+            });
+            // compare with the engine's pools
+            const sum = (...ks) => ks.reduce((t, k) => t + bal[k], 0), eps = 1;
+            const chk = [['RRSP + RRIF accounts', sum('rrsp', 'rrsp-new', 'rrif', 'rrif-new'), r.simRrsp], ['RRIF accounts', sum('rrif', 'rrif-new'), r.simRrifPart], ['locked-in accounts', sum('lira', 'lif', 'lifheld', 'bell', 'rlif'), r.simLira],
+                ['Bell', bal.bell, r.simBellBal], ['LIF you hold', bal.lifheld, r.lifHeldBal || 0], ['RLIF', bal.rlif, r.rlifAcctBal || 0], ['old unlocked pool', bal.legacy, r.simRlifUnlocked]];
+            chk.forEach(q => { if (Math.abs(q[1] - (q[2] || 0)) > eps) problems.push(year + ': ' + q[0] + ' ledger ' + Math.round(q[1]) + ' vs engine ' + Math.round(q[2] || 0)); });
+            rowL.forEach(x => { x.reconciles = Math.abs(x.start + x.contrib + x.inn - x.out - x.draw + x.growth - x.end) < 0.01; yrRows.push(x); });
+        });
+        KINDS.forEach(k => { acc[k].end = bal[k]; acc[k].recon = acc[k].start + acc[k].contrib + acc[k].inn - acc[k].out - acc[k].draw + acc[k].growth; acc[k].diff = acc[k].recon - acc[k].end; });
+        const accounts = KINDS.filter(k => acc[k].seen).map(k => acc[k]);
+        return { accounts: accounts, rows: yrRows.filter(x => acc[x.kind].seen), problems: problems, ok: problems.length === 0 && accounts.every(a => Math.abs(a.diff) < 1) };
+    }
 
     // Withholding tax: what your financial institution deducts IMMEDIATELY
     // and remits to CRA/Revenu Québec at the moment of a lump-sum registered
@@ -282,86 +344,3 @@
         hhSetPct('recur' + n + 'Pct', null);
         leanSkipBox('recur', n).checked = false;
     }
-
-    function toggleSpouseMode() {   // the old joint-entry blocks stay hidden: a spouse now fills in their own full form (household mode)
-        document.getElementById('spouseBlock').style.display = 'none';
-        document.getElementById('spouseAssetBlock').style.display = 'none';
-        if (typeof hhOnMode === 'function') hhOnMode();
-    }
-
-    function toggleReturnSubConfigs() {
-        const model = document.getElementById('returnModel').value;
-        document.getElementById('flatConfigBox').style.display = model === 'flat' ? 'block' : 'none';
-        document.getElementById('mcConfigBox').style.display = model === 'montecarlo' ? 'block' : 'none';
-        document.getElementById('mcImportHint').style.display = model === 'montecarlo' ? 'block' : 'none';
-        document.getElementById('customConfigBox').style.display = model === 'custom' ? 'block' : 'none';
-    }
-
-    function updateSpendFrequencyLabel() {
-        const freq = document.getElementById('spendFrequency').value;
-        document.getElementById('spendAmountLabel').innerText = 'Everyday spending you want each ' + freqWord(freq) + ', after tax ($)';
-        document.getElementById('spendFrequencyNote').innerText = 'Today\'s dollars. We turn it into a yearly amount.';
-    }
-
-    function toggleRlifBlock() {
-        const jurisdiction = document.getElementById('liraJurisdiction').value;
-        // The RLIF route is federal-only: it applies to the LIRA if that is federal, and always to the Bell DC pension.
-        const bellDc = parseFloat(document.getElementById('bellDcBalance').value) || 0;
-        const federalMoney = jurisdiction === 'federal' || bellDc > 0;
-        document.getElementById('rlifUnlockBlock').style.display = federalMoney ? 'block' : 'none';
-        if (!federalMoney) {
-            document.getElementById('rlifUnlockEnabled').checked = false;
-            toggleRlifFields();
-        }
-    }
-
-    // Profile-to-form handoff for the three route dates. A date input silently empties a value it cannot hold (an impossible date such as Feb 31 from an import or an old save),
-    // which would hide it from the engine's strict validation. So an invalid loaded value is kept on the field (data-invalid-raw) and marked, and is read back by getDateField
-    // until the person edits or clears the field. Valid ISO dates and genuinely empty fields behave exactly as before.
-    function setDateField(id, v) {
-        const el = document.getElementById(id); if (!el) return;
-        const raw = (v === undefined || v === null) ? '' : String(v);
-        el.value = raw;
-        if (raw !== '' && el.value === '') {
-            el.dataset.invalidRaw = raw; el.setAttribute('aria-invalid', 'true');
-            el.title = 'The saved value "' + raw + '" is not a real date. Fix it or clear it; until then the planner treats it as invalid and moves no money on it.';
-        } else markDateValid(el);
-    }
-    function markDateValid(el) { delete el.dataset.invalidRaw; el.removeAttribute('aria-invalid'); el.removeAttribute('title'); }
-    function getDateField(id) { const el = document.getElementById(id); return el ? (el.value || el.dataset.invalidRaw || '') : ''; }
-    ['input', 'change'].forEach(ev => document.addEventListener(ev, e => { const t = e.target; if (t && t.dataset && t.dataset.invalidRaw !== undefined && /^(bellExitDate|rlifDepositDate|rlifUnlockDate)$/.test(t.id)) markDateValid(t); }));
-    function toggleRlifFields() {
-        const enabled = document.getElementById('rlifUnlockEnabled').checked;
-        document.getElementById('rlifUnlockFields').style.display = enabled ? 'block' : 'none';
-        try { bellIllusUi(); } catch (e) { /* the form is still loading */ }
-    }
-    // The provisional unlock scenario is offered only while the 50% toggle is on AND Bell terms are unconfirmed. A toggle that is already on is not an opt-in:
-    // the scenario has its own checkbox, which is never ticked for you.
-    function bellProvAvailable(p) {
-        if (!(p.rlifUnlockEnabled)) return { ok: false, why: 'Turn on the 50% unlock toggle above to offer it.' };
-        if (!bellHasFunds(p)) return { ok: false, why: 'Needs a Bell DC balance.' };
-        const confirmed = p.bellExitConfirmed === 'on' && String(p.bellExitDate || '').trim() !== '';
-        if (confirmed) return { ok: false, why: 'Not offered: Bell eligibility is confirmed, so the real dated route (below) is the one to use.' };
-        return { ok: true, why: 'Available because Bell terms are not confirmed. It is off until you tick it.' };
-    }
-    function bellIllusUi() {
-        const g = id => document.getElementById(id);
-        if (!g('bellProvAvail')) return;
-        const p = { rlifUnlockEnabled: g('rlifUnlockEnabled').checked, bellExitConfirmed: g('bellExitConfirmed').checked ? 'on' : '', bellExitDate: getDateField('bellExitDate'),
-            bellDcBalance: parseFloat(g('bellDcBalance').value) || 0, contribBellDc: parseFloat(g('contribBellDc').value) || 0,
-            targetAge: parseFloat((g('targetAge') || {}).value) || 65, currentAge: parseFloat((g('currentAge') || {}).value) || 55 };
-        const a = bellProvAvailable(p);
-        g('bellProvAvail').textContent = a.why;
-        g('bellProvOptIn').disabled = !a.ok;
-        g('bellProvDest').disabled = !a.ok;
-        g('bellIllusAge').disabled = g('bellIllusMode').value !== 'income';
-    }
-
-    function updateProgress() {
-        const progress = ((currentStep - 1) / totalSteps) * 100;
-        document.getElementById('progressFill').style.width = `${progress}%`;
-    }
-
-    // Life events screen: Save keeps the changes, Cancel puts back what was there when the screen was opened.
-    let evReturn = 1, evSnap = null;
-    function evFields() { return document.querySelectorAll('.question-step[data-step="7"] input, .question-step[data-step="7"] select'); }

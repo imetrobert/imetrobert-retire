@@ -1,4 +1,42 @@
-[index.html lines 10648-10718; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 10667-10775; generated piece: copy FIND text from here; the change file names index.html]
+        const nm = (($('profileName') || {}).value || '').trim();
+        const per = p.spendFrequency === 'weekly' ? 'a week' : p.spendFrequency === 'yearly' ? 'a year' : 'a month';
+        const kv = (k, v) => '<tr><td>' + k + '</td><td><b>' + v + '</b></td></tr>';
+        let h = '<div class="op-head"><div><h1>Retirement plan summary</h1><div class="op-sub">' + escHtml(nm || 'My plan') + ' · ' + new Date().toISOString().slice(0, 10) + '</div></div></div>';
+        h += '<div class="op-verdict' + (sa ? ' short' : '') + '">' + (sa ? 'Money runs short at age ' + sa : 'Your money lasts to age ' + p.lifeExpectancy) + '</div>';
+        h += '<div class="op-cols"><div><h2>Your plan</h2><table class="op-kv">' +
+            kv('Retire at age', p.targetAge) + kv('Plan until age', p.lifeExpectancy) + kv('Spending after tax', money(p.spendAmount) + ' ' + per) +
+            kv(PEN + ' starts at age', q) + kv('OAS starts at age', o) +
+            kv('Return before / after retirement', p.returnPre + '% / ' + (p.returnModel === 'montecarlo' ? p.mcAvgReturn : p.returnPost) + '%') +
+            kv('Inflation', infl ? 'On' : 'Off') + '</table></div>' +
+            '<div><h2>What it means</h2><table class="op-kv">' +
+            kv('Total income tax', money(rows.reduce((t, r) => t + (r.taxPaid || 0), 0))) +
+            kv('OAS paid back', money(rows.reduce((t, r) => t + (r.clawback || 0), 0))) +
+            kv('Savings left at age ' + te.age, money(real ? te.portfolioAtEndToday : te.portfolioAtEnd)) +
+            kv('Left to family after tax', money(estate)) + '</table>' +
+            '<div class="op-small">Amounts are in ' + (infl ? (real ? "today's dollars" : 'future dollars') : "today's dollars") + '.</div></div></div>';
+        h += planSummaryHtml(rows, p, q, o, sa || 0);
+        const first = rows[0];
+        if (first) {
+            const parts = ACCS.filter(a => Math.round(first[a[2]] || 0) > 0).map(a => '<tr><td>' + a[1] + '</td><td style="text-align:right"><b>' + money(first[a[2]]) + '</b></td></tr>');
+            h += '<h2>Your first year (age ' + first.age + ')</h2><table class="op-kv">' + (parts.length ? parts.join('') : '<tr><td>No withdrawal needed</td><td></td></tr>') + '</table>';
+        }
+        const show = rows.slice(0, 6); const lastR = rows[rows.length - 1]; if (lastR && show.indexOf(lastR) < 0) show.push(lastR);
+        h += '<h2>Year by year</h2><table class="op-grid"><tr><th>Age</th><th>Take-home</th><th>Income tax</th><th>Savings at year end</th></tr>' +
+            show.map(r => '<tr><td>' + r.age + '</td><td>' + money(r.actualNetTakeHome) + '</td><td>' + money(r.taxPaid) + '</td><td>' + money(rowTotalBalance(r)) + '</td></tr>').join('') + '</table>';
+        h += '<div class="op-foot">This is an estimate based on the figures entered and the 2026 tax rules, not tax, legal or investment advice. Real returns, rules and your own situation will differ. Review the plan each year.</div>';
+        return h;
+    }
+    window.ptOnePage = function () {
+        if (!lastFinalRun || !lastExportProfile || !lastAuditMeta) { alert('Calculate a plan first, then export.'); return; }
+        let el = $('onePagePrint');
+        if (!el) { el = document.createElement('div'); el.id = 'onePagePrint'; document.body.appendChild(el); }
+        el.innerHTML = onePageHtml();
+        if (window.QCRP_I18N && QCRP_I18N.refresh) QCRP_I18N.refresh();
+        const pg = document.createElement('style'); pg.id = 'onePagePage'; pg.textContent = '@media print{@page{size:portrait;margin:12mm}}';
+        document.head.appendChild(pg);
+        document.body.classList.add('print-onepage');
+        const wasOpen = Array.from(document.querySelectorAll('details')).map(d => [d, d.open]);
         const cleanup = () => { document.body.classList.remove('print-onepage'); const s = $('onePagePage'); if (s) s.remove(); wasOpen.forEach(x => { x[0].open = x[1]; }); window.removeEventListener('afterprint', cleanup); };
         window.addEventListener('afterprint', cleanup);
         setTimeout(() => { window.print(); }, 150);

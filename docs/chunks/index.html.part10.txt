@@ -1,4 +1,99 @@
-[index.html lines 3001-3324; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 2915-3265; generated piece: copy FIND text from here; the change file names index.html]
+            const v = (r.rrifMinRates && r.rrifMinRates[String(a)] !== undefined) ? r.rrifMinRates[String(a)] : '';
+            gridHtml += '<div><label style="font-size:11px; margin:0;">Age ' + a + '</label><input type="number" id="ruleRrifMin_' + a + '" step="0.0001" value="' + v + '" style="padding:6px; font-size:13px;"></div>';
+        }
+        document.getElementById('rrifMinGrid').innerHTML = gridHtml;
+    }
+
+    function saveTaxRulesFromForm() {
+        const num = (id, fallback) => { const v = parseFloat(document.getElementById(id).value); return isNaN(v) ? fallback : v; };
+        const def = getDefaultTaxRules();
+        const rules = {
+            verifiedDate: "Custom (edited " + new Date().toLocaleDateString() + ")",
+            fedBpaFull: num('ruleFedBpaFull', def.fedBpaFull),
+            fedBpaReduced: num('ruleFedBpaReduced', def.fedBpaReduced),
+            fedBpaPhaseStart: num('ruleFedBpaPhaseStart', def.fedBpaPhaseStart),
+            fedBpaPhaseEnd: num('ruleFedBpaPhaseEnd', def.fedBpaPhaseEnd),
+            fedBrackets: [
+                { upTo: num('ruleFedT1', 58523), rate: num('ruleFedR1', 0.14) },
+                { upTo: num('ruleFedT2', 117045), rate: num('ruleFedR2', 0.205) },
+                { upTo: num('ruleFedT3', 181440), rate: num('ruleFedR3', 0.26) },
+                { upTo: num('ruleFedT4', 258482), rate: num('ruleFedR4', 0.29) },
+                { upTo: Infinity, rate: num('ruleFedR5', 0.33) }
+            ],
+            fedCreditRate: num('ruleFedCreditRate', def.fedCreditRate),
+            fedAgeAmountMax: num('ruleFedAgeMax', def.fedAgeAmountMax),
+            fedAgeAmountThreshold: num('ruleFedAgeThreshold', def.fedAgeAmountThreshold),
+            fedAgeAmountReductionRate: num('ruleFedAgeReduction', def.fedAgeAmountReductionRate),
+            fedPensionAmountMax: num('ruleFedPensionMax', def.fedPensionAmountMax),
+            qcAbatementRate: num('ruleQcAbatement', def.qcAbatementRate),
+            qcBpa: num('ruleQcBpa', def.qcBpa),
+            qcBrackets: [
+                { upTo: num('ruleQcT1', 54345), rate: num('ruleQcR1', 0.14) },
+                { upTo: num('ruleQcT2', 108680), rate: num('ruleQcR2', 0.19) },
+                { upTo: num('ruleQcT3', 132245), rate: num('ruleQcR3', 0.24) },
+                { upTo: Infinity, rate: num('ruleQcR4', 0.2575) }
+            ],
+            qcCreditRate: num('ruleQcCreditRate', def.qcCreditRate),
+            qcExtraCreditsAnnual: num('ruleQcExtra', 0),
+            oasClawbackThreshold: num('ruleOasThreshold', def.oasClawbackThreshold),
+            oasClawbackRate: num('ruleOasRate', def.oasClawbackRate),
+            qcAgeAmount: num('ruleQcAgeAmt', def.qcAgeAmount),
+            qcRetirementIncomeAmount: num('ruleQcRetAmt', def.qcRetirementIncomeAmount),
+            qcAloneAmount: num('ruleQcAloneAmt', def.qcAloneAmount),
+            qcSeniorReductionThreshold: num('ruleQcSeniorThreshold', def.qcSeniorReductionThreshold),
+            qcSeniorReductionRate: num('ruleQcSeniorRate', def.qcSeniorReductionRate),
+            rrifMinRates: {},
+            rrifMinRate95Plus: num('ruleRrifMin95', def.rrifMinRate95Plus),
+            fedLifReferenceRate: num('ruleFedLifRefRate', def.fedLifReferenceRate),
+            withholdingTier1Max: num('ruleWhTier1', def.withholdingTier1Max),
+            withholdingTier2Max: num('ruleWhTier2', def.withholdingTier2Max),
+            withholdingFedRate1: num('ruleWhFed1', def.withholdingFedRate1),
+            withholdingFedRate2: num('ruleWhFed2', def.withholdingFedRate2),
+            withholdingFedRate3: num('ruleWhFed3', def.withholdingFedRate3),
+            withholdingQcRate: num('ruleWhQc', def.withholdingQcRate),
+            inflationLongRunRate: num('ruleInflLong', def.inflationLongRunRate),
+            inflationNearTermPath: (document.getElementById('ruleInflNear').value || '').split(',').map(x => parseFloat(x)).filter(x => !isNaN(x))
+        };
+        for (let a = 71; a <= 94; a++) rules.rrifMinRates[String(a)] = num('ruleRrifMin_' + a, def.rrifMinRates[String(a)]);
+        saveTaxRules(rules);
+        updateMainRulesDateLabel();
+        showSaveBadge("Tax rules saved!");
+    }
+
+    function resetTaxRulesToDefault() {
+        localStorage.removeItem('csl_tax_rules_custom_v1');
+        populateTaxRulesForm();
+        updateMainRulesDateLabel();
+        showSaveBadge("Reset to verified defaults!");
+    }
+
+    function showTaxRulesPanel() {
+        populateTaxRulesForm();
+        oneTapRulesRender();
+        showStep(6);
+    }
+
+    function updateMainRulesDateLabel() {
+        const el = document.getElementById('mainRulesDateLabel');
+        if (el) el.innerText = '(rates verified: ' + getTaxRules().verifiedDate + ')';
+        rulesStaleCheck();
+    }
+
+    // ---- Stale tax rules banner (2026-12-01): from January 15, warn when the rules in use are
+    // for an earlier tax year than the current one. Rule year = "taxYear" if the imported rules
+    // have it, else the year in verifiedDate. Built-in rules have no taxYear on purpose (an
+    // older import must not inherit the built-in year).
+    function rulesTaxYear(r) {
+        if (r && +r.taxYear > 2000) return +r.taxYear;
+        const m = String((r && r.verifiedDate) || '').match(/(20\d\d)/);
+        return m ? +m[1] : null;
+    }
+    // ---- One-tap rules update (2026-12-02). The yearly draft (Dec 12 and Jan 12, scripts/draft_tax_rules.py)
+    // puts the new official rules into this page once Robert merges it. Rules pasted or edited earlier stay in use
+    // on this device, so this button switches back to the built-in rules. Active from Dec 12 to Mar 31, and only
+    // when the built-in rules are newer than the ones in use. No network call: the rules are already in the page.
+    const ONE_TAP_KEY = 'csl_tax_rules_custom_v1';
     function rulesUpdateWindow(d) { const m = d.getMonth(); return (m === 11 && d.getDate() >= 12) || m <= 2; }
     function oneTapRulesState(today) {
         const def = getDefaultTaxRules(), saved = !!localStorage.getItem(ONE_TAP_KEY), cur = getTaxRules();
@@ -255,71 +350,3 @@
         }
         return 1 / pv;
     }
-
-    // Hides the conversion age and amount when the balance is already a RRIF.
-    function rrifUi() {
-        const a = document.getElementById('rrifAlready'), f = document.getElementById('rrifConvFields'), x = document.getElementById('rrifExistFields'), b = document.getElementById('rrifOpenBal');
-        if (x && a) x.style.display = a.checked ? 'block' : 'none';
-        // v39: with no RRIF declared and no conversion typed, the planner recommends; the typed-conversion rows show only when they exist, a RRIF is declared, or the recommendation is turned off.
-        const rec = document.getElementById('rrifRecommend'), line = document.getElementById('rrifRecLine'), own = document.getElementById('rrifConvOwn'), txt = document.getElementById('rrifRecText');
-        const nRows = document.querySelectorAll('#rrifConvRows .rrif-row').length, declared = !!(a && a.checked);
-        const showOwn = nRows > 0 || declared || !!(rec && !rec.checked);
-        if (own) own.style.display = showOwn ? 'block' : 'none';
-        if (line) line.style.display = declared ? 'none' : 'block';
-        if (txt) txt.style.display = (rec && rec.checked && !showOwn) ? 'block' : 'none';
-        // With a RRIF open and its balance left blank, all of the balance is the RRIF and there is nothing to convert.
-        if (a && f) f.style.display = (a.checked && b && b.value === '') ? 'none' : 'block';
-    }
-    // Conversion list: rows of { age, amt } (amt in today's dollars, 0 = everything that is left).
-    function rrifAddRow(age, amt) {
-        const box = document.getElementById('rrifConvRows'); if (!box) return;
-        const d = document.createElement('div'); d.className = 'row rrif-row'; d.style.alignItems = 'flex-end';
-        d.innerHTML = '<div><label>At age</label><input type="number" class="rc-age" min="55" max="71" step="1" inputmode="numeric"></div>' +
-            '<div><label>Amount (today\'s dollars)</label><input type="number" class="rc-amt" min="0" step="5000" inputmode="decimal" placeholder="Everything left"></div>' +
-            '<div><button type="button" class="secondary" onclick="rrifDelRow(this)">Remove</button></div>';
-        d.querySelector('.rc-age').value = age > 0 ? age : 65;
-        d.querySelector('.rc-amt').value = amt > 0 ? amt : '';
-        box.appendChild(d);
-        rrifUi();
-    }
-    function rrifDelRow(btn) { const r = btn.closest('.rrif-row'); if (r) r.remove(); rrifUi(); }
-    function rrifRowsRead() {
-        return Array.from(document.querySelectorAll('#rrifConvRows .rrif-row')).map(r => ({
-            age: Math.min(71, Math.max(55, parseFloat(r.querySelector('.rc-age').value) || 65)),
-            amt: Math.max(0, parseFloat(r.querySelector('.rc-amt').value) || 0)
-        }));
-    }
-    function rrifRowsLoad(p) {
-        const box = document.getElementById('rrifConvRows'); if (!box) return;
-        box.innerHTML = '';
-        rrifConvListOf(p || {}).forEach(e => rrifAddRow(e.age, e.amt));
-    }
-    // The list the engine uses. Plans saved before the list existed had one age (rrifConvAge) and one optional amount (rrifConvAmt).
-    function rrifConvListOf(p) {
-        let l = (Array.isArray(p.rrifConvList) && p.rrifConvList.length) ? p.rrifConvList : null;
-        if (!l && (p.rrifConvAmt > 0 || (p.rrifConvAge > 0 && p.rrifConvAge < 71))) l = [{ age: p.rrifConvAge || 71, amt: p.rrifConvAmt || 0 }];
-        return (l || []).map(e => ({ age: Math.min(71, Math.max(55, parseFloat(e.age) || 71)), amt: Math.max(0, parseFloat(e.amt) || 0) }))
-            .filter(e => e.age < 71 || e.amt > 0).sort((a, b) => a.age - b.age);
-    }
-    // ---- v39: RRIF conversion strategies the planner tests itself ----
-    const RRIF_STRATS = [
-        { key: 'a', name: 'No early conversion', how: 'Your RRSP stays an RRSP until the end of the year you turn 71 (the legal deadline), then becomes a RRIF.' },
-        { key: 'b', name: 'Use the pension income amount from 65', how: 'From age 65 (or retirement if later), move just enough into a RRIF each year that its yearly minimum fills the federal pension income amount.' },
-        { key: 'c', name: 'Staged conversions (RRSP melt-down)', how: 'From retirement to 70, each year move RRSP money into a RRIF and take it out as income, sized to fill the tax bracket you are already in without reaching the next one.' },
-        { key: 'd', name: 'Convert everything at retirement', how: 'Move the whole RRSP into a RRIF in your first retirement year.' }
-    ];
-    // How much RRSP money a strategy moves into a RRIF this year (a tax-free switch). A RRIF owes its minimum from the year after it opens, so the amount is sized on next year's minimum factor.
-    function rrifStratAmount(st, age, firstAge, avail, rrifPart, rules) {
-        if (!st || !(avail > 0.5) || age >= 71) return 0;
-        if (st.kind === 'd') return age >= firstAge ? avail : 0;
-        if (st.kind === 'c') { if (age < firstAge) return 0; return Math.max(0, Math.min(avail, (st.plan && st.plan[age]) || 0)); }
-        const f = rrifMinFactor(age + 1, rules); if (!(f > 0)) return 0;
-        let want = 0;
-        if (st.kind === 'b') { if (age < Math.max(65, firstAge)) return 0; want = (rules.fedPensionAmountMax || 0) / f; }
-        else return 0;
-        return Math.max(0, Math.min(avail, want - rrifPart));
-    }
-    var lastRrifRec = null;
-    // One strategy run, summarised on one dollar basis (real = today's dollars, every row scaled like the year-by-year figures).
-    // End balance and estate come from the engine's own end-of-plan figures (run.taxAtDeath), never from re-adding account columns.
-    function rrifYearOf(p, age) { return new Date().getFullYear() + Math.round(age - p.currentAge); }
