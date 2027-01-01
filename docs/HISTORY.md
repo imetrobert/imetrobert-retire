@@ -266,3 +266,18 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   date nobody entered. Now the deposit follows the entered unlock date, 45 days earlier, inside the federal window, and the route
   carries a line saying the deposit date is the planner's so it can be corrected if Bell gives a different one. A date he enters
   still always wins, and the fully blank case still uses the proposal exactly as before.
+- 2027-01-01 [Instinct]: the Bell transfer-and-unlock is the planner's DEFAULT route (change file bell-route-default-on-03).
+  Before this, the forecast already moved the Bell money out through the route the planner proposed, but the Results panel
+  still described the pension as paying nothing, and the only way to ask for the transfer was a second, redundant opt-in box.
+  Now the forecast says what it does: "This forecast moves your Bell pension out. Assumed, pending Bell confirmation", naming
+  the account the unlocked half lands in (his existing RRSP, or a new one if that balance is empty). Leaving the pension alone
+  is the explicit guardrail: a new "Leave my Bell pension alone for now, as Bell Retirement Income" box, unticked by default,
+  with its Forcing-it note; ticked, no Bell money moves, no RLIF is opened for it, nothing unlocks, and the copy says so. The
+  panel's headline column becomes "Bell left alone" as the comparison, the shortfall line reads "with Bell left alone", and the
+  RRIF strategy rows run on the same Bell assumption as the forecast so the card and the forecast reconcile, including under
+  Monte Carlo and the seeded draw. A confirmed, dated Bell route still wins and runs exactly as entered, and a plan whose route
+  source is the locked-in RRSP keeps that source: the Bell assumption never overrides a route the person set. Three test files
+  move with the contract, in this same file: test_rlif_route, test_step2_guardrails (the saved field is bellKeepPension) and
+  test_mc_run (the re-run check compares the exact average instead of the figure printed to one decimal, which was flaking in
+  CI when two draws rounded the same). No figure, rule or formula changed; the money path is the same route as before, now
+  stated and switchable.

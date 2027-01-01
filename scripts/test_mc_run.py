@@ -61,9 +61,13 @@ with sync_playwright() as pw:
     check(scenario() == '1' and avg_shown() == a1, 'Show my plan should return to scenario 1 with the first market')
 
     # not repeatable: a re-run is still a different random draw
+    # Compare the exact average, not the figure printed to one decimal (2027-01-01): two different random draws can
+    # round to the same display, which made this check flake in CI while the planner was behaving correctly.
+    def avg_exact():
+        return pg.evaluate("(() => { const y = lastFinalRun.yearReturns.filter(r => r.age <= 92); return y.length ? y.reduce((t, r) => t + r.r, 0) / y.length : 0; })()")
     pg.evaluate("document.getElementById('mcRepeatable').checked = false; calculateRetirementPlan()")
-    r1 = avg_shown(); pg.click('#mcRunBanner .mc-rerun'); r2 = avg_shown()
-    check(r1 != r2, 'Re-run without repeatable gave the same market')
+    e1 = avg_exact(); r1 = avg_shown(); pg.click('#mcRunBanner .mc-rerun'); e2 = avg_exact(); r2 = avg_shown()
+    check(e1 != e2, 'Re-run without repeatable gave the same market (exact averages %r and %r, shown %r and %r)' % (e1, e2, r1, r2))
 
     # "Judge the plan by": badge follows this run (default) or the share of the 300 markets that fund the plan
     pg.evaluate("document.getElementById('mcRepeatable').checked = true; mcRerunN = 0; mcSeedShift = 0; calculateRetirementPlan()")

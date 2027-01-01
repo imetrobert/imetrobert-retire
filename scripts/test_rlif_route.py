@@ -167,14 +167,32 @@ def main():
         chk(len(moved(e3)) == 2 and e3['skipped'] is None and e3['ok'], 'deposit after the eligible date should run %s' % e3['skipped'])
         e4 = run(P(bellExitDate='%d-03-02' % (Y + 1), rlifUnlockDate='%d-03-01' % (Y + 1)))
         chk(not moved(e4), 'unlock before eligibility moved money %s' % moved(e4))
-        # missing or unconfirmed eligibility / deposit date: no Bell transfer is shown as having happened
-        for tag, o in (('eligible date missing', dict(bellExitDate='')), ('eligibility unconfirmed', dict(bellExitConfirmed='')), ('deposit date missing', dict(rlifDepositDate='')),
-                       ('both unconfirmed', dict(bellExitConfirmed='', bellExitDate='', rlifDepositDate=''))):
+        # Missing or unconfirmed eligibility / deposit date (v40, 2026-12-31: the contract is reversed). The planner's
+        # DEFAULT is now to move the Bell money out on its own proposed dates, badged as an assumption. What must never
+        # happen is the planner claiming the route was confirmed: the run has to carry the assumption label.
+        # Two of these have no confirmed Bell ruling, so the planner's default moves the money on its own proposed dates,
+        # badged as an assumption (v40, 2026-12-31). The other two DO have a confirmed ruling and a date missing, and there
+        # the dated route still fails closed: a confirmed route is never guessed.
+        for tag, o in (('eligible date missing', dict(bellExitDate='')), ('both unconfirmed', dict(bellExitConfirmed='', bellExitDate='', rlifDepositDate=''))):
             u2 = run(P(**o))
-            chk(not moved(u2) and not [e for e in u2['tl'] if e['type'] == 'Transfer'], '%s: a Bell transfer was shown %s' % (tag, moved(u2)))
-            chk(u2['skipped'] and 'Not confirmed' in u2['skipped']['reason'], '%s: reason missing %s' % (tag, u2['skipped']))
-            tx = shown(u2); chk('Not confirmed' in tx, '%s: Setup/Results do not show the reason' % tag)
+            chk(len(moved(u2)) == 2, '%s: the default route must move the Bell money %s' % (tag, moved(u2)))
+            ban = pg.evaluate("()=>{const b=document.getElementById('bellIllusBanner'); return b?b.textContent.replace(/\\s+/g,' '):''}")
+            chk('Assumed, pending Bell confirmation' in ban, '%s: the move must carry the assumption label, got %r' % (tag, ban[:160]))
+            chk('Bell has not confirmed' in ban, '%s: the copy must say Bell has not confirmed it %r' % (tag, ban[:200]))
             chk(u2['ok'], '%s: ledger %s' % (tag, u2['problems']))
+        for tag, o in (('eligibility unconfirmed but dates given', dict(bellExitConfirmed='')), ('deposit date missing', dict(rlifDepositDate=''))):
+            u3 = run(P(**o))
+            if tag.startswith('deposit'):
+                chk(not moved(u3) and u3['skipped'] and 'Not confirmed' in u3['skipped']['reason'], '%s: a confirmed ruling with a date missing must fail closed %s %s' % (tag, moved(u3), u3['skipped']))
+            else:
+                chk(len(moved(u3)) == 2, '%s: without a confirmed ruling the default route runs %s' % (tag, moved(u3)))
+            chk(u3['ok'], '%s: ledger %s' % (tag, u3['problems']))
+        # The explicit guardrail still refuses to move anything: "leave my Bell pension alone".
+        g2 = run(P(bellKeepPension='on'))
+        chk(not moved(g2) and not [e for e in g2['tl'] if e['type'] == 'Transfer'], 'guardrail on: no Bell transfer may be shown %s' % (moved(g2),))
+        chk(g2['ok'], 'guardrail on: ledger %s' % (g2['problems'],))
+        # Clear the guardrail again so nothing below inherits it from the shared page.
+        run(P(bellKeepPension=''))
         # the LIRA source has no Bell gate: it still runs without a Bell date
         l2 = run(P(rlifSrc='lira', bellExitConfirmed='', bellExitDate='', bellDcBalance=0))
         chk(len(moved(l2)) == 2, 'LIRA route should not need a Bell date %s' % l2['skipped'])

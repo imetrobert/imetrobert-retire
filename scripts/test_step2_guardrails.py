@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 PAGE = 'file://' + os.path.join(os.path.dirname(HERE), 'index.html')
 BAL = ['currentRrsp', 'currentTfsa', 'liraBalance', 'bellDcBalance', 'ftqBalance', 'fondBalance', 'dpspBalance', 'vrspLocked', 'prppBalance', 'crcdBalance', 'fhsaBalance', 'currentNonReg']
 MOVED = ['rrifBox', 'rrifAlready', 'rrifOpenBal', 'rrifOpenYear', 'rrifRecommend', 'rrifConvRows', 'rrifAddBtn', 'workIncomeAmt', 'rrifSpouseAge', 'lifOpenAge', 'bellIncomeElection',
-         'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellProvOptIn', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
+         'rlifUnlockBlock', 'rlifUnlockEnabled', 'bellProvBox', 'bellKeepPension', 'bellProvDest', 'rlifUnlockAge', 'rlifUnlockPct', 'rlifSrc', 'rlifDepositDate', 'rlifUnlockDate',
          'cmpOptRrif', 'cmpOptLif', 'cmpOptRlif', 'cmpOptExtra',
          'leanBox', 'leanOn', 'leanFields', 'leanPct', 'leanLine', 'leanFlag', 'smartBox', 'taxFundingOrder', 'tfsaMaxMode', 'tfsaSkipLossYears', 'tfsaClawbackGuard', 'tfsaRoomNow', 'cgMethod',
          'extraRegAmt', 'extraRegStartAge', 'extraRegEndAge']
@@ -63,8 +63,8 @@ with sync_playwright() as pw:
     pg.evaluate("document.getElementById('guardrails').open=true")
     F = dict(currentAge=60, targetAge=60, currentRrsp=400000, liraBalance=150000, liraJurisdiction='federal', bellDcBalance=300000, rrifAlready=True)
     r = pg.evaluate("""()=>{populateForm(Object.assign(getProfileData(),{currentRrsp:400000,liraBalance:150000,liraJurisdiction:'federal',bellDcBalance:300000,lifOpenAge:62,rrifAlready:'on',rrifOpenBal:100000,rrifOpenYear:2020,rrifRecommend:'off',
-        rrifConvList:[{age:65,amt:50000}],bellIncomeElection:'on',rlifUnlockEnabled:true,rlifUnlockAge:65,rlifUnlockAgeEntered:65,rlifUnlockPct:50,rlifSrc:'bell',rlifHasSpouse:'no',bellProvOptIn:'on',bellProvDest:'rrsp:new'}));
-        const p=getProfileData(); return [p.lifOpenAge,p.rrifAlready,p.rrifOpenBal,p.rrifOpenYear,p.rrifConvList.length,p.bellIncomeElection,p.rlifUnlockEnabled,p.rlifUnlockPct,p.rlifDest,p.bellProvOptIn,p.bellProvDest]}""")
+        rrifConvList:[{age:65,amt:50000}],bellIncomeElection:'on',rlifUnlockEnabled:true,rlifUnlockAge:65,rlifUnlockAgeEntered:65,rlifUnlockPct:50,rlifSrc:'bell',rlifHasSpouse:'no',bellKeepPension:'on',bellProvDest:'rrsp:new'}));
+        const p=getProfileData(); return [p.lifOpenAge,p.rrifAlready,p.rrifOpenBal,p.rrifOpenYear,p.rrifConvList.length,p.bellIncomeElection,p.rlifUnlockEnabled,p.rlifUnlockPct,p.rlifDest,p.bellKeepPension,p.bellProvDest]}""")
     chk(r == [62, 'on', 100000, 2020, 1, 'on', True, 50, 'rrsp:existing', 'on', 'rrsp:new'], 'filled-in Guardrails fields must reach the saved plan unchanged (the destination is the planner\'s own now): %s' % (r,))
     pg.evaluate("calculateRetirementPlan()")
     chk(pg.evaluate("!!lastFinalRun && lastFinalRun.scheduleRows.length > 20 && !document.getElementById('rrifRecCard').querySelector('button')"), 'a plan with forced RRIF choices still calculates and makes no recommendation')
