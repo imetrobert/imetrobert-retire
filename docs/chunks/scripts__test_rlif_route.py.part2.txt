@@ -1,4 +1,16 @@
-[scripts/test_rlif_route.py lines 255-282; generated piece: copy FIND text from here; the change file names scripts/test_rlif_route.py]
+[scripts/test_rlif_route.py lines 261-300; generated piece: copy FIND text from here; the change file names scripts/test_rlif_route.py]
+        # an existing account with an unknown opening year is flagged, not guessed: nothing taken, not spendable
+        e1 = jm(dict(A, lifHeldYear='')); chk(e1['hnm'] and all(x['dH'] == 0 for x in e1['rows']) and not e1['nm'], 'held LIF without opening year was drawn or not flagged')
+        e2 = jm(dict(A, rlifOpenYear='')); chk(e2['nm'] and all(x['dR'] == 0 for x in e2['rows']) and not e2['hnm'], 'RLIF without opening year was drawn or not flagged')
+        chk('Not modelled' in pg.evaluate("()=>{renderMoves(); return document.getElementById('movesList').innerText}"), 'Setup does not say the account is Not modelled')
+        # deferred Bell DC at 64 with no income election: pays nothing, owes nothing, whatever the eligible date says
+        BD = dict(BASE, **dict(NOACC, bellDcBalance=300000, currentNonReg=300000, currentAge=64, targetAge=64, spendAmount=100, bellExitConfirmed='on', rlifUnlockPct=0))
+        for tag, d in (('blank date', ''), ('future date', '%d-01-01' % (Y + 3)), ('past date', '2020-01-01')):
+            b = jm(dict(BD, bellExitDate=d, bellExitConfirmed='on' if d else ''))
+            chk(all(x['dB'] == 0 and x['liraDraw'] == 0 and x['minO'] == 0 and x['minH'] == 0 and x['minR'] == 0 for x in b['rows']) and near(b['rows'][-1]['bal'], 300000, 1), 'Bell (%s): paid out or owed a minimum %s' % (tag, b['rows'][0]))
+            chk(b['ok'] and b['bri']['hasBell'] and not b['bri']['elected'] and b['saved'][2] == 300000, 'Bell (%s): ledger/flags/saved %s %s' % (tag, b['problems'], b['saved']))
+        be = jm(dict(BD, bellExitDate='2020-01-01', bellIncomeElection='on'))
+        chk(be['bri']['elected'] and 'Not modelled' in be['bri']['reason'] and '14.8' in be['bri']['reason'] and 'still need confirmation' in be['bri']['reason'] and 'not for an external LIF or RLIF' in be['bri']['reason'] and 'Registered Plans technical manual' in be['bri']['reason'] and 'as you cited' not in be['bri']['reason'] and all(x['dB'] == 0 for x in be['rows']), 'Bell Retirement Income election: not flagged Not modelled or paid out')
         chk('Bell Retirement Income' in pg.evaluate("()=>document.getElementById('bellIncomeElection').closest('.asset-row').textContent"), 'Bell Retirement Income is not visible as a named option')
         # a valid conditional external transfer still works and is labelled Scenario only, never confirmed available
         cx = run(dict(ROUTE, rlifDest='rrif:new', currentAge=64, targetAge=64, rlifUnlockAge=64, rlifUnlockAgeEntered=64, bellExitDate='%d-01-01' % Y, rlifDepositDate='%d-03-01' % Y, rlifUnlockDate='%d-04-01' % Y, spendAmount=100))

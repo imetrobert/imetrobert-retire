@@ -1,4 +1,4 @@
-[index.html lines 3120-3461; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3120-3466; generated piece: copy FIND text from here; the change file names index.html]
 
     // Validates the shape of a pasted rules object before accepting it, so a
     // malformed or incomplete paste can't silently corrupt the tax engine.
@@ -333,11 +333,16 @@
         // Only a route the user actually set suppresses the recommendation. The planner's own assumed move-out does not: it
         // models its transfers and still recommends the conversions that help, which is the strategy doing its job.
         const movesMoney = p0.rlifUnlockEnabled && p0.rlifUnlockPct > 0 && (!!EXPLICIT_RLIF_DEST && namedRoute);
-        if (movesMoney || (p0.bellProvOptIn === 'on' && !!ACCT_RULES.routeDest(p0.bellProvDest)))
+        if (movesMoney)
             return note('A Bell or RLIF unlock route or transfer that moves money into an RRSP or RRIF is switched on, so no conversion recommendation is made. That keeps those transfers exactly as you set them.');
         // One market draw for every row and for the forecast that uses the active strategy: the saved seed when Repeatable is on, a fresh one per calculation when it is off.
         const mc = p0.returnModel === 'montecarlo';
         const seed = mc ? (p0.mcRepeatable ? defaultMarketSeed() : ((Math.random() * 4294967296) | 0)) : null;
         const matched = mc;
-        // v39: the Bell income estimate is retired, so the strategy comparison always runs the deferred (no Bell income) case.
-        let scen = {};
+        // v40 (2026-12-31): every strategy runs on the same Bell assumption as the forecast, so the card and the forecast
+        // reconcile. The default is the transfer-and-unlock route; the guardrail that leaves the pension alone turns it off.
+        // Never override a route the person set to a different source: a LIRA-only plan keeps its LIRA source, and only a
+        // plan whose Bell money is the route (or has no route source yet) takes the planner's Bell assumption.
+        const bellAssumed = bellHasFunds(p0) && p0.bellKeepPension !== 'on' && p0.rlifSrc !== 'lira'
+            && !(p0.bellExitConfirmed === 'on' && String(p0.bellExitDate || '').trim() !== '');
+        let scen = bellAssumed ? { __bellProv: true, rlifSrc: 'bell', rlifDest: (ACCT_RULES.routeDest(p0.bellProvDest || '') ? p0.bellProvDest : (p0.currentRrsp > 0 ? 'rrsp:existing' : 'rrsp:new')), rlifUnlockEnabled: true } : {};

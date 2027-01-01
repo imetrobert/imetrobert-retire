@@ -1,4 +1,12 @@
-[index.html lines 7098-7392; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7093-7408; generated piece: copy FIND text from here; the change file names index.html]
+        const applies = c => p0[c.key] === 'auto' && (c.key !== 'homeSaleDest' || (p0.homeSaleMode && p0.homeSaleMode !== 'no'));
+        const onAutoKeys = AUTO_CHOICES.filter(applies).map(c => c.key);
+        lastAutoChoices = null;
+        if (!onAutoKeys.length) return p0;
+        const p = Object.assign({}, p0);
+        AUTO_CHOICES.forEach(c => { if (p[c.key] === 'auto') p[c.key] = c.options[0][0]; });
+        const sig = JSON.stringify([p.currentAge, p.targetAge, p.lifeExpectancy, p.currentRrsp, p.currentTfsa, p.currentNonReg,
+            p.spendAmount, p.returnPost, p.inflationMode, p.homeSaleMode, p.homeSalePrice, p.optimizerMode, q, o]);
         const run = over => {
             const key = sig + JSON.stringify(over);
             if (autoCache.has(key)) return autoCache.get(key);
@@ -118,13 +126,25 @@
             const conservative = realRoute ? rr(() => runSimulation(nr(Object.assign({}, p)), chosenQppAge, chosenOasAge, taxRules, true)) : finalRun;
             const illus = conservative;   // v39: there is no in-plan Bell income estimate, so the second case is the same deferred forecast (one shape for the panel, the exports and the Monte Carlo block)
             const avail = bellProvAvailable(p);
-            const provOn = p.bellProvOptIn === 'on' && avail.ok;
-            const prov = provOn ? rr(() => runSimulation(Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: p.bellProvDest || '', rlifUnlockEnabled: true }), chosenQppAge, chosenOasAge, taxRules, true)) : null;
+            // 2026-12-31, the owner's rule: the transfer-and-unlock is the planner's DEFAULT route, assumption-badged, and
+            // leaving the pension alone is the explicit guardrail. The destination falls back to the planner's own choice
+            // (his existing RRSP, or a new one if that balance is empty), which is stated as part of the assumption.
+            const provOn = avail.ok;
+            const provDest = ACCT_RULES.routeDest(p.bellProvDest || '') ? p.bellProvDest : bellDestVal();
+            const provFn = () => runSimulation(Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: provDest, rlifUnlockEnabled: true }), chosenQppAge, chosenOasAge, taxRules, true);
+            // Same market draw as the RRIF strategy rows and the forecast they came from, so the card and the forecast reconcile.
+            const prov = provOn ? ((rrifSeed !== null && !rrifMainIllus) ? seeded(provFn) : rr(provFn)) : null;
             const annualT = getAnnualNetNeed(p);
             lastBellRuns = { conservative: conservative, illus: illus, prov: prov, dated: dated, token: ++bellRunToken };
-            bellCmp = { token: bellRunToken, realRoute: realRoute, proposed: !!(finalRun.routeTiming && finalRun.routeTiming.proposed), proposedDates: (finalRun.routeTiming && finalRun.routeTiming.proposed) ? { exit: finalRun.routeTiming.exit, deposit: finalRun.routeTiming.deposit, unlock: finalRun.routeTiming.unlock, age: finalRun.routeTiming.age, spouse: finalRun.routeTiming.spouse } : null, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
-                provAsked: p.bellProvOptIn === 'on', provAvail: avail, provDestMissing: provOn && !(ACCT_RULES.routeDest(p.bellProvDest || '')), mode: 'none' };
+            bellCmp = { token: bellRunToken, realRoute: realRoute, provDestLabel: (ACCT_RULES.routeDest(p.bellProvDest || '') ? (ACCT_RULES.routeDest(p.bellProvDest) || {}).label : (bellDestVal() === 'rrsp:new' ? 'a new RRSP' : 'your existing RRSP')), proposed: !!(finalRun.routeTiming && finalRun.routeTiming.proposed), proposedDates: (finalRun.routeTiming && finalRun.routeTiming.proposed) ? { exit: finalRun.routeTiming.exit, deposit: finalRun.routeTiming.deposit, unlock: finalRun.routeTiming.unlock, age: finalRun.routeTiming.age, spouse: finalRun.routeTiming.spouse } : null, dated: dated ? bellRunSummary(dated, p, annualT, false) : null, conservative: bellRunSummary(conservative, p, annualT, false), illus: bellRunSummary(illus, p, annualT, false), prov: prov ? bellRunSummary(prov, p, annualT, false) : null,
+                provAsked: p.bellKeepPension !== 'on', provAvail: avail, provDestMissing: provOn && !(ACCT_RULES.routeDest(p.bellProvDest || '')), mode: 'none' };
         } else lastBellRuns = null;
+        // The default route IS the forecast. The Bell-untouched run stays in the panel as the comparison, so he can see what
+        // leaving the pension alone would cost without switching anything.
+        if (bellCmp && bellCmp.prov && lastBellRuns && lastBellRuns.prov) {
+            finalRun = lastBellRuns.prov;
+            bellCmp.forecastIsProv = true;
+        }
         finalRun.bellCmp = bellCmp;
         lastFinalRun = finalRun;
         try { acctRenderTimeline(); } catch (e) { /* the button redraws it */ }
@@ -180,7 +200,8 @@
         if (p.returnModel === 'montecarlo') {
             // "All markets" is judged from the runs of the forecast that is shown: the estimate's own trials when the estimate is the main forecast.
             const rrOn = !!(finalRun.bellCmp && finalRun.bellCmp.realRoute);
-            const mcMainP = (finalRun.bellIllus && finalRun.bellIllus.on) ? Object.assign({}, p, { __bellIllus: true }) : p;
+            const mcMainP = (finalRun.bellCmp && finalRun.bellCmp.forecastIsProv) ? Object.assign({}, p, { __bellProv: true, rlifSrc: 'bell', rlifDest: (ACCT_RULES.routeDest(p.bellProvDest || '') ? p.bellProvDest : bellDestVal()), rlifUnlockEnabled: true })
+                : ((finalRun.bellIllus && finalRun.bellIllus.on) ? Object.assign({}, p, { __bellIllus: true }) : p);
             mcResult = withRepeatableRandom(p.mcRepeatable, () => runMonteCarlo(mcMainP, chosenQppAge, chosenOasAge, taxRules, 300, mcFinals));
             if (finalRun.bellCmp) {   // every other Bell case gets its own trials for the side-by-side panel (never borrowed)
                 const mcOf = fl => withRepeatableRandom(p.mcRepeatable, () => runMonteCarlo(Object.assign({}, p, fl), chosenQppAge, chosenOasAge, taxRules, 300));
