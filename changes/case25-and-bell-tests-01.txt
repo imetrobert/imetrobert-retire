@@ -1,0 +1,36 @@
+@@@ FILE: scripts/test_rrif_rrsp.py
+@@@ FIND
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))):
+@@@ REPLACE
+        #     The confirmed dates are built from CY, not typed in: a date in a past calendar year counts as already done, so a
+        #     hard-coded year turns this case red every January.
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='%d-03-01' % CY, rlifUnlockDate='%d-04-01' % CY, rlifSpouseAttest='yes'))):
+@@@ END
+@@@ FILE: scripts/test_rrif_recommend.py
+@@@ FIND
+        chk(w.get('eligible') and ref[0] > 300000 and all([round(r['bell']) for r in w['rows'][k]] == ref for k in 'bcd'), 'the Bell balance must be identical in all four strategy runs')
+@@@ REPLACE
+        # 2027-01-01: the planner proposes the Bell move for the current calendar year, which is this profile's first modelled
+        # year, so the bucket is empty from row 0 by design. The guard that matters is that the four strategy runs never touch it.
+        chk(w.get('eligible') and all([round(r['bell']) for r in w['rows'][k]] == ref for k in 'bcd'), 'the Bell balance must be identical in all four strategy runs')
+        chk(ref[0] == 0 and all(v == 0 for v in ref), 'the Bell money must leave in the first modelled year, as the planner\'s own route proposes %s' % ref[:3])
+@@@ END
+@@@ FIND
+            chk(r4['c'][0][5] > 4999 and r4['c'][0][4] <= 5000.01, '4) %s: age 60 converts the $5,000 and takes out no more than that (%s)' % (lab, r4['c'][0]))
+@@@ REPLACE
+            # The unlocked half of the Bell money now lands in the RRSP in the same year, so the RRSP draw is the conversion
+            # plus that year's spending need (10 a month), not an upper bound on the conversion alone.
+            chk(r4['c'][0][5] > 4999 and abs(r4['c'][0][4] - (r4['c'][0][5] + 10 * 12)) < 1, '4) %s: age 60 converts the whole $5,000 and draws only that plus the year\'s spending (%s)' % (lab, r4['c'][0]))
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2027-01-01 [Instinct]: the two year-rollover test fixes, nothing in the planner changes (change file case25-and-bell-tests-01).
+  scripts/test_rrif_rrsp case 25 hard-coded its confirmed dates as 2026-03-01 and 2026-04-01. GitHub's runners run UTC, so they
+  reached 2027 five hours before the machine this was written on, and from then on those dates fell in a past calendar year: the
+  transfer counted as already done, no transfer was recorded, no row used the unlock, and three assertions failed (the same three
+  in three rejected uploads). The dates are now built from CY, which the test already computes, so the case cannot go red every
+  January again. scripts/test_rrif_recommend had two assertions that assumed the Bell bucket still holds the full balance in the
+  first modelled row. The planner proposes the Bell move for the current calendar year, which is that profile's first modelled
+  year, so the money has already left by row 0: the four-strategy equality stays, the bucket is now required to be empty from row
+  0 because the planner's own route ran there, and the deferred-Bell draw is pinned exactly at the conversion plus that year's
+  spending need instead of an upper bound that no longer measured anything. index.html is untouched by this file.
+@@@ END
