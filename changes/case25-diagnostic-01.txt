@@ -1,0 +1,39 @@
+@@@ FILE: scripts/test_rrif_rrsp.py
+@@@ FIND
+        #     the results stay visible, and rows that do not use it can still rank. Missing and confirmed paperwork both checked.
+        M = dict(U, cmpOptRlif='off', rlifUnlockEnabled=True, cmpOptLif='on', lifOpenAge=0, currentNonReg=300000, liraBalance=200000, spendAmount=600, rlifSrc='lira', rlifDest='rrif:new', bellDcBalance=0, bellExitConfirmed='', bellExitDate='')
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))):
+            plan(dict(M, **over)); rr = rows_of()
+            dbg = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, why:k.blocked}))")
+            users = [r for r in rr if r['usesUnlock']]; others = [r for r in rr if not r['usesUnlock']]
+@@@ REPLACE
+        #     the results stay visible, and rows that do not use it can still rank. Missing and confirmed paperwork both checked.
+        M = dict(U, cmpOptRlif='off', rlifUnlockEnabled=True, cmpOptLif='on', lifOpenAge=0, currentNonReg=300000, liraBalance=200000, spendAmount=600, rlifSrc='lira', rlifDest='rrif:new', bellDcBalance=0, bellExitConfirmed='', bellExitDate='')
+        # DIAGNOSTIC ONLY (2027-01-01): this case failed twice in CI and never locally, so it now prints what the page
+        # actually holds at the moment the case reads it. Booleans and counts only: no amounts, no names, nothing personal.
+        DIAG = """()=>{const d=(window.__movesDebug||[]).map(k=>({id:k.id,u:!!k.usesUnlock}));
+            const R=(typeof lastRrifRec!=='undefined'&&lastRrifRec)?lastRrifRec:null;
+            const runs=R?Object.keys(R.runs||{}).map(k=>({k:k,moved:+((R.runs[k].rlifTransferAmount||0)>0.5)})):[];
+            const box=document.getElementById('ptBoxMoves');
+            return {debugRows:d.length, unlockRows:d.filter(x=>x.u).length, ids:d.map(x=>x.id),
+                stratRuns:runs, eligible:!!(R&&R.eligible), winner:(R&&R.winner)||'', keys:(R&&R.keys)||[],
+                tableRows:box?box.querySelectorAll('tr').length:0, boxText:box?(box.textContent.length>0):false,
+                mainXfers:(lastFinalRun.acctTransfers||[]).map(t=>t.kind), routeSrc:(getProfileData().rlifSrc||''),
+                unlockOn:!!getProfileData().rlifUnlockEnabled, keepPension:(getProfileData().bellKeepPension==='on')}}"""
+        for tag, over in (('missing paperwork', dict(rlifDepositDate='', rlifUnlockDate='')), ('confirmed paperwork', dict(rlifDepositDate='2026-03-01', rlifUnlockDate='2026-04-01', rlifSpouseAttest='yes'))):
+            plan(dict(M, **over)); rr = rows_of()
+            print('DIAG case 25 (%s) at read: %s' % (tag, pg.evaluate(DIAG)))
+            pg.wait_for_timeout(800)
+            print('DIAG case 25 (%s) after 800ms: %s' % (tag, pg.evaluate(DIAG)))
+            dbg = pg.evaluate("window.__movesDebug.map(k=>({id:k.id, why:k.blocked}))")
+            users = [r for r in rr if r['usesUnlock']]; others = [r for r in rr if not r['usesUnlock']]
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2027-01-01 [Instinct]: diagnostic only, nothing about the planner changes (change file case25-diagnostic-01). test_rrif_rrsp
+  case 25 failed twice in CI and never on a local run, so it now prints what the page actually holds at the moment the case
+  reads it: the number of debug rows and how many of them use the unlock, their ids, the table's row count, whether the box
+  has text, the main run's transfer kinds, the route source, whether the unlock is on and whether the pension guardrail is
+  ticked. Booleans, ids and counts only: no amounts, no account numbers, no names. It prints twice, at the read and 800 ms
+  later, so a timing difference would show up as the two lines disagreeing. The assertions are untouched and the suite still
+  passes. This file exists to make the next red run explain itself.
+@@@ END
