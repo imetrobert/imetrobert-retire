@@ -91,20 +91,20 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   chk, acct, near, main, moved, shown
 - part 2: lines 255-282 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rlif_route.py.part2.txt
 
-## scripts/test_rrif_recommend.py (32 KB, 320 lines)
+## scripts/test_rrif_recommend.py (33 KB, 325 lines)
 
-- part 1: lines 1-240 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_recommend.py.part1.txt
+- part 1: lines 1-243 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_recommend.py.part1.txt
   rows, main, card
-- part 2: lines 241-320 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_recommend.py.part2.txt
+- part 2: lines 244-325 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_recommend.py.part2.txt
   rateSeq, fresh
 
-## scripts/test_rrif_rrsp.py (54 KB, 504 lines)
+## scripts/test_rrif_rrsp.py (54 KB, 506 lines)
 
 - part 1: lines 1-241 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_rrsp.py.part1.txt
   rows, main, run
 - part 2: lines 242-458 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_rrsp.py.part2.txt
   plan, rows_of, notes_text, bell_rows
-- part 3: lines 459-504 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_rrsp.py.part3.txt
+- part 3: lines 459-506 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/scripts__test_rrif_rrsp.py.part3.txt
 
 ## statements.js (33 KB, 547 lines)
 
