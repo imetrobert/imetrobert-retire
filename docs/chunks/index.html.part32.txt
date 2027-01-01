@@ -1,4 +1,4 @@
-[index.html lines 9314-9530; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9314-9539; generated piece: copy FIND text from here; the change file names index.html]
         const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
         return { life: life, sav: sav, other: r.otherInc || 0 };
     }
@@ -108,6 +108,7 @@
             const key = card.id || h.textContent.trim();
             const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
             card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            if (PLAN_SECTION_IDS.indexOf(card.id) >= 0) { card.classList.remove('cc-closed'); CC_STATE[key] = false; }
             h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
             if (h.dataset.cc) return;
             h.dataset.cc = '1';
@@ -119,6 +120,25 @@
     }
     // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
     // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    // 2026-12-31, the owner's test: "the summary page seems to be missing the year plan". It was never missing, it was
+    // folded: since 2026-12-30 every results section starts closed, so the plan sat behind its heading. The plan sections
+    // now start open, along with any wrapper that holds them; every reference section still starts folded.
+    const PLAN_SECTION_IDS = ['nextActions', 'yearCards', 'planByYear'];
+    function openPlanSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        if (!step) return;
+        PLAN_SECTION_IDS.forEach(id => {
+            let el = document.getElementById(id);
+            while (el && el !== step && el !== document.body) {
+                if (el.classList && el.classList.contains('cc-card')) {
+                    el.classList.remove('cc-closed');
+                    CC_STATE[el.id || 'plan'] = false;
+                    const h = el.querySelector(':scope > .cc-head'); if (h) h.setAttribute('aria-expanded', 'true');
+                }
+                el = el.parentNode;
+            }
+        });
+    }
     function ccWrapSections() {
         const step = document.querySelector('.question-step[data-step="4"]');
         const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
@@ -141,6 +161,7 @@
             head.addEventListener('click', flip);
             head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
         });
+        openPlanSections();
     }
     (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
 
@@ -203,16 +224,4 @@
         h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
         if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
         return h + '</div>';
-    }
-
-    // ---- Optional sale of the family home during retirement (Step 1 question homeSaleDecl, Step 2 card homeSaleCard) ----
-    // Saved as homeSaleMode (no / downsize / rent), homeSaleAge, homeSalePrice, homeSaleCostPct, homeSaleOwing, homeSaleNewPrice, homeSaleBuyPct,
-    // homeSaleSaved, homeSaleNewCost, homeSaleDest (tfsa / nonreg). Prices are in today's dollars and rise with the inflation index.
-    function hsActive(p) { return !!p && (p.homeSaleMode === 'downsize' || p.homeSaleMode === 'rent'); }
-    function hsAgeEff(p) { return Math.max(Math.round(p.targetAge || 0), Math.round(parseFloat(p.homeSaleAge) || 0)); }
-    function hsNum(v) { return Math.max(0, parseFloat(v) || 0); }
-    function hsNetProceeds(p, idx) {   // net money to invest, in the sale year's dollars (never below 0)
-        const sell = hsNum(p.homeSalePrice) * idx * (1 - Math.min(100, hsNum(p.homeSaleCostPct)) / 100) - hsNum(p.homeSaleOwing);
-        const buy = p.homeSaleMode === 'downsize' ? hsNum(p.homeSaleNewPrice) * idx * (1 + Math.min(100, hsNum(p.homeSaleBuyPct)) / 100) : 0;
-        return Math.max(0, sell - buy);
     }
