@@ -3675,6 +3675,7 @@ The numbers in that example are placeholders from a prior year — replace every
             const dd = (s.depositDate && s.unlockDate) ? daysBetween(s.depositDate, s.unlockDate) : null;
             if (dd === null) cf('Enter the date money first goes into the RLIF and the date you unlock (must be within 60 days).');
             else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
+            if (s.assumedDeposit) cf('The first deposit date is the planner\'s: 45 days before the unlock date you entered, inside the 60-day window. Change it if Bell gives you a different date.');
             if (d) {
                 if (d.type === 'rrsp' && s.ownerAgeAtYearEnd >= RRSP_MATURITY_AGE) nm('An RRSP cannot receive money once it must mature (the year you turn 71): not modelled.');
                 if (!d.isNew && d.type === 'rrsp' && !s.rrspExists) blk('You have no existing RRSP of your own to receive it: choose a new RRSP, or add one in Step 2.');
@@ -7609,12 +7610,20 @@ The numbers in that example are placeholders from a prior year — replace every
         const bellProp = (q.rlifSrc === 'bell' && bellHasFunds(q)) ? bellRouteProposal(q) : null;
         const blankV = v => String(v === undefined || v === null ? '' : v).trim() === '';
         const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
+        // 2027-01-01 (Robert's ruling): a date he entered wins, and the date the planner fills in follows it instead of the calendar.
+        // With an unlock date entered and no deposit date, the first deposit is set 45 days before the unlock, inside the 60-day window,
+        // rather than on the proposal's February date, which can sit a year earlier and block the route as outside the window.
+        const filledDeposit = (bellProp && !blankV(q.rlifUnlockDate) && blankV(q.rlifDepositDate)) ? (function (iso) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return '';
+            const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - 45 * 86400000), pad = n => (n < 10 ? '0' + n : '' + n);
+            return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+        })(q.rlifUnlockDate) : '';
         const ageIn = propDates ? bellProp.age : (q.rlifUnlockAgeEntered > 0 ? q.rlifUnlockAgeEntered : q.rlifUnlockAge);
         const age = Math.max(0, ageIn || 65), convs = (typeof rrifConvListOf === 'function') ? rrifConvListOf(q) : [];
         return { src: q.rlifSrc || '', dest: q.rlifDest, hasBell: bellHasFunds(q), hasFedLira: fedLira, hasQuebecLira: q.liraBalance > 0 && q.liraJurisdiction === 'quebec',
             bellConfirmed: q.bellExitConfirmed, bellExitDate: bellProp ? (q.bellExitDate || bellProp.exit) : q.bellExitDate, ageReached: age, pct: q.rlifUnlockPct,
-            hasSpouse: q.rlifHasSpouse || (bellProp ? bellProp.spouse : ''), spouseAttest: q.rlifSpouseAttest, proposed: propDates,
-            depositDate: bellProp ? (q.rlifDepositDate || bellProp.deposit) : q.rlifDepositDate, unlockDate: bellProp ? (q.rlifUnlockDate || bellProp.unlock) : q.rlifUnlockDate,
+            hasSpouse: q.rlifHasSpouse || (bellProp ? bellProp.spouse : ''), spouseAttest: q.rlifSpouseAttest, proposed: propDates, assumedDeposit: !!filledDeposit,
+            depositDate: filledDeposit || (bellProp ? (q.rlifDepositDate || bellProp.deposit) : q.rlifDepositDate), unlockDate: bellProp ? (q.rlifUnlockDate || bellProp.unlock) : q.rlifUnlockDate,
             priorUnlock: q.rlifPriorUnlock === 'on', rlifBal: q.rlifOpenBal || 0,
             rrspExists: (q.currentRrsp - rrifBal) > 0 || (q.contribRrsp || 0) > 0, rrifExists: q.rrifAlready === 'on' || convs.some(e => e.age <= age), ownerAgeAtYearEnd: age };
     }

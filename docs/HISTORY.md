@@ -259,3 +259,10 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   year, so the money has already left by row 0: the four-strategy equality stays, the bucket is now required to be empty from row
   0 because the planner's own route ran there, and the deferred-Bell draw is pinned exactly at the conversion plus that year's
   spending need instead of an upper bound that no longer measured anything. index.html is untouched by this file.
+- 2027-01-01 [Instinct]: the Bell/RLIF dates the planner fills in now follow the dates he entered (change file bell-route-anchored-on-entered-date-01).
+  When an unlock date was entered and the first deposit date was not, the planner filled the deposit from its own proposal, which
+  is anchored on the current calendar year. Once the calendar year and the entered unlock year drifted apart, the two dates sat
+  more than 60 days apart and the planner blocked the route it had just invented (outside the 60-day window), naming a deposit
+  date nobody entered. Now the deposit follows the entered unlock date, 45 days earlier, inside the federal window, and the route
+  carries a line saying the deposit date is the planner's so it can be corrected if Bell gives a different one. A date he enters
+  still always wins, and the fully blank case still uses the proposal exactly as before.
