@@ -5,9 +5,9 @@ Free Claude: match the error lines below in https://raw.githubusercontent.com/im
 with ONE change file or the button to press. If the run below is older than the email Robert got, ask him to paste the lines.
 
 - Workflow: Apply change file (apply-changes.yml)
-- When: 2027-01-01T04:03:33Z  (written 2027-01-01 04:04 UTC)
+- When: 2027-01-01T04:31:26Z  (written 2027-01-01 04:32 UTC)
 - Commit: Add files via upload
-- Run page: https://github.com/imetrobert/imetrobert-retire/actions/runs/53085913148
+- Run page: https://github.com/imetrobert/imetrobert-retire/actions/runs/53088821809
 
 ## Job "apply / apply" failed at step: Report
 Errors reported by GitHub:
@@ -42,9 +42,36 @@ FAIL: 3 problem(s)
 ##[error]Process completed with exit code 1.
 ...
 To https://github.com/imetrobert/imetrobert-retire
-   474f086..4b5be5a  main -> main
+   ca8c779..76bb25b  main -> main
 ##[error]A change file was NOT applied. Open the changes/failed folder in the repo: the .why.txt note says what to fix.
 ##[error]Process completed with exit code 1.
+```
+
+## Robot note changes/failed/2027-01-01-bell-route-default-on-03.why.txt
+The refused change file itself: https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/changes/failed/2027-01-01-bell-route-default-on-03.txt
+```
+NOT APPLIED (2027-01-01): the repo checks failed after the edit, so it was undone. Check output:
+PASS Back returns through the screens in order
+PASS Back hidden again at the start
+PASS Back closes an open menu first
+PASS results page has Save scenario at the top
+PASS and at the bottom
+PASS no page errors
+OK: header Back button and top Save scenario button
+OK: OAS from years in Canada
+OK: one-tap rules update
+OK: QPP start age 60-72
+OK: other income card, year-by-year list, save/reload, plan and French all work.
+OK: planning tools (start ages, strategies, stress test, estate, saved compare, one page, text size, presets, planner decides).
+OK: no false shortfall for registered-heavy retirees
+OK: LIF unlock-year minimum, federal LIF maximum age and CRA minimum age
+RESULT Bell-only deferred baseline ranks: [('base', '#1'), ('none', '#2')]
+RESULT LIRA-to-LIF rows with Bell held: [('base', [], '#5'), ('none', [], '#6'), ('lif55', [2037], '#1'), ('lif60', [2037], '#2'), ('lif65', [2042], '#3'), ('lif70', [2047], '#4'), ('rlif:bell:rrsp:existing', [], 'Not ranked'), ('rlif:bell:rrsp:new', [], 'Not ranked'), ('rlif:bell:rrif:existing', [], 'Not ranked'), ('rlif:bell:rrif:new', [], 'Not ranked'), ('rlif:lira:rrsp:existing', [], 'Not ranked'), ('rlif:lira:rrsp:new', [], 'Not ranked'), ('rlif:lira:rrif:existing', [], 'Not ranked'), ('rlif:lira:rrif:new', [], 'Not ranked')]
+RESULT zero Bell balance + contributions + LIRA, no confirmation: [('base', '#5'), ('none', '#6'), ('lif55', '#1'), ('lif60', '#2'), ('lif65', '#3'), ('lif70', '#4'), ('rlif:bell:rrsp:existing', 'Not ranked'), ('rlif:bell:rrsp:new', 'Not ranked'), ('rlif:bell:rrif:existing', 'Not ranked'), ('rlif:bell:rrif:new', 'Not ranked'), ('rlif:lira:rrsp:existing', 'Not ranked'), ('rlif:lira:rrsp:new', 'Not ranked'), ('rlif:lira:rrif:existing', 'Not ranked'), ('rlif:lira:rrif:new', 'Not ranked')]
+RESULT valid dated Bell-to-RLIF scenario: [('base', 2027, 'Not ranked: Sc'), ('none', None, '#1'), ('all60', 2027, 'Not ranked: Sc'), ('all65', 2027, 'Not ranked: Sc'), ('all70', 2027, 'Not ranked: Sc'), ('half65', 2027, 'Not ranked: Sc'), ('rlif:bell:rrsp:existing', 2027, 'Not ranked: Sc'), ('rlif:bell:rrsp:new', 2027, 'Not ranked: Sc'), ('rlif:bell:rrif:existing', None, 'Not ranked: Bl'), ('rlif:bell:rrif:new', 2027, 'Not ranked: Sc')]
+RESULT unlock off-option, missing paperwork [('base', 'unlock', 'Not ranked'), ('none', '-', '#2'), ('all60', 'unlock', 'Not ranked'), ('all65', 'unlock', 'Not ranked'), ('all70', 'unlock', 'Not ranked'), ('half65', 'unlock', 'Not ranked'), ('lif60', '-', '#1'), ('lif65', 'unlock', 'Not ranked'), ('lif70', 'unlock', 'Not ranked')]
+RESULT unlock off-option, confirmed paperwork [('base', '-', '#4'), ('none', '-', '#5'), ('all60', '-', '#6'), ('all65', '-', '#7'), ('all70', '-', '#8'), ('half65', '-', '#9'), ('lif60', '-', '#1'), ('lif65', '-', '#2'), ('lif70', '-', '#3')]
+RESULT existing RRIF kept (first RRIF withdrawal: jan1, age used, required): {'base': (100000, 63, 3703.7),
 ```
 
 ## Robot note changes/failed/2027-01-01-bell-route-default-on-02.why.txt
@@ -72,39 +99,5 @@ RESULT valid dated Bell-to-RLIF scenario: [('base', 2027, 'Not ranked: Sc'), ('n
 RESULT unlock off-option, missing paperwork [('base', 'unlock', 'Not ranked'), ('none', '-', '#2'), ('all60', 'unlock', 'Not ranked'), ('all65', 'unlock', 'Not ranked'), ('all70', 'unlock', 'Not ranked'), ('half65', 'unlock', 'Not ranked'), ('lif60', '-', '#1'), ('lif65', 'unlock', 'Not ranked'), ('lif70', 'unlock', 'Not ranked')]
 RESULT unlock off-option, confirmed paperwork [('base', '-', '#4'), ('none', '-', '#5'), ('all60', '-', '#6'), ('all65', '-', '#7'), ('all70', '-', '#8'), ('half65', '-', '#9'), ('lif60', '-', '#1'), ('lif65', '-', '#2'), ('lif70', '-', '#3')]
 RESULT existing RRIF kept (first RRIF withdrawal: jan1, age used, required): {'base': (100000, 63, 3703.7),
-```
-
-## Robot note changes/failed/2027-01-01-bell-route-default-on-01.why.txt
-The refused change file itself: https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/changes/failed/2027-01-01-bell-route-default-on-01.txt
-```
-NOT APPLIED (2027-01-01): the repo checks failed after the edit, so it was undone. Check output:
-PASS flag shown while lean amounts do not fit
-PASS flag clears once lean amounts fit
-PASS flag returns when a lean amount is too high
-PASS lean column in the expense list
-PASS flag inside the expense list
-PASS profile carries the option and lean amounts
-PASS populateForm restores the option
-PASS results note counts the cut years
-PASS skipped event dropped in the lean year
-PASS big skipped event covers the cut (no spending cut)
-PASS small skipped event reduces the cut
-PASS skip has no effect when the option is off
-PASS unticked event is kept
-PASS skip only in a lean year
-PASS recurring event skipped in lean years only
-PASS skip box on event cards
-PASS skip box hidden while the option is off
-PASS skip box shown while the option is on
-PASS skipLean collected
-PASS skipLean restored
-PASS results list the skipped event as money not spent
-PASS no page errors
-OK: lower spending after a losing year
-FAIL:
-  - Re-run without repeatable gave the same market
-
-Nothing in the repo was changed by this file.
-What to do: paste this note and the change file into free Claude and ask for a corrected change file.
 ```
 
