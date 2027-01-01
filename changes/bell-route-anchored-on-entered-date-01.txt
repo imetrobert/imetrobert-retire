@@ -1,0 +1,38 @@
+@@@ FILE: index.html
+@@@ FIND
+        const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
+@@@ REPLACE
+        const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
+        // 2027-01-01 (Robert's ruling): a date he entered wins, and the date the planner fills in follows it instead of the calendar.
+        // With an unlock date entered and no deposit date, the first deposit is set 45 days before the unlock, inside the 60-day window,
+        // rather than on the proposal's February date, which can sit a year earlier and block the route as outside the window.
+        const filledDeposit = (bellProp && !blankV(q.rlifUnlockDate) && blankV(q.rlifDepositDate)) ? (function (iso) {
+            const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return '';
+            const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - 45 * 86400000), pad = n => (n < 10 ? '0' + n : '' + n);
+            return t.getUTCFullYear() + '-' + pad(t.getUTCMonth() + 1) + '-' + pad(t.getUTCDate());
+        })(q.rlifUnlockDate) : '';
+@@@ END
+@@@ FIND
+            hasSpouse: q.rlifHasSpouse || (bellProp ? bellProp.spouse : ''), spouseAttest: q.rlifSpouseAttest, proposed: propDates,
+            depositDate: bellProp ? (q.rlifDepositDate || bellProp.deposit) : q.rlifDepositDate, unlockDate: bellProp ? (q.rlifUnlockDate || bellProp.unlock) : q.rlifUnlockDate,
+@@@ REPLACE
+            hasSpouse: q.rlifHasSpouse || (bellProp ? bellProp.spouse : ''), spouseAttest: q.rlifSpouseAttest, proposed: propDates, assumedDeposit: !!filledDeposit,
+            depositDate: filledDeposit || (bellProp ? (q.rlifDepositDate || bellProp.deposit) : q.rlifDepositDate), unlockDate: bellProp ? (q.rlifUnlockDate || bellProp.unlock) : q.rlifUnlockDate,
+@@@ END
+@@@ FIND
+            else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
+            if (d) {
+@@@ REPLACE
+            else if (dd < 0 || dd > 60) blk('Outside the 60-day window (' + dd + ' days after the first deposit).');
+            if (s.assumedDeposit) cf('The first deposit date is the planner\'s: 45 days before the unlock date you entered, inside the 60-day window. Change it if Bell gives you a different date.');
+            if (d) {
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2027-01-01 [Instinct]: the Bell/RLIF dates the planner fills in now follow the dates he entered (change file bell-route-anchored-on-entered-date-01).
+  When an unlock date was entered and the first deposit date was not, the planner filled the deposit from its own proposal, which
+  is anchored on the current calendar year. Once the calendar year and the entered unlock year drifted apart, the two dates sat
+  more than 60 days apart and the planner blocked the route it had just invented (outside the 60-day window), naming a deposit
+  date nobody entered. Now the deposit follows the entered unlock date, 45 days earlier, inside the federal window, and the route
+  carries a line saying the deposit date is the planner's so it can be corrected if Bell gives a different one. A date he enters
+  still always wins, and the fully blank case still uses the proposal exactly as before.
+@@@ END
