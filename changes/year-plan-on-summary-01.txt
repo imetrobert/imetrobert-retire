@@ -1,0 +1,155 @@
+@@@ FILE: scripts/test_summary_collapsed.py
+@@@ FIND
+        return {sections: state, openCards: anyOpen};
+    }""")
+    for s in out['sections']:
+        chk(s['folded'], 'section %s starts folded' % s['id'])
+    chk(out['openCards'] == 0, 'no card on the page starts open (%d open)' % out['openCards'])
+
+    chips = pg.evaluate("""() => {
+@@@ REPLACE
+        return {sections: state, openCards: anyOpen};
+    }""")
+    # 2026-12-31, the owner's test: the year plan was folded shut and read as missing, so the plan sections now start open
+    # (What to do in order, the year cards, the plan by year). Every reference section still starts folded, and that is
+    # what this keeps true: exactly those three are open, nothing else.
+    PLAN = ('nextActions', 'yearCards', 'planByYear')
+    for s in out['sections']:
+        if s['id'] in PLAN:
+            chk(not s['folded'], 'the plan section %s must start open so the year plan is on the summary' % s['id'])
+        else:
+            chk(s['folded'], 'section %s starts folded' % s['id'])
+    openIds = pg.evaluate("()=>[...document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card')].filter(c=>!c.classList.contains('cc-closed')).map(c=>c.id||c.tagName)")
+    chk(all(x in PLAN for x in openIds), 'only the plan sections start open: %s' % (openIds,))
+    chk('nextActions' in openIds and 'yearCards' in openIds, 'the year plan must be visible on the summary without a tap: %s' % (openIds,))
+
+    chips = pg.evaluate("""() => {
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+            <div id="tableView" class="table-view" hidden>
+                <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF/LIF minimum is exempt. Years with no flag had no withholding.</span>
+                <div class="results-box table-scroll" id="scheduleOutput"></div>
+            </div>
+@@@ REPLACE
+            <div id="tableView" class="table-view" hidden>
+                <span class="note-text">Tap a withdrawal to see what it is for (Income, Event, Tax or Transfer), or use <strong>Expand all purposes</strong>. This table shows one representative path (flat/custom models) or the first Monte Carlo trial (for illustration only — see the success-rate summary above for the real range of outcomes under that model). Amounts in <strong>(parentheses)</strong> are money leaving an account — withdrawals, tax, and clawback; year-end account balances are shown plain.</span>
+                <span class="note-text">🔶 <strong>Withholding</strong> is separate from Est. Tax: it's what your financial institution deducts immediately and remits to CRA/Revenu Québec the moment you make a lump-sum withdrawal above that account's minimum (or any FTQ withdrawal). It's a prepayment already credited against Est. Tax — it doesn't add to what you owe for the year — but it does mean less cash lands in your account right when you withdraw, which matters if you need that cash immediately. Before age 71 withholding applies to the full gross registered withdrawal; from 71 on, the mandatory RRIF or LIF minimum is exempt. Years with no flag had no withholding.</span>
+                <div class="results-box table-scroll" id="scheduleOutput"></div>
+            </div>
+@@@ END
+@@@ FIND
+            <div class="tax-rules-box">
+                <h4>Lump-Sum Withholding on Registered Withdrawals (Quebec)</h4>
+                <span class="note-text">What your institution deducts at the moment of a withdrawal above the RRIF/LIF minimum. Combined rate = federal rate for the tier (the reduced rate for Quebec residents) + the flat Quebec rate, applied to the whole payment, per account. It's a prepayment of your tax, not extra tax.</span>
+                <div class="row">
+                    <div><label>Tier 1 up to ($):</label><input type="number" id="ruleWhTier1" step="1"></div>
+@@@ REPLACE
+            <div class="tax-rules-box">
+                <h4>Lump-Sum Withholding on Registered Withdrawals (Quebec)</h4>
+                <span class="note-text">What your institution deducts at the moment of a withdrawal above the RRIF or LIF minimum. Combined rate = federal rate for the tier (the reduced rate for Quebec residents) + the flat Quebec rate, applied to the whole payment, per account. It's a prepayment of your tax, not extra tax.</span>
+                <div class="row">
+                    <div><label>Tier 1 up to ($):</label><input type="number" id="ruleWhTier1" step="1"></div>
+@@@ END
+@@@ FIND
+            summaryHtml += `<p>🔶 <span class="highlight">Cash-flow timing:</span> in ${overWithheld.length} year(s) (ages ${overWithheld[0].age}–${overWithheld[overWithheld.length - 1].age}) your institution would withhold up to ${fmtNum(maxOver)} more than your actual tax. You'd get it back when you file, so you'd need roughly that much extra cash on hand at withdrawal time — the model assumes your full spending amount arrives each year.</p>`;
+        }
+        summaryHtml += `<p class="note-text">Simplifications still in this model: forced RRIF/LIF minimum withdrawals use the standard CRA prescribed-factor table (not your specific plan's terms); OAS clawback in couple mode assumes income splits evenly between spouses; and the Quebec senior credits (age, retirement income, living alone) are modeled, but any other Quebec credits must be added manually in the Tax &amp; Benefit Rules panel. Treat this as a directional planning tool, not a substitute for an accountant or financial planner.</p>`;
+
+        document.getElementById('summaryOutput').innerHTML = summaryHtml;
+@@@ REPLACE
+            summaryHtml += `<p>🔶 <span class="highlight">Cash-flow timing:</span> in ${overWithheld.length} year(s) (ages ${overWithheld[0].age}–${overWithheld[overWithheld.length - 1].age}) your institution would withhold up to ${fmtNum(maxOver)} more than your actual tax. You'd get it back when you file, so you'd need roughly that much extra cash on hand at withdrawal time — the model assumes your full spending amount arrives each year.</p>`;
+        }
+        summaryHtml += `<p class="note-text">Simplifications still in this model: forced RRIF or LIF minimum withdrawals use the standard CRA prescribed-factor table (not your specific plan's terms); OAS clawback in couple mode assumes income splits evenly between spouses; and the Quebec senior credits (age, retirement income, living alone) are modeled, but any other Quebec credits must be added manually in the Tax &amp; Benefit Rules panel. Treat this as a directional planning tool, not a substitute for an accountant or financial planner.</p>`;
+
+        document.getElementById('summaryOutput').innerHTML = summaryHtml;
+@@@ END
+@@@ FIND
+                'Couple mode: household taxable income split 50/50 between two taxpayers (full pension splitting), each taxed with own age/credits; Quebec senior credits tested on combined family income; OAS clawback tested per person.',
+                'Federal tax = bracket tax - non-refundable credits (BPA, age, pension) then reduced by the Quebec abatement; Quebec tax = bracket tax - credits (BPA, senior credits, qcExtraCreditsAnnual).',
+                'Withdrawal order per year: required spending (after QPP/OAS/RREGOP) is drawn from RRSP/RRIF first, then unlocked RLIF, then the locked-in RRSP or LIF (within its cap), then non-registered, then FTQ, then a gap-fill step covers any shortfall after tax: from the non-registered account first (the withdrawal is solved exactly so its after-tax proceeds close the gap) if inputs.taxFundingOrder is nonreg, otherwise from the TFSA first. Non-registered draws never exceed the balance left. RRSP balances under $250 are swept in the year they would remain. Mandatory RRIF/LIF minimums are always taken even if more than needed. One-time life events are funded TFSA first, then non-registered, then registered accounts.',
+                'TFSA room: starts at inputs.tfsaRoomNow at retirement (default 0 = TFSA assumed already maxed; no room is accrued before retirement), then each year adds the estimated limit ($7,000 x inflation index rounded to $500, x2 for a couple) plus last year\'s TFSA withdrawals, less contributions. If inputs.tfsaMaxMode is not off, after spending is fully funded the model contributes the whole room each year: nonreg = sells non-registered holdings (current gain share taxed), registered = extra RRSP/RLIF/LIF withdrawals (fully taxable), both = non-registered first. Each source is solved exactly so after-tax proceeds equal the contribution. Event-year TFSA withdrawals suppress that year\'s contribution. If inputs.tfsaSkipLossYears is on, no contribution is made (neither the fill nor leftover surplus) in a year whose return is zero or negative; the room carries forward. While OAS is being received and inputs.tfsaClawbackGuard is on, the funding is limited so total taxable income stays at or below the indexed OAS recovery threshold; unused room carries to the next year.',
+                'Non-registered gains (inputs.cgMethod tracked): cost base starts at balance x (1 - nonRegCapitalGainsPct), rises with reinvested taxed income (nonRegYieldIncome) and money added, falls in proportion to sales; each sale realizes the current gain share (nonRegGainFraction) at 50% inclusion; the estate uses the final gain share. cgMethod fixed uses nonRegCapitalGainsPct every year.',
+@@@ REPLACE
+                'Couple mode: household taxable income split 50/50 between two taxpayers (full pension splitting), each taxed with own age/credits; Quebec senior credits tested on combined family income; OAS clawback tested per person.',
+                'Federal tax = bracket tax - non-refundable credits (BPA, age, pension) then reduced by the Quebec abatement; Quebec tax = bracket tax - credits (BPA, senior credits, qcExtraCreditsAnnual).',
+                'Withdrawal order per year: required spending (after QPP/OAS/RREGOP) is drawn from RRSP/RRIF first, then unlocked RLIF, then the locked-in RRSP or LIF (within its cap), then non-registered, then FTQ, then a gap-fill step covers any shortfall after tax: from the non-registered account first (the withdrawal is solved exactly so its after-tax proceeds close the gap) if inputs.taxFundingOrder is nonreg, otherwise from the TFSA first. Non-registered draws never exceed the balance left. RRSP balances under $250 are swept in the year they would remain. Mandatory RRIF or LIF minimums are always taken even if more than needed. One-time life events are funded TFSA first, then non-registered, then registered accounts.',
+                'TFSA room: starts at inputs.tfsaRoomNow at retirement (default 0 = TFSA assumed already maxed; no room is accrued before retirement), then each year adds the estimated limit ($7,000 x inflation index rounded to $500, x2 for a couple) plus last year\'s TFSA withdrawals, less contributions. If inputs.tfsaMaxMode is not off, after spending is fully funded the model contributes the whole room each year: nonreg = sells non-registered holdings (current gain share taxed), registered = extra RRSP/RLIF/LIF withdrawals (fully taxable), both = non-registered first. Each source is solved exactly so after-tax proceeds equal the contribution. Event-year TFSA withdrawals suppress that year\'s contribution. If inputs.tfsaSkipLossYears is on, no contribution is made (neither the fill nor leftover surplus) in a year whose return is zero or negative; the room carries forward. While OAS is being received and inputs.tfsaClawbackGuard is on, the funding is limited so total taxable income stays at or below the indexed OAS recovery threshold; unused room carries to the next year.',
+                'Non-registered gains (inputs.cgMethod tracked): cost base starts at balance x (1 - nonRegCapitalGainsPct), rises with reinvested taxed income (nonRegYieldIncome) and money added, falls in proportion to sales; each sale realizes the current gain share (nonRegGainFraction) at 50% inclusion; the estate uses the final gain share. cgMethod fixed uses nonRegCapitalGainsPct every year.',
+@@@ END
+@@@ FIND
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+@@@ REPLACE
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            if (PLAN_SECTION_IDS.indexOf(card.id) >= 0) { card.classList.remove('cc-closed'); CC_STATE[key] = false; }
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    // 2026-12-31, the owner's test: "the summary page seems to be missing the year plan". It was never missing, it was
+    // folded: since 2026-12-30 every results section starts closed, so the plan sat behind its heading. The plan sections
+    // now start open, along with any wrapper that holds them; every reference section still starts folded.
+    const PLAN_SECTION_IDS = ['nextActions', 'yearCards', 'planByYear'];
+    function openPlanSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        if (!step) return;
+        PLAN_SECTION_IDS.forEach(id => {
+            let el = document.getElementById(id);
+            while (el && el !== step && el !== document.body) {
+                if (el.classList && el.classList.contains('cc-card')) {
+                    el.classList.remove('cc-closed');
+                    CC_STATE[el.id || 'plan'] = false;
+                    const h = el.querySelector(':scope > .cc-head'); if (h) h.setAttribute('aria-expanded', 'true');
+                }
+                el = el.parentNode;
+            }
+        });
+    }
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+@@@ END
+@@@ FIND
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
+@@@ REPLACE
+            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        openPlanSections();
+    }
+    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2026-12-31 [Instinct]: the year plan is visible on the summary again (change file year-plan-on-summary-01). It was never
+  missing: since 2026-12-30 every section of Results started folded, so the plan sat behind its own heading and read as
+  absent. "What to do, in order", the year cards and "Plan by year" now start open, together with any wrapper that holds
+  them, so the summary leads with what to do and the year it happens; every reference section still starts folded, and the
+  section menu and tap-to-fold behaviour are unchanged. The test that pinned "no card on the page starts open" moves with it,
+  in this same file: it now asserts that exactly those three start open and nothing else does. Also in this file: the last
+  slashed pair on the page, "RRIF/LIF minimum" in the withholding notes, now reads "RRIF or LIF minimum". Labels and layout
+  only: no number, no rule, no field and no calculation changed.
+@@@ END
