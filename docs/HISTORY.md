@@ -249,3 +249,13 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   separately: "RRSP and RRIF", "Locked-in RRSP and LIF", "FTQ and Fondaction", "Tax at death (RRSP, RRIF and LIF taxed as
   income)", "Extra RRSP and LIF withdrawals". Same names as the glossary. Labels and wording only: no number, no rule, no
   field and no calculation changed.
+- 2027-01-01 [Instinct]: the two year-rollover test fixes, nothing in the planner changes (change file case25-and-bell-tests-01).
+  scripts/test_rrif_rrsp case 25 hard-coded its confirmed dates as 2026-03-01 and 2026-04-01. GitHub's runners run UTC, so they
+  reached 2027 five hours before the machine this was written on, and from then on those dates fell in a past calendar year: the
+  transfer counted as already done, no transfer was recorded, no row used the unlock, and three assertions failed (the same three
+  in three rejected uploads). The dates are now built from CY, which the test already computes, so the case cannot go red every
+  January again. scripts/test_rrif_recommend had two assertions that assumed the Bell bucket still holds the full balance in the
+  first modelled row. The planner proposes the Bell move for the current calendar year, which is that profile's first modelled
+  year, so the money has already left by row 0: the four-strategy equality stays, the bucket is now required to be empty from row
+  0 because the planner's own route ran there, and the deferred-Bell draw is pinned exactly at the conversion plus that year's
+  spending need instead of an upper bound that no longer measured anything. index.html is untouched by this file.

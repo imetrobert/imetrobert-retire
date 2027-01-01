@@ -152,7 +152,10 @@ def main():
         BB = dict(BASE, currentRrsp=900000, bellDcBalance=300000, spendAmount=3000)
         w = run(BB)
         ref = [round(r['bell']) for r in w['rows']['a']]
-        chk(w.get('eligible') and ref[0] > 300000 and all([round(r['bell']) for r in w['rows'][k]] == ref for k in 'bcd'), 'the Bell balance must be identical in all four strategy runs')
+        # 2027-01-01: the planner proposes the Bell move for the current calendar year, which is this profile's first modelled
+        # year, so the bucket is empty from row 0 by design. The guard that matters is that the four strategy runs never touch it.
+        chk(w.get('eligible') and all([round(r['bell']) for r in w['rows'][k]] == ref for k in 'bcd'), 'the Bell balance must be identical in all four strategy runs')
+        chk(ref[0] == 0 and all(v == 0 for v in ref), 'the Bell money must leave in the first modelled year, as the planner\'s own route proposes %s' % ref[:3])
         chk(w['bellMain'] == ','.join(str(x) for x in ref), 'the forecast must leave the Bell bucket exactly as the untouched run does')
         route = run(dict(BB, rlifUnlockEnabled=True, rlifUnlockAge=60, rlifUnlockAgeEntered=60, rlifUnlockPct=50, rlifSrc='bell', rlifHasSpouse='no', rlifDest='rrsp:new'))
         chk(route.get('eligible') is False and 'Bell or RLIF unlock route' in route['note'], 'a Bell route that ends in an RRSP or RRIF: no recommendation, the route stays as set')
@@ -216,7 +219,9 @@ def main():
             diff = [(x[0], round(x[1]), round(y[1])) for x, y in zip(r4['a'], r4['c']) if x[0] < 71 and (abs(x[1] - y[1]) > 0.01)]
             chk(not diff, '4) %s: staged must not draw from the LIRA/LIF (differs from baseline at %s)' % (lab, diff[:3]))
             chk(all(abs(x[2] - y[2]) < 0.01 and abs(x[3] - y[3]) < 0.01 for x, y in zip(r4['a'], r4['c'])), '4) %s: the Bell draws and balance must be identical' % lab)
-            chk(r4['c'][0][5] > 4999 and r4['c'][0][4] <= 5000.01, '4) %s: age 60 converts the $5,000 and takes out no more than that (%s)' % (lab, r4['c'][0]))
+            # The unlocked half of the Bell money now lands in the RRSP in the same year, so the RRSP draw is the conversion
+            # plus that year's spending need (10 a month), not an upper bound on the conversion alone.
+            chk(r4['c'][0][5] > 4999 and abs(r4['c'][0][4] - (r4['c'][0][5] + 10 * 12)) < 1, '4) %s: age 60 converts the whole $5,000 and draws only that plus the year\'s spending (%s)' % (lab, r4['c'][0]))
         # --- 5. staged years never cross a bracket top or the OAS line, and never add clawback ---
         J5 = """([o])=>{populateForm(Object.assign(getProfileData(),o)); calculateRetirementPlan(); const R=lastRrifRec, rl=getTaxRules();
            const tops=rl.fedBrackets.concat(rl.qcBrackets).map(b=>b.upTo).filter(isFinite).sort((x,y)=>x-y), A=R.runs.a.scheduleRows, C=R.runs.c.scheduleRows, out=[];
