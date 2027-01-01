@@ -281,3 +281,11 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   test_mc_run (the re-run check compares the exact average instead of the figure printed to one decimal, which was flaking in
   CI when two draws rounded the same). No figure, rule or formula changed; the money path is the same route as before, now
   stated and switchable.
+- 2026-12-31 [Instinct]: the year plan is visible on the summary again (change file year-plan-on-summary-01). It was never
+  missing: since 2026-12-30 every section of Results started folded, so the plan sat behind its own heading and read as
+  absent. "What to do, in order", the year cards and "Plan by year" now start open, together with any wrapper that holds
+  them, so the summary leads with what to do and the year it happens; every reference section still starts folded, and the
+  section menu and tap-to-fold behaviour are unchanged. The test that pinned "no card on the page starts open" moves with it,
+  in this same file: it now asserts that exactly those three start open and nothing else does. Also in this file: the last
+  slashed pair on the page, "RRIF/LIF minimum" in the withholding notes, now reads "RRIF or LIF minimum". Labels and layout
+  only: no number, no rule, no field and no calculation changed.

@@ -43,9 +43,18 @@ with sync_playwright() as pw:
             .filter(c => !c.classList.contains('cc-closed')).length;
         return {sections: state, openCards: anyOpen};
     }""")
+    # 2026-12-31, the owner's test: the year plan was folded shut and read as missing, so the plan sections now start open
+    # (What to do in order, the year cards, the plan by year). Every reference section still starts folded, and that is
+    # what this keeps true: exactly those three are open, nothing else.
+    PLAN = ('nextActions', 'yearCards', 'planByYear')
     for s in out['sections']:
-        chk(s['folded'], 'section %s starts folded' % s['id'])
-    chk(out['openCards'] == 0, 'no card on the page starts open (%d open)' % out['openCards'])
+        if s['id'] in PLAN:
+            chk(not s['folded'], 'the plan section %s must start open so the year plan is on the summary' % s['id'])
+        else:
+            chk(s['folded'], 'section %s starts folded' % s['id'])
+    openIds = pg.evaluate("()=>[...document.querySelectorAll('.question-step[data-step=\"4\"] .cc-card')].filter(c=>!c.classList.contains('cc-closed')).map(c=>c.id||c.tagName)")
+    chk(all(x in PLAN for x in openIds), 'only the plan sections start open: %s' % (openIds,))
+    chk('nextActions' in openIds and 'yearCards' in openIds, 'the year plan must be visible on the summary without a tap: %s' % (openIds,))
 
     chips = pg.evaluate("""() => {
         const res = [];
