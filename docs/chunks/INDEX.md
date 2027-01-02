@@ -12,7 +12,7 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
 - part 2: lines 300-432 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/account.js.part2.txt
   showChecking, devState, closePanel, say, openPanel, render, name, openPlan, signOutDialog, finish, welcome, refreshMenu, hookMenu, unlocked, boot
 
-## index.html (959 KB, 11247 lines)
+## index.html (958 KB, 11247 lines)
 
 - part 1: lines 1-258 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part1.txt
 - part 2: lines 259-571 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part2.txt
@@ -50,10 +50,10 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
   dbAge, shareDb, lifJurisdiction, otherAgeSim, minAgeJan1, forcedRrsp, forcedOther, forcedBell, fedMaxNow, bellPart, stratMelt, rrifPartDraw, whtNow, whtParts, pensionElig, splitAdj, taxAndClawback
 - part 22: lines 6572-6894 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part22.txt
   netCashFromTaxableSources, topUpFromNonReg, evalExtra, mid, topUpFromRegistered, evalG, tfsaSkipThisYear, surplusNow, guardOn, headroom, more, estAlone, estClaw, routeX
-- part 23: lines 6895-7092 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part23.txt
-  mcRunBannerHtml, mean, chip, mcRerun, runMonteCarlo, pct, evMine, bellEsc, bellRenderResults, money, dollarsTxt, dcell, bellRunSummary, sum, amtOf, autoScore, estate, short, autoResolveChoices
-- part 24: lines 7093-7408 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part24.txt
-  applies, run, products, bestOf, text, autoChoicesHtml, esc, money, calculateRetirementPlanCore, rrifSeed, seeded, finalRun, provFn, inflationOnForSummary, mcMainP, mcOf, combinedTargetForRow
+- part 23: lines 6895-7100 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part23.txt
+  mcRunBannerHtml, mean, chip, mcRerun, runMonteCarlo, pct, evMine, bellEsc, bellRenderResults, money, dollarsTxt, dcell, bellRunSummary, sum, amtOf, autoScore, estate, short, autoResolveChoices, applies
+- part 24: lines 7101-7408 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part24.txt
+  run, products, bestOf, text, autoChoicesHtml, esc, money, calculateRetirementPlanCore, rrifSeed, seeded, finalRun, provFn, inflationOnForSummary, mcMainP, mcOf, combinedTargetForRow
 - part 25: lines 7409-7631 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part25.txt
   buildScheduleCsv, csvEscape, esc, bellHasFunds, movesInput, fedLira, bellMoveOutOn, bellDestVal, bellMoveOutUi, bellRouteProposal, pad, spouse, routeInputOf, bellProp, blankV
 - part 26: lines 7632-7852 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part26.txt
