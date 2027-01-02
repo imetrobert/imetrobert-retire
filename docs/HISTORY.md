@@ -296,3 +296,8 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   numbers are worked out" appendix was left alone. Wording only: no number, rule, field or calculation changed.
   Two test expectations moved with the wording: test_bell_confirmed.py (the unlock-order and direct-RLIF phrases) and
   test_rrif_recommend.py (the death-tax phrase). No other test was touched.
+- 2027-01-01 [Instinct]: the note under the RRIF moves table no longer sits on top of the table (change file rrif-moves-note-clear-01).
+  On a long plan the moves table is a fixed 260px scroll window, and the note under it inherited the shared .note-text
+  negative top margin, so the first line of the note was drawn over the bottom of the window: on a 20-row table it covered
+  the "73 (2040)" row. The note now sets its own top margin and starts clear of the window. The window, its height, the
+  columns and every figure are unchanged. Layout only: no number, rule, field or calculation changed.
