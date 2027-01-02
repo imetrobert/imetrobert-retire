@@ -635,14 +635,21 @@ details.resultnote:has(#deficitReportBanner:empty):has(#mcReportBanner:empty){di
 
             <div class="row">
                 <div>
-                    <label for="currentAge">Your age today</label>
-                    <input type="number" id="currentAge" value="55" min="18" max="90">
+                    <label for="birthDate">Your date of birth</label>
+                    <input type="date" id="birthDate" onchange="ageFromBirthDate(true)">
                 </div>
                 <div>
                     <label for="targetAge">Age you want to retire</label>
                     <input type="number" id="targetAge" value="65" min="50" max="75">
                 </div>
             </div>
+            <div class="row">
+                <div>
+                    <label for="currentAge">Age today</label>
+                    <input type="number" id="currentAge" value="55" min="18" max="90">
+                </div>
+            </div>
+            <span class="note-text" id="birthDateNote" style="display:none;">We worked out your date of birth from the age you entered before. Check it, so the dates below are exact.</span>
             <label style="display:flex; align-items:center; gap:8px; margin-top:6px; font-weight:600;">
                 <input type="checkbox" id="alreadyRetired" onchange="toggleAlreadyRetired()" style="width:auto; margin:0;">
                 I am already retired
@@ -3916,11 +3923,78 @@ The numbers in that example are placeholders from a prior year — replace every
     }
     ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
     document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    // ---- Date of birth (2027-01-01): Step 1 asks for the date, and the age every rule uses is worked out from it.
+    // The age stays a field with the same id, so the engine, the cards and the tests that read currentAge are untouched.
+    function isoToday() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function ageOnDate(birthIso, todayIso) {
+        if (!birthIso) return null;
+        const b = String(birthIso).split('-').map(Number), t = String(todayIso || isoToday()).split('-').map(Number);
+        if (b.length < 3 || !b[0]) return null;
+        let a = t[0] - b[0];
+        if (t[1] < b[1] || (t[1] === b[1] && t[2] < b[2])) a--;   // the birthday is the day the age goes up
+        return a >= 0 ? a : null;
+    }
+    function dateForAge(age, todayIso) {
+        const t = String(todayIso || isoToday()).split('-').map(Number);
+        const y = t[0] - Math.round(age || 0);
+        return y + '-' + String(t[1]).padStart(2, '0') + '-' + String(t[2]).padStart(2, '0');
+    }
+    function birthParts(p) {
+        // {y, m, d} from the saved date; an age-only plan (saved before this change) gets the same date worked out.
+        const iso = (p && p.birthDate) || ((p && p.currentAge) ? dateForAge(p.currentAge) : '');
+        const parts = String(iso).split('-').map(Number);
+        if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+        return { y: parts[0], m: parts[1], d: parts[2] };
+    }
+    function ageFromBirthDate(hideNote) {
+        const el = document.getElementById('birthDate');
+        const a = ageOnDate(el && el.value);
+        const inp = document.getElementById('currentAge');
+        if (a !== null && inp) {
+            inp.value = a;
+            if (typeof syncUnlockMin === 'function') syncUnlockMin(true);   // the same refresh typing an age did
+        }
+        if (hideNote === true) { const n = document.getElementById('birthDateNote'); if (n) n.style.display = 'none'; }
+        return a;
+    }
+    function ageToBirthDate() {
+        // Typing an age still works: the date becomes the one that gives that age today, and the note goes away.
+        const el = document.getElementById('birthDate');
+        const a = parseFloat((document.getElementById('currentAge') || {}).value);
+        if (!el || isNaN(a) || a < 0) return;
+        el.value = dateForAge(a);
+        const n = document.getElementById('birthDateNote');
+        if (n) n.style.display = 'none';
+    }
+    document.addEventListener('change', e => { if (e.target && e.target.id === 'currentAge') ageToBirthDate(); });
+    function initBirthDate() {
+        const el = document.getElementById('birthDate');
+        if (!el) return;
+        el.max = isoToday();
+        if (el.value) ageFromBirthDate(false);
+    }
+    document.addEventListener('DOMContentLoaded', () => setTimeout(initBirthDate, 0));
+
     function populateFormRaw(p) {
         setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
         document.getElementById('profileName').value = p.name || '';
         document.getElementById('calcMode').value = p.calcMode || 'single';
         document.getElementById('currentAge').value = p.currentAge ?? 55;
+        const bdEl = document.getElementById('birthDate');
+        if (bdEl) {
+            const migrated = !p.birthDate && p.currentAge !== undefined && p.currentAge !== null;
+            bdEl.value = p.birthDate || '';
+            bdEl.max = isoToday();
+            if (p.birthDate) {
+                const ageNow = ageOnDate(p.birthDate);
+                if (ageNow !== null) document.getElementById('currentAge').value = ageNow;
+            }
+            const bn = document.getElementById('birthDateNote');
+            if (bn) bn.style.display = migrated ? 'block' : 'none';
+        }
         document.getElementById('targetAge').value = p.targetAge ?? 65;
         document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
         toggleAlreadyRetired();
@@ -4786,6 +4860,7 @@ The numbers in that example are placeholders from a prior year — replace every
             name: (document.getElementById('profileName').value || '').trim(),
             calcMode: document.getElementById('calcMode').value,
             currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            birthDate: (document.getElementById('birthDate') || {}).value || '',
             alreadyRetired: document.getElementById('alreadyRetired').checked,
             targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
             spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
@@ -8596,7 +8671,7 @@ The numbers in that example are placeholders from a prior year — replace every
         const govAge = +la[3] || 65, oasAge = +la[4] || 65;
         return {
             rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
-            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
+            born: (birthParts(p) || { y: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0) }).y,
             cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
         };
     }
@@ -9253,34 +9328,49 @@ The numbers in that example are placeholders from a prior year — replace every
     }
 
     // Plain-words summary of the plan at the top of the results (accounts used by age range, TFSA, government pensions).
-    // ---- Your retirement calendar (2026-12-01): dated reminders built from this plan, plus a .ics file that adds
-    // them to the phone's calendar. Years come from today's age (the plan has no birth date), so each reminder is
-    // placed early in the right year. Reminders already in the past are left out.
+    // ---- Your retirement calendar (2026-12-01, exact dates since 2027-01-01): dated reminders built from this plan,
+    // plus a .ics file that adds them to the phone's calendar. The date of birth places a step on its real day where the
+    // rule gives one (the birthday, or whole months before or after it); a step that is only a month in the rules
+    // (the December deadlines, the spouse's steps, which come from an age) keeps its month alone.
+    // Reminders already in the past are left out.
     function retCalendarItems(p, govAge, oasAge) {
         const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
         const T = (en, f) => fr ? f : en;
         const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? T('QPP', 'RRQ') : 'CPP', OAS = T('OAS', 'PSV');
-        const now = new Date().getFullYear(), born = now - (parseInt(p.currentAge, 10) || 0), out = [];
-        const add = (year, month, title, text) => { if (year >= now) out.push({ year: year, month: month, title: title, text: text }); };
+        const now = new Date().getFullYear();
+        const bp = birthParts(p) || { y: now - (parseInt(p.currentAge, 10) || 0), m: 1, d: 1 };
+        const out = [];
+        // The birthday in a given year, moved by whole months; the day rides along, so a date is real.
+        const onBirthday = (age, months) => {
+            const d = new Date(bp.y + (+age || 0), bp.m - 1 + (months || 0), bp.d);
+            return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+        };
+        const add = (date, title, text) => {
+            if (!date || date.year < now) return;
+            const it = { year: date.year, month: date.month, title: title, text: text };
+            if (date.day) it.day = date.day;
+            out.push(it);
+        };
+        const addMonth = (year, month, title, text) => add({ year: year, month: month }, title, text);
         const govSite = qc ? T('Retraite Québec, My Account', 'Retraite Québec, Mon dossier') : 'My Service Canada Account';
-        if (!p.alreadyRetired && p.targetAge) add(born + (+p.targetAge), 1, T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
+        if (!p.alreadyRetired && p.targetAge) add(onBirthday(p.targetAge, -3), T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
             T('About 3 months before you retire at ' + p.targetAge + ': ask for your pension options and the forms.', 'Environ 3 mois avant votre retraite à ' + p.targetAge + ' ans : demandez vos options de rente et les formulaires.'));
-        add(born + govAge - 1, 6, T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
+        add(onBirthday(govAge, -6), T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
             T('Apply 6 to 12 months before it starts at age ' + govAge + ' (' + govSite + ').', 'Faites la demande 6 à 12 mois avant le début à ' + govAge + ' ans (' + govSite + ').'));
-        add(born + 64, 6, T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
+        add(onBirthday(64, 1), T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
             T('Service Canada usually enrols you automatically and writes the month after you turn 64. No letter? Apply online.', 'Service Canada vous inscrit habituellement d’office et vous écrit le mois suivant vos 64 ans. Pas de lettre? Faites la demande en ligne.') +
             (oasAge > 65 ? T(' Your plan starts ' + OAS + ' at ' + oasAge + ': tell them you want to defer it.', ' Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans : indiquez que vous voulez la reporter.') : ''));
-        if (oasAge > 65) add(born + oasAge - 1, 6, T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
-        add(born + 65, 2, T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
+        if (oasAge > 65) add(onBirthday(oasAge, -6), T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
+        add(onBirthday(65, 0), T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
             T('If your income is low, GIS is paid with ' + OAS + '. File your tax return every year by April 30 so it is calculated.', 'Si votre revenu est faible, le SRG est versé avec la ' + OAS + '. Produisez votre déclaration chaque année avant le 30 avril pour qu’il soit calculé.'));
         if (p.calcMode === 'couple' && p.spouseAge) {
             const sb = now - (parseInt(p.spouseAge, 10) || 0), sg = parseInt(p.spouseQppStartAge || p.spouseCppStartAge, 10) || 65;
-            add(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
-            add(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
+            addMonth(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
+            addMonth(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
         }
-        add(born + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
-        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) add(born + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
-        out.sort((a, b) => a.year - b.year || a.month - b.month);
+        addMonth(bp.y + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
+        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) addMonth(bp.y + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
+        out.sort((a, b) => a.year - b.year || a.month - b.month || (a.day || 1) - (b.day || 1));
         return out;
     }
     function retCalendarHtml(p, govAge, oasAge) {
@@ -9290,16 +9380,17 @@ The numbers in that example are placeholders from a prior year — replace every
         const mon = fr ? ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         window._retCal = items;
         return '<div class="chart-card" id="retCalendar"><h3>' + (fr ? 'Votre calendrier de retraite' : 'Your retirement calendar') + '</h3>' +
-            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont approximatives (le mois exact dépend de votre date de naissance).' : 'The steps not to miss, taken from this plan. Dates are approximate (the exact month depends on your birthday).') + '</p>' +
-            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + mon[i.month - 1] + ' ' + i.year + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
+            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont calculées à partir de votre date de naissance.' + (p.calcMode === 'couple' ? ' Les démarches de votre conjoint(e) utilisent son âge.' : '') : 'The steps not to miss, taken from this plan. Dates are worked out from your date of birth.' + (p.calcMode === 'couple' ? ' Your spouse\'s steps use their age.' : '')) + '</p>' +
+            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + (i.day ? mon[i.month - 1] + ' ' + i.day + ', ' + i.year : mon[i.month - 1] + ' ' + i.year) + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
             '<button type="button" class="save-btn" onclick="retCalendarIcs()">' + (fr ? '📅 Ajouter à mon calendrier' : '📅 Add these to my calendar') + '</button></div>';
     }
     function retCalendarIcs() {
         const items = window._retCal || [];
         const esc = t => String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n');
         const pad = n => String(n).padStart(2, '0'), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
-        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
-            'DTSTART;VALUE=DATE:' + i.year + pad(i.month) + '01', 'DTEND;VALUE=DATE:' + i.year + pad(i.month) + '02',
+        const ymd = d => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + pad(i.day || 1) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
+            'DTSTART;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, i.day || 1)), 'DTEND;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, (i.day || 1) + 1)),
             'SUMMARY:' + esc(i.title), 'DESCRIPTION:' + esc(i.text), 'END:VEVENT'].join('\r\n'));
         const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI with Robert//Retirement planner//EN', 'CALSCALE:GREGORIAN'].concat(ev, ['END:VCALENDAR']).join('\r\n');
         const a = document.createElement('a');
@@ -9833,7 +9924,7 @@ The numbers in that example are placeholders from a prior year — replace every
     function hhPick(src) { const o = {}; HH_KEYS.forEach(k => { if (src && k in src) o[k] = hhClone(src[k]); }); return o; }
     function hhStrip(p) { const o = hhClone(p) || {}; ['id', 'timestamp', 'timestampMs', 'name', 'hhSpouse', 'hhSplit', 'hhNames', 'hhPis', 'hhRoll', 'hhSurvPct'].forEach(k => delete o[k]); return o; }
     function hhBlank(me) {
-        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; delete s.birthDate; s.name = '';   // a blank spouse has no date of birth of its own
         ['currentRrsp', 'contribRrsp', 'currentTfsa', 'contribTfsa', 'liraBalance', 'contribLira', 'fedDcBalance', 'contribFedDc', 'ftqBalance', 'contribFtq', 'fondBalance', 'contribFond', 'dpspBalance', 'contribDpsp', 'vrspLocked', 'vrspUnlocked', 'contribVrsp', 'prppBalance', 'contribPrpp', 'crcdBalance', 'contribCrcd', 'fhsaBalance', 'contribFhsa', 'currentNonReg', 'contribNonReg', 'ownPensionAnnual', 'extraRegAmt', 'tfsaRoomNow']
             .forEach(k => { if (k in s) s[k] = 0; });
         s.rrifAlready = 'off'; s.rrifConvAmt = 0; s.rrifConvAge = 71; s.rrifConvList = []; s.rrifOpenBal = null; s.rrifOpenYear = 0;
@@ -9842,7 +9933,7 @@ The numbers in that example are placeholders from a prior year — replace every
     }
     function hhFromLegacy(p) {   // plans saved before household mode kept the spouse in a few fields on the same form
         const s = hhBlank(p);
-        if (p.spouseAge) s.currentAge = p.spouseAge;
+        if (p.spouseAge) { s.currentAge = p.spouseAge; s.birthDate = dateForAge(p.spouseAge); }
         s.targetAge = p.spouseRetirementAge || p.targetAge;
         s.qppMonthlyAmt = p.spouseQppMonthlyAmt || 0;
         s.oasMonthlyAmt = (p.spouseOasMonthlyAmt != null && p.spouseOasMonthlyAmt !== 0) ? p.spouseOasMonthlyAmt : s.oasMonthlyAmt;
