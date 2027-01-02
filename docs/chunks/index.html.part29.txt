@@ -1,4 +1,4 @@
-[index.html lines 8541-8841; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8541-8819; generated piece: copy FIND text from here; the change file names index.html]
         const touch = e => { if (e.target && e.target.dataset) e.target.dataset.touched = '1'; };
         document.addEventListener('input', touch, true); document.addEventListener('change', touch, true);
         document.addEventListener('input', e => {
@@ -88,6 +88,46 @@
             '</svg>';
     }
 
+    // Every move between two accounts, in the order the engine makes it, named account to account (2027-01-01).
+    // One line per move: the unlocking used to be reported twice, once by where the money lands (RLIF to RRSP) and
+    // once by the route it takes (locked-in money into an unlocked RLIF), with the same amount in both lines.
+    // The account names are the ones the glossary uses, so a line never says "your locked-in money".
+    const ACCT_LABEL = { rrsp: 'your RRSP', 'rrsp-new': 'a new RRSP', rrif: 'your RRIF', 'rrif-new': 'a new RRIF',
+        rlif: 'its own RLIF', lira: 'your locked-in RRSP', lif: 'your LIF', bell: 'your Bell DC pension',
+        tfsa: 'your TFSA', nonReg: 'your non-registered savings', ftq: 'your FTQ fund', legacy: 'your unlocked RLIF' };
+    function acctName(k) { return ACCT_LABEL[k] || 'your locked-in account'; }
+    function transferLines(r) {
+        const M = v => fmtNum(v);
+        const out = [];
+        const rows = (r.xfers || []).filter(x => x && Math.round(x.amount || x.out || 0) >= 1);
+        // 1. The RRSP to RRIF conversion, when there is one. The engine's own record first; the row's figure if it
+        //    has none, so the move is never missing from the list.
+        const conv = rows.find(x => x.kind === 'convert');
+        if (conv) out.push('Transfer ' + M(conv.amount) + ' from ' + acctName(conv.from) + ' to ' + acctName(conv.to) + '. No tax on the switch.');
+        else if (Math.round(r.rrifConvThisYear || 0)) out.push('Transfer ' + M(r.rrifConvThisYear) + ' from your RRSP to your RRIF. No tax on the switch.');
+        // 2. The locked-in route: into an RLIF first, then out to wherever the unlock lands. One line per move.
+        const rlif = rows.filter(x => x.kind === 'to-rlif' || x.kind === 'direct' || x.kind === 'legacy-unlock');
+        rlif.forEach(x => {
+            const amt = x.amount || x.out || 0, from = acctName(x.from), to = acctName(x.to);
+            const doc = x.from === 'bell' ? ' Bell\u2019s 2025 DC document lists an RLIF as a transfer destination.' : '';
+            if (x.kind === 'to-rlif') {
+                out.push('Transfer ' + M(amt) + ' from ' + from + ' to ' + to + '. That is step one of the unlocking: the money has to be in an RLIF first, and the unlock has to be exercised within 60 days of that first deposit.' + doc);
+            } else if (x.kind === 'direct') {
+                out.push('Transfer ' + M(amt) + ' from the RLIF to ' + to + ': that is the one-time unlock of up to 50% of the RLIF, and no tax is due on the transfer. The proceeds can only go to a registered RRSP or RRIF, never to cash. Bell\u2019s 2025 DC document allows one transfer of up to 50% of the RLIF to a non locked-in account, and the federal rule requires it within 60 days of the first deposit into the RLIF.');
+            } else {
+                out.push('Transfer ' + M(amt) + ' from ' + from + ' to its own RLIF, then from that RLIF to ' + to + ': that is the one-time unlock of up to 50% of the RLIF, and no tax is due on the transfer. The proceeds can only go to a registered RRSP or RRIF, never to cash. Bell\u2019s 2025 DC document allows both steps, and the federal rule requires the unlock within 60 days of the first deposit into the RLIF.' + doc);
+            }
+        });
+        const intoRlif = rlif.filter(x => x.kind === 'to-rlif').reduce((t, x) => t + (x.amount || 0), 0);
+        const outRlif = rlif.filter(x => x.kind === 'direct').reduce((t, x) => t + (x.amount || 0), 0);
+        if (intoRlif - outRlif > 0.5) out.push('The remaining ' + M(intoRlif - outRlif) + ' stays in the RLIF, under LIF-style limits.');
+        if (!rlif.length && Math.round(r.rlifTransferThisYear || 0)) {
+            const dest = r.rlifToRrsp ? 'your RRSP' : (r.rlifToRrif ? 'your RRIF' : null);
+            out.push('Transfer ' + M(r.rlifTransferThisYear) + ' from your locked-in account to its own RLIF' + (dest ? ', then from that RLIF to ' + dest : '') + ': that is the one-time unlock of up to 50% of the RLIF, and no tax is due on the transfer. Bell\u2019s 2025 DC document allows both steps, and the federal rule requires the unlock within 60 days of the first deposit into the RLIF.');
+        }
+        return out;
+    }
+
     // Plain "do this, in this order" list for one year. Built only from the row the engine already produced,
     // so it never changes the simulation: every line is a move the plan already makes.
     function yearActionList(r, p) {
@@ -99,22 +139,16 @@
         if (r.rrifOpenedThisYear) out.push(r.age >= 71
             ? 'Open your RRIF, replacing your RRSP (now closed): an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
             : 'Open your RRIF now, replacing your RRSP (now closed): this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
-        if (has(r.rrifConvThisYear)) out.push('Move ' + M(r.rrifConvThisYear) + ' from your RRSP into your RRIF. No tax on the switch.');
-        if (has(r.rlifToRrsp)) out.push('Unlock ' + M(r.rlifToRrsp) + ' from your RLIF into your RRSP (a scenario that still needs confirming).');
-        if (has(r.rlifToRrif)) out.push('Unlock ' + M(r.rlifToRrif) + ' from your RLIF into your RRIF (a scenario that still needs confirming).');
+        transferLines(r).forEach(t => out.push(t));
         if (r.lifOpenedThisYear) out.push('Open your LIF, replacing your locked-in RRSP (now closed): that is where the locked-in money starts paying you (a scenario that still needs confirming).');
-        if (has(r.rlifTransferThisYear)) out.push('Unlock ' + M(r.rlifTransferThisYear) + ' of your locked-in money into your unlocked RLIF. No tax on the transfer, and it needs confirming.');
-        (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').forEach(x => {
-            out.push((x.kind === 'direct' ? 'Transfer ' : 'Move ') + M(x.out) + ' into its own RLIF (a scenario that still needs confirming).');
-        });
         // 2. What to take out, account by account.
         const TAKE = [['rrspOnlyDraw', 'your RRSP'], ['rrifDraw', 'your RRIF'], ['rlifUnlockedDraw', 'your unlocked RLIF'], ['liraDraw', 'your LIF'], ['nonRegDraw', 'your non-registered savings'], ['ftqDraw', 'your FTQ fund'], ['tfsaDraw', 'your TFSA']];
         TAKE.forEach(t => { if (has(r[t[0]])) out.push('Take ' + M(r[t[0]]) + ' out of ' + t[1] + '.'); });
-        if (has(r.bellDraw)) out.push('Take ' + M(r.bellDraw) + ' from your Bell account.');
+        if (has(r.bellDraw)) out.push('Take ' + M(r.bellDraw) + ' from your Bell DC pension.');
         // 3. What goes back in.
-        if (has(r.tfsaContribution)) out.push('Move ' + M(r.tfsaContribution) + ' into your TFSA.');
+        if (has(r.tfsaContribution)) out.push('Transfer ' + M(r.tfsaContribution) + ' from this year’s cash into your TFSA.');
         const toNon = Math.max(0, (r.reinvested || 0) - (r.tfsaContribution || 0));
-        if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
+        if (has(toNon)) out.push('Transfer ' + M(toNon) + ' from this year’s cash into your non-registered savings.');
         return out;
     }
 
@@ -171,10 +205,10 @@
                         ? 'You set the opening age on the LIF card and this year is that age, so it opens exactly when you asked and no earlier.'
                         : 'The plan opens it in the first year it needs the locked-in money, and not before, because from the following year a LIF owes a minimum withdrawal whether you need the money or not.');
             }
-            if (/^unlock .*into your unlocked rlif/i.test(what)) {
-                return 'Nothing closes here: your locked-in account stays open, and half of it moves into a new RLIF. ' +
-                    'The unlock is a one-time federal right: up to half of a federally regulated locked-in account can move into an RLIF and then out to savings you control. ' +
-                    'It only exists within 60 days of the money first landing in the locked-in account, so it has to happen in the year of that deposit.';
+            if (/^transfer .*rlif.*(one-time 50% unlock)/i.test(what) || /^unlock .*into your unlocked rlif/i.test(what)) {
+                return 'Nothing closes here: your locked-in account stays open, and up to half of it can move into an RLIF. ' +
+                    'The unlock is a one-time federal right: up to 50% of the RLIF\u2019s value, measured on the day of the transfer, can move out to a registered RRSP or RRIF, never to cash. ' +
+                    'It has to be exercised within 60 days of the first deposit into the RLIF, and it can be used once only; whatever is left stays in the RLIF under LIF-style limits.';
             }
             return null;
         };
@@ -243,60 +277,4 @@
             if ((r.clawback || 0) >= 50) push('watch', 'You pay back ' + M(r.clawback) + ' of OAS this year because your income is over the recovery threshold (about ' + M(Math.round((ctx.rules.oasClawbackThreshold || 0) * (r.inflationIndex || 1))) + ' this year). Taking less from registered accounts this year, and more in a lower-income year, keeps more of it.');
         }
         return out;
-    }
-    function yearPlanHtml(items, r, p) {
-        const working = r && p && !p.alreadyRetired && r.age < (+p.targetAge || 0);
-        if (!items.length) return '<div class="yp-do yp-plan"><h5>This year, in order</h5><p class="yp-none">' + (working
-            ? 'Nothing to do this year: you are still working, so no withdrawal is needed and no government step falls in this year.'
-            : ((r && ((r.taxPaid || 0) + (r.clawback || 0)) > 200)
-                ? 'Nothing to do this year: no move is needed, no government step falls in this year, and this year\'s tax is already withheld.'
-                : 'Nothing to do this year: no move is needed and no government step falls in this year.')) + '</p></div>';
-        return '<div class="yp-do yp-plan"><h5>This year, in order</h5><ol class="yp-ol">' +
-            items.map(planLi).join('') + '</ol></div>';
-    }
-    // One plan line: the action, then a "why" tap that opens the reason and the tag behind it.
-    // Opening an account type he has never had is the one plan line that needs the account explained before he agrees
-    // (2026-12-31). The glossary on the Money step is the only copy of that text; a plan line shows its own entry in
-    // place, so reading what an RLIF or a LIF is never costs him his place in the year he was reading.
-    const GLOSSARY_TERM = { rrsp: 'RRSP', lira: 'locked-in RRSP', rlif: 'RLIF', lif: 'LIF', rrif: 'RRIF', tfsa: 'TFSA', bell: 'Bell DC pension' };
-    function glossaryKeyFor(what) {
-        const t = String(what || '');
-        if (/^open your rrif/i.test(t)) return 'rrif';
-        if (/^open your lif/i.test(t)) return 'lif';
-        if (/^open your locked-in rrsp/i.test(t)) return 'lira';
-        if (/^open .*\brlif\b/i.test(t)) return 'rlif';
-        if (/into (your unlocked|its own) rlif/i.test(t)) return 'rlif';
-        return '';
-    }
-    function glossaryClose() {
-        const o = document.getElementById('glPeek'); if (o && o.parentNode) o.parentNode.removeChild(o);
-        return false;
-    }
-    function glossaryOpen(key) {
-        const entry = document.getElementById('gl' + key);
-        glossaryClose();
-        if (!entry) { const d = document.getElementById('acctGlossary'); if (d) { d.open = true; } return false; }
-        const w = document.createElement('div');
-        w.id = 'glPeek';
-        w.innerHTML = '<div class="glp-card" role="dialog" aria-label="Glossary entry">' +
-            '<button type="button" class="glp-x" aria-label="Close" onclick="return glossaryClose()">&times;</button>' +
-            '<div class="glp-body">' + entry.innerHTML + '</div>' +
-            '<div class="glp-foot"><a href="#acctGlossary" onclick="return glossaryWhole(\'' + key + '\')">See the whole glossary</a></div></div>';
-        w.onclick = function (e) { if (e.target === w) glossaryClose(); };
-        document.body.appendChild(w);
-        return false;
-    }
-    function glossaryWhole(key) {
-        glossaryClose();
-        if (typeof goStep === 'function') goStep(2);
-        const d = document.getElementById('acctGlossary');
-        if (!d) return false;
-        d.open = true;
-        const entry = document.getElementById('gl' + key);
-        setTimeout(function () {
-            const t = entry || d;
-            try { t.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) { t.scrollIntoView(); }
-            if (entry) { entry.style.background = '#fef9c3'; setTimeout(function () { entry.style.background = ''; }, 2500); }
-        }, 60);
-        return false;
     }

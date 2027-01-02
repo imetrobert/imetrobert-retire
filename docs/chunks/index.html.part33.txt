@@ -1,4 +1,59 @@
-[index.html lines 9563-9821; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9548-9817; generated piece: copy FIND text from here; the change file names index.html]
+    function resultCardsCollapsible() {
+        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
+            const h = card.querySelector(':scope > h3'); if (!h) return;
+            const key = card.id || h.textContent.trim();
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
+            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
+            if (PLAN_SECTION_IDS.indexOf(card.id) >= 0) { card.classList.remove('cc-closed'); CC_STATE[key] = false; }
+            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
+            if (h.dataset.cc) return;
+            h.dataset.cc = '1';
+            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
+            h.addEventListener('click', flip);
+            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
+        });
+        ccWrapSections();
+    }
+    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
+    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
+    // 2026-12-31, the owner's test: "the summary page seems to be missing the year plan". It was never missing, it was
+    // folded: since 2026-12-30 every results section starts closed, so the plan sat behind its heading. The plan sections
+    // now start open, along with any wrapper that holds them; every reference section still starts folded.
+    const PLAN_SECTION_IDS = ['nextActions', 'yearCards', 'planByYear'];
+    function openPlanSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        if (!step) return;
+        PLAN_SECTION_IDS.forEach(id => {
+            let el = document.getElementById(id);
+            while (el && el !== step && el !== document.body) {
+                if (el.classList && el.classList.contains('cc-card')) {
+                    el.classList.remove('cc-closed');
+                    CC_STATE[el.id || 'plan'] = false;
+                    const h = el.querySelector(':scope > .cc-head'); if (h) h.setAttribute('aria-expanded', 'true');
+                }
+                el = el.parentNode;
+            }
+        });
+    }
+    function ccWrapSections() {
+        const step = document.querySelector('.question-step[data-step="4"]');
+        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
+        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
+        targets.forEach(({ el, label }) => {
+            if (!el || !el.children.length) return;
+            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
+            if (el.querySelector(':scope > .cc-card')) return;
+            let head = null;
+            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
+            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
+            head.classList.add('cc-head');
+            el.classList.add('cc-card');
+            el.dataset.ccSec = '1';
+            const key = el.id || (label || head.textContent.trim());
+            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
+            el.classList.toggle('cc-closed', closed);
+            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
             const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
             head.addEventListener('click', flip);
             head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
@@ -214,47 +269,3 @@
         try { rrifRenderResults(p); } catch (e) { /* the RRIF card never blocks the plan */ }
         try { lifRlifRender(finalRun, p); } catch (e) { /* the LIF/RLIF card never blocks the plan */ }
         setTimeout(resultCardsCollapsible, 0);
-
-        const cards = document.getElementById('yearCards');
-        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
-        const na = document.getElementById('nextActions');
-        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
-        const pby = document.getElementById('planByYear');
-        if (pby) { const h = planByYearHtml(rows, p, planContext(p, rows)); pby.innerHTML = h; pby.hidden = h === ''; }
-        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
-        setScheduleView(scheduleView);
-        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
-    }
-
-    // A small menu at the top of the Results page (2026-12-30): one chip per section that is actually on the page,
-    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
-    // person) leaves no empty chip, and a section that appears later gets one without any other change.
-    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Bell pension'], ['rrifRecCard', 'RRIF strategy'],
-        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'],
-        ['planByYear', 'Plan by year'], ['tableView', 'Table']];
-    let resultsNavWired = false;
-    function buildResultsNav() {
-        const nav = document.getElementById('resultsNav'); if (!nav) return;
-        const wrap = document.getElementById('resultsNavWrap');
-        const items = [];
-        for (const [id, fallback] of RESULTS_SECTIONS) {
-            const el = document.getElementById(id);
-            if (!el || el.offsetParent === null) continue;
-            items.push([el, fallback]);   // a short, steady name for the menu, not the section's own sentence
-        }
-        nav.innerHTML = items.length < 2 ? '' : items.map(([el, label], i) => {
-            if (!el.id) el.id = 'resSection' + i;
-            return '<button type="button" class="results-nav-chip" onclick="resultsNavGo(\'' + el.id + '\')">' +
-                label.replace(/[<>&"]/g, '') + '</button>';
-        }).join('');
-        nav.hidden = nav.innerHTML === '';
-        if (wrap) wrap.hidden = nav.hidden;
-        if (!resultsNavWired) {
-            resultsNavWired = true;
-            nav.addEventListener('scroll', resultsNavEdge, { passive: true });
-            window.addEventListener('resize', resultsNavEdge);
-        }
-        resultsNavEdge();
-    }
-    // The row is wider than a phone, so while there is more of it to the right the wrapper carries a fade and an
-    // arrow at its right edge (2026-12-30). They go away once the last chip is in view, so they never cover one.

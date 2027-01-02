@@ -1,4 +1,48 @@
-[index.html lines 9822-10110; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9818-10120; generated piece: copy FIND text from here; the change file names index.html]
+
+        const cards = document.getElementById('yearCards');
+        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        const na = document.getElementById('nextActions');
+        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
+        const pby = document.getElementById('planByYear');
+        if (pby) { const h = planByYearHtml(rows, p, planContext(p, rows)); pby.innerHTML = h; pby.hidden = h === ''; }
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+    }
+
+    // A small menu at the top of the Results page (2026-12-30): one chip per section that is actually on the page,
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Bell pension'], ['rrifRecCard', 'RRIF strategy'],
+        ['lifRlifCard', 'LIF and RLIF moves'], ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'],
+        ['planByYear', 'Plan by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+        const wrap = document.getElementById('resultsNavWrap');
+        const items = [];
+        for (const [id, fallback] of RESULTS_SECTIONS) {
+            const el = document.getElementById(id);
+            if (!el || el.offsetParent === null) continue;
+            items.push([el, fallback]);   // a short, steady name for the menu, not the section's own sentence
+        }
+        nav.innerHTML = items.length < 2 ? '' : items.map(([el, label], i) => {
+            if (!el.id) el.id = 'resSection' + i;
+            return '<button type="button" class="results-nav-chip" onclick="resultsNavGo(\'' + el.id + '\')">' +
+                label.replace(/[<>&"]/g, '') + '</button>';
+        }).join('');
+        nav.hidden = nav.innerHTML === '';
+        if (wrap) wrap.hidden = nav.hidden;
+        if (!resultsNavWired) {
+            resultsNavWired = true;
+            nav.addEventListener('scroll', resultsNavEdge, { passive: true });
+            window.addEventListener('resize', resultsNavEdge);
+        }
+        resultsNavEdge();
+    }
+    // The row is wider than a phone, so while there is more of it to the right the wrapper carries a fade and an
+    // arrow at its right edge (2026-12-30). They go away once the last chip is in view, so they never cover one.
     function resultsNavEdge() {
         const nav = document.getElementById('resultsNav'), wrap = document.getElementById('resultsNavWrap');
         if (!nav || !wrap) return;
@@ -258,33 +302,3 @@
     // Each person's plan can carry p.hhTaxAdj[yearIndex]: income moved to (+) or from (-) them for tax and
     // OAS clawback only (cash does not move). Every year, up to 50% of the higher earner's eligible pension
     // income moves to the other spouse, as far as it evens out their taxable incomes. Kept only if it lowers tax.
-    function hhRunFixed(pl, rules, adj) {
-        const pr = Object.assign({}, pl.p, { hhTaxAdj: adj || null });
-        return { p: pr, q: pl.q, o: pl.o, run: withRepeatableRandom(pr.returnModel === 'montecarlo', () => runSimulation(pr, pl.q, pl.o, rules, true)) };
-    }
-    function hhTaxSum(pl) { return pl.run.scheduleRows.reduce((s, r) => s + (r.taxPaid || 0) + (r.clawback || 0), 0); }
-    function hhSplitPensions(rules) {
-        const A0 = HH.plans.me, B0 = HH.plans.sp;
-        const seed = o => Object.assign({}, o, { p: Object.assign({}, o.p, { mcRepeatable: true }) });
-        const a0 = hhRunFixed(seed(A0), rules, null), b0 = hhRunFixed(seed(B0), rules, null);
-        const baseTax = hhTaxSum(a0) + hhTaxSum(b0);
-        let a = a0, b = b0, best = null;
-        for (let pass = 0; pass < 3; pass++) {
-            const ra = a.run.scheduleRows, rb = b.run.scheduleRows, n = Math.min(ra.length, rb.length), adjA = [], adjB = [];
-            for (let i = 0; i < n; i++) {
-                const x = ra[i], y = rb[i], d = ((x.splitBase || 0) - (y.splitBase || 0)) / 2;
-                if (d > 0) { const t = Math.round(Math.min(d, 0.5 * (x.splitElig || 0))); adjA[i] = -t; adjB[i] = t; }
-                else if (d < 0) { const t = Math.round(Math.min(-d, 0.5 * (y.splitElig || 0))); adjB[i] = -t; adjA[i] = t; }
-            }
-            a = hhRunFixed(seed(A0), rules, adjA); b = hhRunFixed(seed(B0), rules, adjB);
-            const tot = hhTaxSum(a) + hhTaxSum(b);
-            if (!best || tot < best.tot) best = { a: a, b: b, tot: tot, adjA: adjA };
-        }
-        if (best && best.tot < baseTax - 50) {
-            HH.plans = { me: best.a, sp: best.b };
-            HH.prof.me = best.a.p; HH.prof.sp = best.b.p;
-            let moved = 0, years = 0;
-            best.adjA.forEach(v => { if (v) { moved += Math.abs(v); years++; } });
-            HH.pisInfo = { saved: baseTax - best.tot, moved: moved, years: years };
-        } else HH.pisInfo = { saved: 0, moved: 0, years: 0 };
-    }
