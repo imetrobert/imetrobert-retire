@@ -12,7 +12,7 @@ Rebuilt automatically on every push (workflow "Chunks for free Claude").
 - part 2: lines 300-432 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/account.js.part2.txt
   showChecking, devState, closePanel, say, openPanel, render, name, openPlan, signOutDialog, finish, welcome, refreshMenu, hookMenu, unlocked, boot
 
-## index.html (968 KB, 11378 lines)
+## index.html (969 KB, 11378 lines)
 
 - part 1: lines 1-258 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part1.txt
 - part 2: lines 259-571 https://raw.githubusercontent.com/imetrobert/imetrobert-retire/main/docs/chunks/index.html.part2.txt
