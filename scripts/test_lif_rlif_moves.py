@@ -96,7 +96,8 @@ with sync_playwright() as pw:
     # the age floor is an assumption, not a fact
     floor = [i for i in r['items'] if 'age floor stands at 55' in i]
     chk(floor and floor[0].startswith('Assumed'), 'the 55 age floor must be shown as an assumption: %r' % floor[:1])
-    chk(pg.evaluate("()=>document.documentElement.innerHTML.indexOf('working assumption is that this money moves out')>=0"), 'with a Bell balance the card must state the planner\'s move-out assumption')
+    chk(pg.evaluate("()=>document.documentElement.innerHTML.indexOf('The planner still decides when the money moves')>=0"), 'with a Bell balance the card must state that the planner decides when the money moves')
+    chk(pg.evaluate("()=>document.documentElement.innerHTML.indexOf('sets the route in writing')>=0"), 'with a Bell balance the card must say Bell\'s 2025 DC document sets the route in writing')
     notes.append('Bell only: %d lines, %d Bell-confirmed, %d public, %d assumed' % (
         len(r['items']), sum(i.startswith('Confirmed by Bell') for i in r['items']),
         sum(i.startswith('Federal rule (public)') for i in r['items']), sum(i.startswith('Assumed') for i in r['items'])))

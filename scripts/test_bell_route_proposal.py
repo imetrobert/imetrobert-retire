@@ -54,7 +54,8 @@ with sync_playwright() as pw:
     chk(len(xf) == 1 and abs(xf[0]['amount'] - 300000) < 1, 'the Bell money must move into its own RLIF: %s' % a['xf'])
     chk(any(x['kind'] == 'direct' and abs(x['amount'] - 150000) < 1 for x in a['xf']), 'the 50%% unlock must go to the named account: %s' % a['xf'])
     chk('proposed by the planner' in a['banner'].lower() and a['exit'] in a['banner'], 'the banner must say it proposed these dates: %s' % a['banner'][:200])
-    chk('60-day' in a['banner'] and 'not confirmed' in a['banner'].lower(), 'the banner must carry the rule and the open confirmation: %s' % a['banner'][:260])
+    chk('60-day' in a['banner'] and 'still open' in a['banner'].lower() and 'processing it for this account' in a['banner'].lower(),
+        'the banner must carry the rule and name what is still open: %s' % a['banner'][:260])
 
     # 2. the transfer is what changes the plan
     d = run(dict(BASE, rlifUnlockPct=0))   # the deferred arm: no unlock modelled, so nothing moves

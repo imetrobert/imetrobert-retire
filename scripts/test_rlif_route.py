@@ -177,8 +177,8 @@ def main():
             u2 = run(P(**o))
             chk(len(moved(u2)) == 2, '%s: the default route must move the Bell money %s' % (tag, moved(u2)))
             ban = pg.evaluate("()=>{const b=document.getElementById('bellIllusBanner'); return b?b.textContent.replace(/\\s+/g,' '):''}")
-            chk('Assumed, pending Bell confirmation' in ban, '%s: the move must carry the assumption label, got %r' % (tag, ban[:160]))
-            chk('Bell has not confirmed' in ban, '%s: the copy must say Bell has not confirmed it %r' % (tag, ban[:200]))
+            chk('Route confirmed by Bell' in ban, '%s: the move must say the route is confirmed in writing, got %r' % (tag, ban[:160]))
+            chk('processing it for this account' in ban, '%s: the copy must name what is still open %r' % (tag, ban[:200]))
             chk(u2['ok'], '%s: ledger %s' % (tag, u2['problems']))
         for tag, o in (('eligibility unconfirmed but dates given', dict(bellExitConfirmed='')), ('deposit date missing', dict(rlifDepositDate=''))):
             u3 = run(P(**o))

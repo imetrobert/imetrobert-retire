@@ -272,7 +272,7 @@ Change a rule (60-day window, 50% cap, gates, status text) only in `ACCT_RULES.r
 
 **Recipe 26c: Bell wording or gates.** Bell facts live in `bellAccess` (reason text), `bellIncome.reason`, the Step 2 notes and `ptAccountMoves` (`bellMove`). Keep them consistent with the engine: Bell never draws or opens a LIF. Run `test_rrif_rrsp.py` and `test_rlif_route.py`.
 
-**Recipe 26d: a Bell assumption number.** Any new Bell number must carry the label 'Assumed, pending Bell confirmation' wherever it shows (Results panel, year cards, timeline, CSV, audit export) and must stay out of ranking. Never write an assumed age, date or election into the Bell fields. Run `scripts/test_bell_illustration.py` and `scripts/test_rlif_route.py`.
+**Recipe 26d: a Bell assumption number.** Any new Bell number must carry the label 'Assumed, pending Bell confirmation' wherever it shows (Results panel, year cards, timeline, CSV, audit export) and must stay out of ranking. Never write an assumed age, date or election into the Bell fields. Run `scripts/test_bell_illustration.py` and `scripts/test_rlif_route.py`. That label is for Bell Retirement Income numbers only. The transfer-out route is not labelled that way: Bell's 2025 DC document sets it out in writing, so the route carries 'Route confirmed by Bell's 2025 DC document' and the assumption label goes only on what is still open (account-level processing by Bell and Desjardins, the spouse's consent, the planner's dates).
 
 Adding a Bell figure to the comparison panel: compute it in `bellRunSummary` from the display-scaled rows (never from raw `scheduleRows`), print it with the `dollarsTxt` basis, and add it to the FIX 1 list in `scripts/test_bell_illustration.py`.
 

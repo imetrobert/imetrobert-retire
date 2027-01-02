@@ -66,9 +66,9 @@ with sync_playwright() as pw:
         'the Bell card must keep the December 30, 2026 phone-call note')
 
     # --- The provisional unlock says the unlock happens only after the money leaves Bell ---
-    prov = pg.evaluate("(()=>{const t=document.body.textContent.replace(/\\s+/g,' '); const i=t.indexOf('Provisional Bell unlock scenario'); return i<0?'':t.slice(i,i+600);})()")
+    prov = pg.evaluate("(()=>{const t=document.body.textContent.replace(/\\s+/g,' '); const i=t.indexOf('Bell unlock scenario, on the planner'); return i<0?'':t.slice(i,i+600);})()")
     chk('only happen after the money leaves Bell' in prov, 'the provisional unlock must say the unlock comes after the money leaves Bell: %r' % prov[:240])
-    chk('federal rule allows a direct RLIF transfer' in prov, 'the provisional unlock must point at the public rule')
+    chk('confirmed by bell' in prov.lower() and 'RLIF' in prov, 'the provisional unlock must say the route is confirmed in writing by Bell')
 
     # --- A plan with Bell money: the results panel carries the same dated rules row ---
     pg.evaluate("showStep(2)")
@@ -77,7 +77,7 @@ with sync_playwright() as pw:
     body = pg.evaluate("document.body.textContent.replace(/\\s+/g,' ')")
     chk('Bell rules, by phone (December 30, 2026)' in body, 'the results must show the dated Bell rules row')
     chk('50% unlock applies only after the money leaves Bell' in body, 'the results row must state the unlock order')
-    chk('A direct RLIF transfer is allowed federally' in body, 'the results row must state the public rule for direct-to-RLIF')
+    chk('confirms the transfer route in writing' in body and 'Still open' in body, 'the results row must state that Bell confirms the route in writing and name what is still open')
     chk('January 14, 2027' in body, 'the results row must name the Desjardins transfer date')
     chk('Full list in the Bell card in Step 2' in body, 'the results row must point at the Bell card')
 
