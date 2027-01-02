@@ -67,6 +67,11 @@ def main():
         for age, want in ((65, 1 / 26), (72, 0.0528)):
             got = rr[age]['rrsp'] / rr[age - 1]['endRrsp'] if rr[age - 1]['endRrsp'] else 0
             if abs(got - want) > 0.0002: bad.append('case 4: minimum at %d is %.4f%%, CRA says %.4f%%' % (age, got * 100, want * 100))
+        # 5. The Step 2 RLIF card carries the small-balance rule and the sources line (2027-01-02).
+        card = pg.evaluate("()=>{const e=document.getElementById('rlifCard'); return e? e.textContent.replace(/\\s+/g,' ') : '';}")
+        for need in ('$37,300', '2026 YMPE', '$74,600', 'unlocked as cash', 'separate option from the one-time 50%',
+                     'Not advice', 'confirm', 'osfi-bsif.gc.ca', 'Pension Members'):
+            if need not in card: bad.append('case 5: the RLIF card is missing %r: %s' % (need, card[:200]))
         br.close()
     for b in bad: print('FAIL', b)
     print('OK: LIF unlock-year minimum, federal LIF maximum age and CRA minimum age' if not bad else 'FAIL: %d problem(s)' % len(bad))
