@@ -1,4 +1,4 @@
-[index.html lines 3695-4022; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 3702-4010; generated piece: copy FIND text from here; the change file names index.html]
         function accountList(s) {
             const o = s.owner || 'You', id = k => k + ':' + String(o).toLowerCase().replace(/[^a-z0-9]+/g, '-');
             const A = [];
@@ -223,11 +223,78 @@
     }
     ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
     document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    // ---- Date of birth (2027-01-01): Step 1 asks for the date, and the age every rule uses is worked out from it.
+    // The age stays a field with the same id, so the engine, the cards and the tests that read currentAge are untouched.
+    function isoToday() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function ageOnDate(birthIso, todayIso) {
+        if (!birthIso) return null;
+        const b = String(birthIso).split('-').map(Number), t = String(todayIso || isoToday()).split('-').map(Number);
+        if (b.length < 3 || !b[0]) return null;
+        let a = t[0] - b[0];
+        if (t[1] < b[1] || (t[1] === b[1] && t[2] < b[2])) a--;   // the birthday is the day the age goes up
+        return a >= 0 ? a : null;
+    }
+    function dateForAge(age, todayIso) {
+        const t = String(todayIso || isoToday()).split('-').map(Number);
+        const y = t[0] - Math.round(age || 0);
+        return y + '-' + String(t[1]).padStart(2, '0') + '-' + String(t[2]).padStart(2, '0');
+    }
+    function birthParts(p) {
+        // {y, m, d} from the saved date; an age-only plan (saved before this change) gets the same date worked out.
+        const iso = (p && p.birthDate) || ((p && p.currentAge) ? dateForAge(p.currentAge) : '');
+        const parts = String(iso).split('-').map(Number);
+        if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+        return { y: parts[0], m: parts[1], d: parts[2] };
+    }
+    function ageFromBirthDate(hideNote) {
+        const el = document.getElementById('birthDate');
+        const a = ageOnDate(el && el.value);
+        const inp = document.getElementById('currentAge');
+        if (a !== null && inp) {
+            inp.value = a;
+            if (typeof syncUnlockMin === 'function') syncUnlockMin(true);   // the same refresh typing an age did
+        }
+        if (hideNote === true) { const n = document.getElementById('birthDateNote'); if (n) n.style.display = 'none'; }
+        return a;
+    }
+    function ageToBirthDate() {
+        // Typing an age still works: the date becomes the one that gives that age today, and the note goes away.
+        const el = document.getElementById('birthDate');
+        const a = parseFloat((document.getElementById('currentAge') || {}).value);
+        if (!el || isNaN(a) || a < 0) return;
+        el.value = dateForAge(a);
+        const n = document.getElementById('birthDateNote');
+        if (n) n.style.display = 'none';
+    }
+    document.addEventListener('change', e => { if (e.target && e.target.id === 'currentAge') ageToBirthDate(); });
+    function initBirthDate() {
+        const el = document.getElementById('birthDate');
+        if (!el) return;
+        el.max = isoToday();
+        if (el.value) ageFromBirthDate(false);
+    }
+    document.addEventListener('DOMContentLoaded', () => setTimeout(initBirthDate, 0));
+
     function populateFormRaw(p) {
         setTimeout(markAllTouched, 0); setTimeout(syncUnlockMin, 0);
         document.getElementById('profileName').value = p.name || '';
         document.getElementById('calcMode').value = p.calcMode || 'single';
         document.getElementById('currentAge').value = p.currentAge ?? 55;
+        const bdEl = document.getElementById('birthDate');
+        if (bdEl) {
+            const migrated = !p.birthDate && p.currentAge !== undefined && p.currentAge !== null;
+            bdEl.value = p.birthDate || '';
+            bdEl.max = isoToday();
+            if (p.birthDate) {
+                const ageNow = ageOnDate(p.birthDate);
+                if (ageNow !== null) document.getElementById('currentAge').value = ageNow;
+            }
+            const bn = document.getElementById('birthDateNote');
+            if (bn) bn.style.display = migrated ? 'block' : 'none';
+        }
         document.getElementById('targetAge').value = p.targetAge ?? 65;
         document.getElementById('alreadyRetired').checked = !!p.alreadyRetired;
         toggleAlreadyRetired();
@@ -241,89 +308,3 @@
         document.getElementById('careCostAnnual').value = p.careCostAnnual > 0 ? p.careCostAnnual : '';
         oiLoad(p);
         hsLoad(p);
-
-        document.getElementById('currentRrsp').value = p.currentRrsp ?? 250000;
-        document.getElementById('contribRrsp').value = p.contribRrsp ?? 5000;
-        document.getElementById('rrifAlready').checked = p.rrifAlready === 'on';
-        rrifRowsLoad(p);
-        { const rc = document.getElementById('rrifRecommend'); if (rc) rc.checked = p.rrifRecommend !== 'off'; const rp = document.getElementById('rrifStrategyPick'); if (rp) rp.value = p.rrifStrategyPick || ''; }
-        document.getElementById('rrifSpouseAge').checked = p.rrifSpouseAge === 'on';
-        document.getElementById('rrifOpenBal').value = (p.rrifOpenBal === null || p.rrifOpenBal === undefined) ? '' : p.rrifOpenBal;
-        document.getElementById('rrifOpenYear').value = p.rrifOpenYear || '';
-        document.getElementById('workIncomeAmt').value = (p.workIncomeAmt === null || p.workIncomeAmt === undefined) ? '' : p.workIncomeAmt;
-        document.getElementById('lifOpenAge').value = p.lifOpenAge || '';
-        // The destination is the planner's own choice now, so there is no field to restore; a named one in the profile still wins.
-        // Only a destination the planner would not have chosen itself counts as the user's own: a saved copy of the
-        // planner's value must not look like a choice, or it would switch its own conversion recommendation off.
-        EXPLICIT_RLIF_DEST = (ACCT_RULES.routeDest(p.rlifDest) && p.rlifDest !== bellDestVal()) ? p.rlifDest : '';
-        document.getElementById('rlifSrc').value = p.rlifSrc || '';
-        document.getElementById('rlifOpenBal').value = (p.rlifOpenBal === null || p.rlifOpenBal === undefined) ? '' : p.rlifOpenBal;
-        document.getElementById('rlifOpenYear').value = (p.rlifOpenYear === null || p.rlifOpenYear === undefined) ? '' : p.rlifOpenYear;
-        document.getElementById('rlifPriorUnlock').checked = p.rlifPriorUnlock === 'on';
-        document.getElementById('rlifHasSpouse').value = p.rlifHasSpouse || '';
-        document.getElementById('rlifSpouseAttest').checked = p.rlifSpouseAttest === 'yes';
-        setDateField('rlifDepositDate', p.rlifDepositDate);
-        setDateField('rlifUnlockDate', p.rlifUnlockDate);
-        RLIF_CARRIED.bellExitConfirmed = p.bellExitConfirmed || '';
-        RLIF_CARRIED.bellExitDate = p.bellExitDate || '';
-        RLIF_CARRIED.rlifDepositDate = p.rlifDepositDate || '';
-        RLIF_CARRIED.rlifUnlockDate = p.rlifUnlockDate || '';
-        // The move-out and its destination are the planner's assumption now, not a field: nothing to restore here.
-        try { bellMoveOutUi(); } catch (e) { /* the card is still loading */ }
-        setDateField('bellExitDate', p.bellExitDate);
-        ['Rrif', 'Lif', 'Rlif', 'Extra'].forEach(k => { document.getElementById('cmpOpt' + k).checked = p['cmpOpt' + k] === 'on'; });
-        rrifUi();
-        document.getElementById('currentTfsa').value = p.currentTfsa ?? 70000;
-        document.getElementById('contribTfsa').value = p.contribTfsa ?? 7000;
-        document.getElementById('liraJurisdiction').value = p.liraJurisdiction ?? 'federal';
-        document.getElementById('liraBalance').value = p.liraBalance ?? 0;
-        document.getElementById('lifHeldBal').value = (p.lifHeldBal === null || p.lifHeldBal === undefined || p.lifHeldBal === 0) ? '' : p.lifHeldBal;
-        document.getElementById('lifHeldYear').value = (p.lifHeldYear === null || p.lifHeldYear === undefined) ? '' : p.lifHeldYear;
-        document.getElementById('bellIncomeElection').checked = p.bellIncomeElection === 'on';
-        document.getElementById('bellKeepPension').checked = p.bellKeepPension === 'on';
-        document.getElementById('bellProvDest').value = p.bellProvDest || '';
-        bellIllusUi();
-        document.getElementById('contribLira').value = p.contribLira ?? 0;
-        document.getElementById('bellDcBalance').value = p.bellDcBalance ?? 0;
-        try { rlifCardReachable(); } catch (e) { /* the card is still loading */ }
-        document.getElementById('contribBellDc').value = p.contribBellDc ?? 0;
-        document.getElementById('lifMaxPct').value = p.lifMaxPct ?? '';
-        document.getElementById('rlifUnlockEnabled').checked = p.rlifUnlockEnabled ?? false;
-        document.getElementById('rlifUnlockAge').value = p.rlifUnlockAgeEntered ?? p.rlifUnlockAge ?? 65;
-        document.getElementById('rlifUnlockPct').value = p.rlifUnlockPct ?? 50;
-        document.getElementById('ftqBalance').value = p.ftqBalance ?? 0;
-        document.getElementById('contribFtq').value = p.contribFtq ?? 0;
-        document.getElementById('fondBalance').value = p.fondBalance ?? 0;
-        document.getElementById('contribFond').value = p.contribFond ?? 0;
-        document.getElementById('dpspBalance').value = p.dpspBalance ?? 0;
-        document.getElementById('contribDpsp').value = p.contribDpsp ?? 0;
-        document.getElementById('fhsaBalance').value = p.fhsaBalance ?? 0;
-        document.getElementById('contribFhsa').value = p.contribFhsa ?? 0;
-        document.getElementById('crcdBalance').value = p.crcdBalance ?? 0;
-        document.getElementById('contribCrcd').value = p.contribCrcd ?? 0;
-        document.getElementById('prppBalance').value = p.prppBalance ?? 0;
-        document.getElementById('contribPrpp').value = p.contribPrpp ?? 0;
-        document.getElementById('vrspLocked').value = p.vrspLocked ?? 0;
-        document.getElementById('vrspUnlocked').value = p.vrspUnlocked ?? 0;
-        document.getElementById('contribVrsp').value = p.contribVrsp ?? 0;
-        document.getElementById('currentNonReg').value = p.currentNonReg ?? 40000;
-        document.getElementById('contribNonReg').value = p.contribNonReg ?? 0;
-        document.getElementById('nonRegCapitalGainsPct').value = p.nonRegCapitalGainsPct ?? 40;
-        document.getElementById('nonRegYieldPct').value = p.nonRegYieldPct ?? 2;
-        document.getElementById('taxFundingOrder').value = p.taxFundingOrder || 'nonreg';
-        document.getElementById('livesAlone').value = p.livesAlone || 'yes';
-        document.getElementById('tfsaMaxMode').value = p.tfsaMaxMode || 'off';
-        document.getElementById('tfsaClawbackGuard').value = p.tfsaClawbackGuard || 'on';
-        document.getElementById('tfsaSkipLossYears').value = p.tfsaSkipLossYears || 'off';
-        document.getElementById('tfsaRoomNow').value = p.tfsaRoomNow ?? 0;
-        document.getElementById('cgMethod').value = p.cgMethod || 'fixed';
-        document.getElementById('inflationMode').value = p.inflationMode || 'none';
-        document.getElementById('inflationPct').value = p.inflationPct ?? 2.5;
-        document.getElementById('returnBasis').value = p.returnBasis || 'nominal';
-        document.getElementById('showRealDollars').value = p.showRealDollars ? 'today' : 'future';
-        document.getElementById('rregopIndexPct').value = p.rregopIndexPct ?? 50;
-        toggleInflationFields();
-        setTimeout(updateEventFutureHints, 0);
-        document.getElementById('extraRegAmt').value = p.extraRegAmt ?? 0;
-        document.getElementById('extraRegStartAge').value = p.extraRegStartAge || '';
-        document.getElementById('extraRegEndAge').value = p.extraRegEndAge || '';

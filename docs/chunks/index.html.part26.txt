@@ -1,4 +1,73 @@
-[index.html lines 7632-7852; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7638-7898; generated piece: copy FIND text from here; the change file names index.html]
+
+    // ---- Account moves: Setup list, timeline and its CSV (rules come from ACCT_RULES; this part only draws) ----
+    // Bell funds the way the simulation sees them: growAsset(bellDcBalance, contribBellDc, yearsToRet, ...) is positive when the balance is
+    // positive OR annual contributions will run for at least one working year. A separate LIRA (liraBalance) is never counted here.
+    function bellHasFunds(p) {
+        return (p.bellDcBalance || 0) > 0 || ((p.contribBellDc || 0) > 0 && Math.max(0, p.targetAge - p.currentAge) > 0);
+    }
+    function movesInput(p) {
+        const fedLira = (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec');
+        return {
+            hasRrsp: p.currentRrsp > 0, quebecLira: p.liraBalance > 0 && p.liraJurisdiction === 'quebec', federalLocked: fedLira || bellHasFunds(p),
+            rlif: { jurisdiction: 'federal', ageReached: Math.max(55, p.rlifUnlockAge || 65), used: false, pct: p.rlifUnlockPct, hasSpouse: p.rlifHasSpouse, spouseAttest: p.rlifSpouseAttest, depositDate: p.rlifDepositDate, unlockDate: p.rlifUnlockDate },
+            bell: bellHasFunds(p) ? { balance: p.bellDcBalance || 0, funded: true, confirmed: p.bellExitConfirmed, exitDate: p.bellExitDate, dest: 'lif' } : null,
+            route: routeInputOf(p)
+        };
+    }
+    // The route's inputs, the same for Setup, the simulation and the strategy table. rrspExists/rrifExists are true only if that account exists when the plan starts
+    // or a planned RRSP-to-RRIF transfer opens the RRIF at or before the unlock age. The simulation re-checks both on the actual transfer date.
+    // The planner decides the Bell exit and the RLIF dates itself (2026-12-30, Robert's ruling): the exit is January of the
+    // first modelled year, never before the calendar year he turns 55; the first deposit into its own federal RLIF follows a
+    // month later and the one-time 50% unlock a month after that, inside the federal 60-day window. The spouse answer comes
+    // from the household setup instead of a question, and the consent note stays in the why.
+    // The Bell card holds facts only. Until Bell's written rules arrive, the planner assumes the pension moves out at the time
+    // it judges best, inside the federal timing rules, and it picks the destination itself. Nothing on the card asks him to choose.
+    function bellMoveOutOn() { const b = parseFloat((document.getElementById('bellDcBalance') || {}).value) || 0; return b > 0; }
+    // The planner picks the destination from what it knows: an RRSP he already holds if there is one, otherwise a new one.
+    function bellDestVal() {
+        const rrsp = parseFloat((document.getElementById('currentRrsp') || {}).value) || 0;
+        return rrsp > 0 ? 'rrsp:existing' : 'rrsp:new';
+    }
+    // A destination named in a profile (an older saved plan, or a route driven from the optional card) still wins over the
+    // planner's own choice; only a blank or legacy pooled value is replaced by it.
+    let EXPLICIT_RLIF_DEST = '';
+    function bellMoveOutUi() {
+        try { bellIllusUi(); } catch (e) { /* the form is still loading */ }
+    }
+
+    function bellRouteProposal(p) {
+        const curY = new Date().getFullYear();
+        const cur = Math.max(0, p.currentAge || 0), ret = Math.max(cur, p.targetAge || cur);
+        const firstYr = curY + Math.round(ret - cur), y55 = curY + Math.round(55 - cur);
+        const planned = Math.round(Number(p.bellPlannedExitYear) || 0);   // optional: the year he plans to leave Bell
+        const today = new Date(), nowMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+        let yr = Math.max(firstYr, y55, planned > 0 ? Math.max(planned, y55) : 0);
+        // never propose a date that has already passed: if this year's unlock date is gone, the plan starts next year
+        while (Date.UTC(yr, 2, 15) < nowMs) yr += 1;
+        const ageAt = Math.round(cur + (yr - curY));
+        const pad = n => (n < 10 ? '0' + n : '' + n), dt = (m, d) => yr + '-' + pad(m) + '-' + pad(d);
+        const spouse = (p.calcMode === 'couple' || p.hhSpouse) ? 'yes' : 'no';
+        return {
+            year: yr, age: ageAt, spouse: spouse,
+            exit: dt(1, 15), deposit: dt(2, 15), unlock: dt(3, 15),
+            why: 'Proposed by the planner: leave Bell in ' + yr + ' (age ' + ageAt + '), the money moves into its own federal RLIF on ' + dt(2, 15) +
+                 ', and the one-time 50% unlock follows on ' + dt(3, 15) + ', inside the 60-day window. The earliest this is allowed is the calendar year you turn 55' +
+                 (yr === y55 && firstYr < y55 ? ', and your retirement year comes first, so the transfer waits for 55' : '') + '.' +
+                 (spouse === 'yes' ? ' Your spouse or partner\'s signed consent attestation is required before the unlock.' : '')
+        };
+    }
+    // A date entered before this change is kept and still wins, but there is no box for it any more: the planner proposes the dates itself.
+    const RLIF_CARRIED = { bellExitConfirmed: '', bellExitDate: '', rlifDepositDate: '', rlifUnlockDate: '' };
+    function routeInputOf(p, over) {
+        const q = Object.assign({}, p, over || {}), fedLira = (q.liraBalance > 0 && q.liraJurisdiction !== 'quebec');
+        const rrifBal = q.rrifAlready === 'on' ? ((q.rrifOpenBal === null || q.rrifOpenBal === undefined) ? Math.max(0, q.currentRrsp) : Math.min(Math.max(0, q.currentRrsp), Math.max(0, q.rrifOpenBal))) : 0;
+        const bellProp = (q.rlifSrc === 'bell' && bellHasFunds(q)) ? bellRouteProposal(q) : null;
+        const blankV = v => String(v === undefined || v === null ? '' : v).trim() === '';
+        const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
+        // 2027-01-01 (Robert's ruling): a date he entered wins, and the date the planner fills in follows it instead of the calendar.
+        // With an unlock date entered and no deposit date, the first deposit is set 45 days before the unlock, inside the 60-day window,
+        // rather than on the proposal's February date, which can sit a year earlier and block the route as outside the window.
         const filledDeposit = (bellProp && !blankV(q.rlifUnlockDate) && blankV(q.rlifDepositDate)) ? (function (iso) {
             const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || '')); if (!m) return '';
             const t = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]) - 45 * 86400000), pad = n => (n < 10 ? '0' + n : '' + n);
@@ -191,32 +260,3 @@
                 'TFSA surplus reinvestment limited to contribution room: starts at 0, +$7,000 per year (flat, today\'s dollars) + prior-year TFSA withdrawals; excess goes to the non-registered account.',
                 'Growth uses the chosen return model (flat/custom/Monte Carlo). With inflation OFF everything is in today\'s dollars and returns are effectively real; with inflation ON returns are nominal (unless inputs.returnBasis is real) and all amounts are in future dollars. Non-registered account: inputs.nonRegYieldPct of the January 1 balance is taxed every year as ordinary income (nonRegYieldIncome), plus the taxable part (nonRegCapitalGainsPct x 50%) of whatever is withdrawn.',
                 'Estate: at the end of the plan RRSP/RRIF + LIF and locked-in RRSP + RLIF + FTQ balances plus the taxable part of non-registered gains (nonRegCapitalGainsPct x 50% of the balance) are treated as income at death, stacked on the final year\'s regular income per person and taxed with the same federal/Quebec brackets and credits (and any OAS clawback). TFSA is tax-free. Spousal rollover, probate and estate fees are not modeled.',
-                'Inflation (when inputs.inflationMode is not none): all amounts in scheduleRows are in FUTURE (nominal) dollars. Spending (inputs.spendAmount, life events, extra withdrawals) is entered in today\'s dollars and multiplied by inflationIndex (compounded from inputs.currentAge). QPP/OAS are indexed fully; spouse RREGOP starts at its retirement-year price level then grows by inputs.rregopIndexPct of inflation. Tax brackets, BPAs, age/pension credits, Quebec credits and the OAS clawback threshold are indexed by inflationIndex; NOT indexed: the $2,000 federal pension amount and the withholding-tax dollar thresholds. TFSA room = $7,000 x index rounded to $500. Contributions before retirement stay as entered (not indexed). Returns are treated as nominal unless inputs.returnBasis is real, in which case they are converted: (1+real)(1+inflation)-1.',
-                'Monte Carlo volatility: if mcVolSource is "portfolio", the standard deviation is fixed at the value measured from the price history of the funds held today (blended at today\'s weights; mcVolBasis "recent" = latest 60 months, "long" = longest available up to 120). portfolioStats records the window, coverage and the calendar-year returns behind it. Otherwise it is the number entered. If mcRepeatable is true the random draws use a fixed seed, so identical inputs give identical results.',
-                'Withdrawal purposes (scheduleRows[].purposes): attribution only — it relabels amounts the model already decided and changes no draw, tax or balance. Each account\'s withdrawal is split into the piece drawn for (a) spending after QPP/OAS/pensions = income, (b) a life event (TFSA first, then non-registered, then the registered share) = event, (c) extra cash beyond spending = first the tax bill (pension income above everyday spending, then the after-tax gap-fill draws from non-registered/TFSA, then forced RRIF/LIF minimums, then planned melt-down, then TFSA top-ups) = tax, and (d) what is left after tax = transfer. income+event+tax+transfer equals that account\'s draw each year, and transfer equals the surplus the model reinvested. A gap-fill draw larger than the tax is counted as income (an account ran short). RLIF unlock (purposes.rlifUnlock) moves money inside the registered plan and is not part of any withdrawal. Amounts are rounded to cents here, so a split can differ from its draw by up to 2 cents.',
-                'If returnModel is montecarlo, the table is ONE random trial (not reproducible); the per-year "rate" field shows the return that trial used.'
-            ],
-            results: {
-                depletionAge: run.depletionAge,
-                totalTaxesPaid: r2(run.totalTaxesPaid),
-                totalOasClawback: r2(run.totalClawback),
-                totalWithholdingTax: r2(run.totalWithholdingTax),
-                finalPortfolio: r2(run.finalPortfolio),
-                totalTaxesPaidTodaysDollars: r2(run.totalTaxesPaidToday),
-                estateAtDeath: { afterTaxEstateTodaysDollars: r2(run.taxAtDeath.afterTaxEstateToday), age: run.taxAtDeath.age, registeredBalances: r2(run.taxAtDeath.registeredBalances), nonRegGainIncluded: r2(run.taxAtDeath.nonRegGainIncluded), deemedIncome: r2(run.taxAtDeath.deemedIncome), taxAtDeath: r2(run.taxAtDeath.taxAtDeath), effectiveRate: Math.round(run.taxAtDeath.effectiveRate * 10000) / 10000, afterTaxEstate: r2(run.taxAtDeath.afterTaxEstate) },
-                rlifTransfer: { done: !!run.rlifTransferDone && run.rlifTransferAmount > 0.5, age: run.rlifTransferAge, amount: r2(run.rlifTransferAmount), notModelledNoTransfer: !!run.legacyNoTransfer },
-                eventLog: run.eventLog,
-                monteCarlo: meta.monteCarlo ? Object.assign({}, meta.monteCarlo, { portfolioPercentilesTodaysDollars: { p10: r2(meta.monteCarlo.p10Portfolio / run.taxAtDeath.inflationIndexAtEnd), p50: r2(meta.monteCarlo.p50Portfolio / run.taxAtDeath.inflationIndexAtEnd), p90: r2(meta.monteCarlo.p90Portfolio / run.taxAtDeath.inflationIndexAtEnd) } }) : null
-            },
-            columnGuide: {
-                rate: 'Post-retirement return used that year (decimal)',
-                rrspDraw: 'RRSP and RRIF withdrawals together', simRrsp: 'RRSP and RRIF year-end balances together', rrspOnlyDraw: 'RRSP withdrawal (plain RRSP, withheld in full, never pension income)', simRrspOnly: 'RRSP year-end balance', rrifDraw: 'RRIF withdrawal (minimum is free of withholding; pension income from 65)', simRrifPart: 'RRIF year-end balance', rrifConvThisYear: 'Moved from RRSP to RRIF this year (no tax)', whtRrsp: 'Withholding on RRSP withdrawals', whtRrif: 'Withholding on RRIF withdrawals above the minimum', pensionCredFed: 'Federal pension income credit this year', pensionCredMissed: 'Federal credit lost because RRSP money is not pension income',
-                liraDraw: 'Locked-in withdrawal', simLira: 'Locked-in year-end balance',
-                nonRegDraw: 'Non-registered withdrawal', simNonReg: 'Non-registered year-end balance',
-                ftqDraw: 'FTQ withdrawal', simFtq: 'FTQ year-end balance',
-                tfsaDraw: 'TFSA withdrawal', simTfsa: 'TFSA year-end balance',
-                purposes: 'Per account: that year\'s withdrawal split into income / event / tax / transfer (adds to the draw), with tags; plus eventNames, rlifUnlock (not a withdrawal), reinvestToTfsa and reinvestToNonReg',
-                rlifTransferThisYear: 'Amount moved from the locked-in RRSP or LIF into the unlocked RLIF pool', rlifUnlockedDraw: 'Unlocked RLIF withdrawal', simRlifUnlocked: 'Unlocked RLIF year-end balance',
-                qppInc: 'QPP income', oasIncGross: 'OAS before clawback', oasIncNet: 'OAS after clawback', otherInc: 'Other income you entered (work, rental, business), before tax', clawback: 'OAS clawback',
-                taxPaid: 'Estimated combined federal+Quebec tax', withholdingTax: 'Withholding at source (information only, inside taxPaid)',
-                actualNetTakeHome: 'Net spendable cash that year', reinvested: 'Surplus reinvested', targetSpend: 'Spending target that year, in that year\'s dollars', inflationIndex: 'Price level vs today (1.00 = today)', extraRegWithdrawal: 'Extra RRSP/LIF withdrawal beyond spending needs (estate melt-down), already included in the draw fields above', nonRegYieldIncome: 'Taxable income thrown off by the non-registered account that year', eventTotalThisYear: 'Life-event lump sum that year, in that year\'s dollars', tfsaContribution: 'Money put into the TFSA that year', tfsaSkippedLossYear: 'True if the TFSA contribution was skipped because that year\'s return was zero or negative', tfsaAnnualLimit: 'Estimated new TFSA room that year', tfsaRoomLeft: 'Unused TFSA room after this year\'s contribution', nonRegGainFraction: 'Share of the non-registered balance that was unrealized gain at the start of the year', nonRegCostBase: 'Non-registered cost base (ACB) at year end', eventDetailsThisYear: 'Each event that year: amount in today\'s dollars and in that year\'s dollars'

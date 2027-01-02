@@ -1,4 +1,91 @@
-[index.html lines 6283-6571; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 6271-6560; generated piece: copy FIND text from here; the change file names index.html]
+                const otherEligible = (p.liraJurisdiction === 'quebec') ? 0 : otherLocked;
+                // p.rlifSource ('bell' | 'lira') limits the unlock to one source; blank = both (earlier plans). Only the strategy comparison sets it.
+                const srcBell = 0, srcOther = p.rlifSource === 'bell' ? 0 : 1;
+                const transferAmt = (simBell * srcBell + otherEligible * srcOther) * pct;
+                ul = { bB: simBell, oB: otherLocked, fB: simBell * pct * srcBell, fO: otherEligible * pct * srcOther, elig: (p.liraJurisdiction === 'quebec') ? 0 : 1 };
+                simBell -= simBell * pct * srcBell;
+                simLira -= transferAmt;
+                // Where the unlocked money lands. 'pool' (default, how earlier plans worked) = its own new RRIF-type account.
+                // 'rrsp' = into the plain RRSP. 'rrif' = into the RRIF you already have (it does not restart that RRIF's minimum clock
+                // and does not change this year's minimum); with no RRIF open yet it opens one this year (no minimum this year).
+                if (p.rlifDest === 'rrsp') { simRrsp += transferAmt; rlifToRrsp = transferAmt; }
+                else if (p.rlifDest === 'rrif') { simRrsp += transferAmt; simRrifPart += transferAmt; rlifToRrif = transferAmt; if (!rrifExistsSim) rrifOpenedThisYear = true; rrifExistsSim = true; }
+                else simRlifUnlocked += transferAmt;
+                {   // the same transfer record, for an older plan (destination not named): each source gives its share straight to the legacy destination
+                    const lid = p.rlifDest === 'rrsp' ? 'rrsp' : (p.rlifDest === 'rrif' ? 'rrif' : 'legacy');
+                    const bse = { year: calYearSim, age: currentAgeSim, owner: acctOwner, priceLevel: idxY, to: lid, direct: true, legacy: true, kind: 'legacy-unlock' };
+                    if (ul.fB > 0) yearXfers.push(Object.assign({ from: 'bell', amount: ul.fB, out: ul.fB, inn: ul.fB }, bse));
+                    if (ul.fO > 0) yearXfers.push(Object.assign({ from: 'lira', amount: ul.fO, out: ul.fO, inn: ul.fO }, bse));
+                }
+                rlifTransferThisYear = transferAmt;
+                rlifTransferAmount = transferAmt;
+                rlifTransferAge = currentAgeSim;
+                // Success is a positive transfer record. A pooled setting that moved nothing is Not modelled: no completed age and no $0 completion.
+                if (transferAmt > 0.5) rlifTransferDone = true;
+                else if (!legacyNoTransfer) { legacyNoTransfer = { year: calYearSim, age: currentAgeSim }; rlifTransferAmount = 0; rlifTransferAge = null; }
+            }
+
+            let yearRate = p.returnPost / 100;
+            if (p.returnModel === 'montecarlo') {
+                yearRate = randomNormal(p.mcAvgReturn / 100, p.mcVolatility / 100);
+            } else if (p.returnModel === 'custom') {
+                if (p.customSeqType === 'bear_early') {
+                    if (yr === 0) yearRate = -0.10;
+                    else if (yr === 1) yearRate = -0.05;
+                    else if (yr === 2) yearRate = 0.02;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'bear_severe') {
+                    if (yr === 0) yearRate = -0.20;
+                    else if (yr === 1) yearRate = -0.10;
+                    else if (yr === 2) yearRate = 0.0;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'bull_early') {
+                    if (yr === 0 || yr === 1) yearRate = 0.12;
+                    else if (yr === 2 || yr === 3) yearRate = 0.08;
+                    else yearRate = p.customFallbackReturn / 100;
+                } else if (p.customSeqType === 'stagnant') {
+                    yearRate = yr < 10 ? 0.015 : p.customFallbackReturn / 100;
+                } else {
+                    yearRate = p.customFallbackReturn / 100;
+                }
+            }
+
+            yearReturns.push({ age: currentAgeSim, r: yearRate });
+            lastYearLossSim = yearRate < 0;
+            if (realBasis) yearRate = (1 + yearRate) * (1 + infY) - 1;
+
+            let qppInc = pensionAmt(p.qppMonthlyAmt, qppAge, currentAgeSim) * idxY;
+            let oasIncGross = oasAmt(p.oasMonthlyAmt, oasAge, currentAgeSim) * idxY;
+            if (p.calcMode === 'couple') {
+                qppInc += pensionAmt(p.spouseQppMonthlyAmt, p.spouseQppStartAge, spouseAgeSim) * idxY;
+                oasIncGross += oasAmt(p.spouseOasMonthlyAmt, p.spouseOasStartAge, spouseAgeSim) * idxY;
+            }
+
+            // Household mode: from the first death, the survivor also gets the QPP survivor pension (hhRollover sets govSurv, in today's dollars).
+            if (p.hhSurv && p.hhSurv.govSurv && yr >= p.hhSurv.yr) qppInc += p.hhSurv.govSurv * idxY;
+
+            // Household mode: from the first death, the survivor also receives the survivor share of the deceased's
+            // public-sector pension (Retraite Quebec: 50% of the pension the member would have received, for life, on a
+            // death at 55 or later while she was eligible). The share is set on her card; at 0 nothing is added, which
+            // is what this planner showed before. Her plan indexes only part of inflation, so the payment grows at that
+            // same share of inflation from the death year on (2026-12-30).
+            if (p.hhSurv && p.hhSurv.pensionSurv && yr >= p.hhSurv.yr) {
+                const iSurv = p.hhSurv.pensionIdx || p.hhSurv.idx || 1, grown = Math.max(1, idxY / iSurv);
+                annualRregop += p.hhSurv.pensionSurv * iSurv * Math.pow(grown, (p.hhSurv.pensionIdxPct ?? 50) / 100);
+            }
+
+            // Other income the user expects (work, rental, business): taxed as ordinary income, not pension income.
+            let otherIncY = 0;
+            if (p.otherIncOn) {
+                const oiBase = p.otherIncListOn ? (parseFloat((p.otherIncList || {})[Math.floor(currentAgeSim)]) || 0) : (parseFloat(p.otherIncAmt) || 0);
+                otherIncY = Math.max(0, oiBase) * (p.otherIncBasis === 'year' ? 1 : idxY);
+            }
+            // His own defined-benefit pension (2026-12-30): a set amount for life from the age the card names, cut by
+            // the early-retirement reduction the card names, keeping up with the share of inflation the card names.
+            // At 0 nothing is added, so every plan already entered shows exactly what it showed before.
+            let ownDbInc = 0;
+            if (p.ownDbAmount > 0) {
                 const dbAge = (p.ownDbStartMode === 'age') ? (parseFloat(p.ownDbStartAge) || p.targetAge) : p.targetAge;
                 if (currentAgeSim >= dbAge) {
                     ownDbInc = p.ownDbAmount * (1 - ((parseFloat(p.ownDbReductionPct) || 0) / 100));
@@ -202,89 +289,3 @@
             let taxableNonRegGenerated = nonRegDraw * cgRatio;
             let remainingTaxableNeeded3 = Math.max(0, remainingTaxableNeeded2 - (nonRegDraw - eventNonRegDraw));
             let ftqDraw = Math.min(simFtq, remainingTaxableNeeded3);
-
-            // Withholding tax: computed per account on the portion above that
-            // account's own minimum (RRSP/RLIF-unlocked/LIRA-LIF), and on the
-            // full amount for FTQ (which has no RRIF-style minimum). This is
-            // informational cash-flow timing only — it's already inside
-            // taxPaid below via the real tax engine, not an extra cost.
-            // The RRIF/LIF minimum is only exempt once a RRIF/LIF actually
-            // exists and has a mandatory minimum (conversion by age 71).
-            // Before that, every dollar of a lump-sum registered withdrawal
-            // is withheld on its GROSS amount — no minimum is subtracted.
-            // RRSP: minimum only exists once converted to a RRIF (by 71).
-            // LIRA/LIF: the declared jurisdiction sets the earliest age a
-            // LIF can be opened (Quebec = Retraite Québec rules; federal =
-            // PBSA/OSFI). Both are 55 today. From that age the LIF's
-            // mandatory minimum (the Income Tax Act RRIF formula, identical
-            // for both jurisdictions) is exempt from withholding; below it
-            // the draw is withheld on its gross amount. What differs by
-            // jurisdiction is the LIF MAXIMUM (Quebec uncapped from 55,
-            // federal capped per OSFI), not the withholding rule.
-            // The minimum is exempt wherever it exists: forcedRrsp is only the converted (RRIF) part, so a plain RRSP
-            // is withheld on every dollar, and a RRIF only above its minimum.
-            const whtLifMinApplies = lifOpen;
-            const rrifPartDraw = () => Math.min(simRrifPart, rrspDraw);
-            const whtNow = () => calcWithholdingTax(Math.max(0, rrspDraw - rrifPartDraw()), taxRules)
-                + calcWithholdingTax(Math.max(0, rrifPartDraw() - forcedRrsp), taxRules)
-                + calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules)
-                + calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules)
-                + calcWithholdingTax(ftqDraw, taxRules);
-            const whtParts = () => ({
-                whtRrsp: calcWithholdingTax(Math.max(0, rrspDraw - rrifPartDraw()), taxRules),
-                whtRrif: calcWithholdingTax(Math.max(0, rrifPartDraw() - forcedRrsp), taxRules),
-                whtRlif: calcWithholdingTax(Math.max(0, rlifUnlockedDraw - (!rlifTransferThisYear ? forcedRlifUnlocked : 0)), taxRules),
-                whtLira: calcWithholdingTax(Math.max(0, liraDraw - (whtLifMinApplies ? forcedLira : 0)), taxRules),
-                whtFtq: calcWithholdingTax(ftqDraw, taxRules)
-            });
-            let withholdingTax = whtNow();
-            let whtP = whtParts();
-
-            // standardTaxable is for the TAX calculation only (correctly using
-            // just the taxable gain portion of the non-reg draw, not the full
-            // cash amount).
-            // Yearly taxable income thrown off by the non-registered account (interest,
-            // dividends, distributions), taxed whether or not anything is withdrawn.
-            const nonRegYieldIncome = nonRegBalanceAtStartOfYear * ((p.nonRegYieldPct ?? 2) / 100);
-            let standardTaxable = rrspDraw + rlifUnlockedDraw + liraDraw + taxableNonRegGenerated + ftqDraw + totalPublicPens + nonRegYieldIncome;
-
-            // Pension income amount eligibility: RREGOP/RPP annuities qualify at
-            // any age; LIF and RRIF-type payments (incl. the
-            // RLIF-unlocked pool) only qualify once 65+. RRIF withdrawals (including the unlocked-via-RLIF pool,
-            // which is now a regular RRIF for tax purposes) only qualify once
-            // you're 65+ — one real trade-off of unlocking before 65.
-            // The RRSP / RRIF withdrawal is taken from the RRIF part first; only that part is pension income (direct RRSP money never is).
-            const pensionElig = () => annualRregop + (currentAgeSim >= 65 ? (Math.max(0, liraDraw - bellPart(liraDraw)) + rlifUnlockedDraw + Math.min(simRrifPart, rrspDraw)) : 0);   // Bell in-plan income is taxable but never assumed eligible for the pension credit or splitting
-            let pensionEligibleIncome = pensionElig();
-            let personCount = p.calcMode === 'couple' ? 2 : 1;
-            // Tax + OAS clawback for a given household taxable income.
-            // - Clawback is tested on each person's NET income (before the
-            //   repayment deduction), then the repayment is DEDUCTED from
-            //   taxable income (CRA line 23500 / Revenu Québec line 246).
-            // - Couple mode: income is split 50/50 between two taxpayers
-            //   (pension income splitting), each taxed on their own half
-            //   with their own age and credits; Quebec's senior credits
-            //   are tested against combined family income.
-            const splitAdj = (p.hhTaxAdj && p.hhTaxAdj[yr]) || 0;   // household pension income splitting: income moved to (+) or from (-) this person
-            const taxAndClawback = (stdTaxableRaw) => {
-                const stdTaxable = stdTaxableRaw + splitAdj;
-                const perPersonOas = oasIncGross / personCount;
-                const clawbackPerPerson = Math.max(0, Math.min(perPersonOas, (stdTaxable / personCount - taxRules.oasClawbackThreshold) * taxRules.oasClawbackRate));
-                const clawback = clawbackPerPerson * personCount;
-                const taxableAfter = Math.max(0, stdTaxable - clawback);
-                let tax;
-                if (personCount === 2) {
-                    const half = taxableAfter / 2, peHalf = pensionEligibleIncome / 2;
-                    const t1 = calculateTax(half, currentAgeSim, peHalf, taxRules, { alone: false, familyIncome: taxableAfter, famShare: 0.5 });
-                    const t2 = calculateTax(half, spouseAgeSim !== null ? spouseAgeSim : currentAgeSim, peHalf, taxRules, { alone: false, familyIncome: taxableAfter, famShare: 0.5 });
-                    tax = { fedTax: t1.fedTax + t2.fedTax, qcTax: t1.qcTax + t2.qcTax, totalTax: t1.totalTax + t2.totalTax };
-                } else {
-                    tax = calculateTax(taxableAfter, currentAgeSim, Math.max(0, pensionEligibleIncome + splitAdj), taxRules, { alone: p.livesAlone !== 'no' });
-                }
-                return { tax, clawback };
-            };
-            let tcResult = taxAndClawback(standardTaxable);
-            let taxResult = tcResult.tax;
-            let taxPaid = taxResult.totalTax;
-            let yearClawback = tcResult.clawback;
-            let oasIncNet = oasIncGross - yearClawback;

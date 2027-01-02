@@ -1,4 +1,113 @@
-[index.html lines 4741-5020; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 4706-4973; generated piece: copy FIND text from here; the change file names index.html]
+
+    function balOnChange(id) {
+        if (!balOn()) return;
+        const a = BAL_ACCTS.find(x => x.id === id);
+        if (!a) return;
+        const iso = balAsOf || balIso();
+        const actual = balVal(id);
+        const f = balForecastAt(a.key, iso);
+        if (f && (f.value > 0 || actual > 0)) {
+            BAL.log = BAL.log.filter(e => !(e.key === a.key && e.date === iso));
+            BAL.log.push({ date: iso, key: a.key, actual: Math.round(actual), forecast: Math.round(f.value), t: Math.round(f.t * 100) / 100, base: Math.round(f.base || 0) });
+            BAL.log = BAL.log.slice(-30);
+        }
+        BAL.dates[id] = iso;
+        balRender();
+        try { if (!balAsOf) saveProfileProgress(); } catch (e) { /* the date is kept with the next save */ }
+    }
+    document.addEventListener('change', function (e) { if (e.target && BAL_ACCTS.some(a => a.id === e.target.id)) balOnChange(e.target.id); });
+
+    // Called after every plan run: remember what the plan expects each balance to be, year by year from today.
+    function balRecordForecast(p, run) {
+        if (!p || p.calcMode === 'couple' || !run || !run.accum) return;
+        const n = run.accum.yearsToRet, r = run.accum.preRate, rows = [];
+        const g = (init, c, k) => Math.round(growAsset(init || 0, c || 0, k, r));
+        for (let k = 0; k <= BAL_YEARS; k++) {
+            if (k < n) { rows.push([g(p.currentRrsp, p.contribRrsp, k), g(p.currentTfsa, p.contribTfsa, k), g(p.liraBalance, p.contribLira, k), g(p.bellDcBalance, p.contribBellDc, k), g(p.currentNonReg, p.contribNonReg, k), g(p.ftqBalance, p.contribFtq, k)]); continue; }
+            const row = p.returnModel === 'montecarlo' ? null : run.scheduleRows.find(x => Math.round(x.age) === Math.round(p.currentAge) + k);
+            rows.push(row ? [Math.round((row.oRrsp || 0) + (row.oRlif || 0)), Math.round(row.oTfsa || 0), Math.max(0, Math.round((row.oLira || 0) - (row.oBell || 0))), Math.round(row.oBell || 0), Math.round(row.oNon || 0), Math.round(row.oFtq || 0)] : [null, null, null, null, null, null]);
+        }
+        BAL.fc = { savedOn: balIso(), keys: BAL_ACCTS.map(a => a.key), rows: rows, infl: p.inflationMode || 'none' };
+        balRender();
+    }
+
+    function balStatus() {
+        const today = balIso(), out = [];
+        BAL_ACCTS.forEach(a => {
+            const el = document.getElementById(a.id);
+            if (!el) return;
+            const v = balVal(a.id), d = BAL.dates[a.id] || null;
+            out.push({ id: a.id, key: a.key, label: a.label, value: v, date: d, days: d ? balDays(d, today) : null, stale: v > 0 && (!d || balDays(d, today) > BAL_STALE_DAYS) });
+        });
+        return out;
+    }
+
+    function balConfirmAll() {
+        BAL_ACCTS.forEach(a => { if (document.getElementById(a.id) && balVal(a.id) > 0) balOnChange(a.id); });
+    }
+    function balGoImport() {
+        showStep(2);
+        const b = document.getElementById('trackerImportBlock');
+        if (b) { try { setCardCollapsed(b, false); } catch (e) { /* already open */ } setTimeout(() => b.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); }
+    }
+
+    function balLatestLog() {
+        const m = {};
+        BAL.log.forEach(e => { if (!m[e.key] || e.date >= m[e.key].date) m[e.key] = e; });
+        return m;
+    }
+
+    function balDiffHtml(onlyDate) {
+        const latest = balLatestLog();
+        const list = BAL_ACCTS.map(a => latest[a.key]).filter(e => e && (!onlyDate || e.date === onlyDate));
+        if (!list.length) return '';
+        let sa = 0, sf = 0, st = 0, rows = '';
+        list.forEach(e => {
+            const a = BAL_ACCTS.find(x => x.key === e.key), diff = e.actual - e.forecast, pct = e.forecast > 0 ? diff / e.forecast * 100 : null;
+            sa += e.actual; sf += e.forecast; st += e.t;
+            rows += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(a.label) + '</span><br><span style="color:#64748b;">' + escHtml(balDateText(e.date)) + '</span></td><td style="text-align:right;">' + balMoney(e.forecast) + '</td><td style="text-align:right;">' + balMoney(e.actual) + '</td><td style="text-align:right;color:' + (diff < 0 ? '#b45309' : '#166534') + ';">' + (diff >= 0 ? '+' : '−') + balMoney(Math.abs(diff)) + (pct === null ? '' : '<br>' + (pct >= 0 ? '+' : '−') + Math.abs(pct).toFixed(1) + '%') + '</td></tr>';
+        });
+        let h = '<div style="font-weight:600;margin:10px 0 4px;">Forecast vs actual</div><table style="width:100%;border-collapse:collapse;font-size:12px;"><tr style="text-align:left;color:#64748b;"><th>Account</th><th style="text-align:right;">Plan said</th><th style="text-align:right;">Actual</th><th style="text-align:right;">Difference</th></tr>' + rows + '</table>';
+        if (sf > 0) {
+            const gap = sa / sf - 1, years = st / list.length;
+            if (Math.abs(gap) < 0.005) h += '<div style="margin-top:6px;"><span>Overall you are right on the plan.</span></div>';
+            else {
+                h += '<div style="margin-top:6px;"><span>Overall your accounts are</span> <strong><span>' + Math.abs(gap * 100).toFixed(1) + '%</span> <span>' + (gap > 0 ? 'ahead of' : 'behind') + '</span></strong> <span>the plan.</span></div>';
+                if (years >= 0.5) h += '<div style="margin-top:4px;"><span>' + (years >= 1.5 ? 'Spread over about ' + years.toFixed(1) + ' years, that is roughly' : 'Spread over about ' + years.toFixed(1) + ' year, that is roughly') + '</span> <strong><span>' + (gap > 0 ? '+' : '−') + Math.abs(gap * 100 / years).toFixed(1) + '</span> <span>points a year</span></strong> <span>compared with the return in your plan (Step 3). It is a hint, not a verdict: one year of markets is noisy.</span></div>';
+            }
+            h += '<div style="color:#64748b;margin-top:4px;"><span>The forecast assumes the savings and withdrawals in your plan, so saving more or less than planned also shows up here.</span></div>';
+            if (BAL.fc && BAL.fc.infl === 'none') h += '<div style="color:#64748b;margin-top:4px;"><span>Your plan is in today\'s dollars while real balances include inflation, so actual amounts tend to look higher.</span></div>';
+        }
+        return h;
+    }
+
+    // where = 'step2' (collapsed with a green tick when up to date, open and red when a refresh is due)
+    //       | 'results' (shown only when a refresh is due).
+    function balPanelHtml(where) {
+        if (!balOn()) return '';
+        const st = balStatus().filter(s => s.value > 0 || s.date);
+        if (!st.length) return '';
+        const stale = st.filter(s => s.stale), due = stale.length > 0;
+        if (where === 'results' && !due) return '';
+        const dated = st.filter(s => s.date).map(s => s.date).sort();
+        const next = dated.length ? balDateText(balIso(new Date(Date.parse(dated[0] + 'T12:00:00') + BAL_STALE_DAYS * 86400000))) : '';
+        const col = due ? '#b91c1c' : '#166534', border = due ? '#dc2626' : '#16a34a', bg = due ? '#fef2f2' : '#f0fdf4';
+        let head = due
+            ? '<span style="color:' + col + ';font-weight:700;"><span>⚠</span> <span>Balance check-up: time to refresh</span></span>'
+            : '<span style="color:' + col + ';font-weight:700;"><span>✓</span> <span>Balance check-up: up to date</span></span>' + (next ? ' <span style="color:' + col + ';"><span>next refresh</span> <strong>' + escHtml(next) + '</strong></span>' : '');
+        let body = '<div style="margin:6px 0 4px;"><span>Once a year, replace each balance with the real amount from your statement. The plan then shows how far it was from the forecast, so it can be adjusted.</span></div>';
+        if (due) body += '<div style="color:' + col + ';margin:4px 0;"><strong><span>Time to refresh:</span></strong> ' + stale.map(s => '<span>' + escHtml(s.label) + '</span>').join('<span>, </span>') + ' <span>' + (stale.some(s => !s.date) ? '(some have no update date yet)' : '(last updated over a year ago)') + '</span></div>';
+        body += '<table style="width:100%;border-collapse:collapse;font-size:12px;">';
+        st.forEach(s => { body += '<tr style="border-top:1px solid #e2e8f0;"><td><span>' + escHtml(s.label) + '</span></td><td style="text-align:right;">' + balMoney(s.value) + '</td><td style="text-align:right;color:' + (s.stale ? '#b91c1c' : '#64748b') + ';">' + (s.date ? escHtml(balDateText(s.date)) : '<span>no date yet</span>') + '</td></tr>'; });
+        body += '</table>';
+        body += balDiffHtml(null);
+        if (BAL.log.length && BAL.fc && BAL.fc.savedOn < BAL.log[BAL.log.length - 1].date) body += '<div style="color:#64748b;margin-top:6px;"><span>Press “Show my plan” again so the new forecast starts from these updated balances.</span></div>';
+        body += '<div style="margin-top:8px;">' + (document.getElementById('trackerImportBlock') ? '<button type="button" class="secondary" onclick="balGoImport()">Import from my ETF tracker</button> ' : '') + '<button type="button" class="secondary" onclick="balConfirmAll()">My balances above are right today</button></div>';
+        const box = 'border:1px solid ' + border + ';border-radius:8px;padding:10px 12px;background:' + bg + ';font-size:13px;margin:10px 0;';
+        if (where === 'results') return '<div style="' + box + '">' + head + body + '</div>';
+        return '<details class="bal-det" data-due="' + (due ? '1' : '0') + '" style="' + box + '"' + (due ? ' open' : '') + '><summary style="cursor:pointer;list-style-position:outside;">' + head + '</summary>' + body + '</details>';
+    }
 
     function balRender() {
         BAL_ACCTS.forEach(a => {
@@ -47,6 +156,7 @@
             name: (document.getElementById('profileName').value || '').trim(),
             calcMode: document.getElementById('calcMode').value,
             currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            birthDate: (document.getElementById('birthDate') || {}).value || '',
             alreadyRetired: document.getElementById('alreadyRetired').checked,
             targetAge: document.getElementById('alreadyRetired').checked ? (parseFloat(document.getElementById('currentAge').value) || 0) : (parseFloat(document.getElementById('targetAge').value) || 0),
             spouseAge: parseFloat(document.getElementById('spouseAge').value) || 0,
@@ -157,125 +267,3 @@
             portfolioStats: portfolioStats,
             customSeqType: document.getElementById('customSeqType').value,
             customFallbackReturn: numOr('customFallbackReturn', 4.5),
-
-            lifeExpectancy: parseFloat(document.getElementById('lifeExpectancy').value) || 0,
-            events: collectEvents(),
-            recurringEvents: collectRecurringEvents(),
-            savedStep: currentStep,
-            accountsOwned: (typeof acctPickKeys === 'function') ? acctPickKeys() : '',
-            balDates: BAL.dates, balFc: BAL.fc, balLog: BAL.log,
-            careCostAnnual: Math.max(0, parseFloat(document.getElementById('careCostAnnual').value) || 0),
-            leanOn: (document.getElementById('leanOn') && document.getElementById('leanOn').checked) ? 'on' : 'off', leanPct: leanPctNow() || 10,
-            rrifAlready: (document.getElementById('rrifAlready') && document.getElementById('rrifAlready').checked) ? 'on' : 'off',
-            rrifConvList: rrifRowsRead(),
-            rrifRecommend: (document.getElementById('rrifRecommend') && !document.getElementById('rrifRecommend').checked) ? 'off' : 'on',
-            rrifStrategyPick: (document.getElementById('rrifStrategyPick') || {}).value || '',
-            rrifSpouseAge: (document.getElementById('rrifSpouseAge') && document.getElementById('rrifSpouseAge').checked) ? 'on' : 'off',
-            // Account moves (null/blank = not entered; blanks are never turned into zeros so an unanswered question stays visible)
-            rrifOpenBal: (document.getElementById('rrifOpenBal').value === '') ? null : Math.max(0, parseFloat(document.getElementById('rrifOpenBal').value) || 0),
-            rrifOpenYear: parseInt(document.getElementById('rrifOpenYear').value, 10) || 0,
-            workIncomeAmt: (document.getElementById('workIncomeAmt').value === '') ? null : Math.max(0, parseFloat(document.getElementById('workIncomeAmt').value) || 0),
-            lifOpenAge: parseFloat(document.getElementById('lifOpenAge').value) || 0,
-            rlifDest: EXPLICIT_RLIF_DEST || bellDestVal(),
-            rlifSrc: bellMoveOutOn() ? 'bell' : (document.getElementById('rlifSrc').value || ''),
-            rlifOpenYear: (document.getElementById('rlifOpenYear').value === '') ? '' : (parseInt(document.getElementById('rlifOpenYear').value, 10) || ''),
-            rlifOpenBal: (document.getElementById('rlifOpenBal').value === '') ? 0 : Math.max(0, parseFloat(document.getElementById('rlifOpenBal').value) || 0),
-            rlifPriorUnlock: document.getElementById('rlifPriorUnlock').checked ? 'on' : '',
-            rlifHasSpouse: document.getElementById('rlifHasSpouse').value || '',
-            rlifSpouseAttest: document.getElementById('rlifSpouseAttest').checked ? 'yes' : '',
-            rlifDepositDate: RLIF_CARRIED.rlifDepositDate,
-            rlifUnlockDate: RLIF_CARRIED.rlifUnlockDate,
-            bellExitConfirmed: RLIF_CARRIED.bellExitConfirmed,
-            bellExitDate: RLIF_CARRIED.bellExitDate,
-            bellPlannedExitYear: (function () { const e = document.getElementById('bellPlannedExitYear'); return e && e.value !== '' ? (parseInt(e.value, 10) || '') : ''; })(),
-            cmpOptRrif: document.getElementById('cmpOptRrif').checked ? 'on' : '', cmpOptLif: document.getElementById('cmpOptLif').checked ? 'on' : '',
-            cmpOptRlif: document.getElementById('cmpOptRlif').checked ? 'on' : '', cmpOptExtra: document.getElementById('cmpOptExtra').checked ? 'on' : ''
-        };
-    }
-
-    function saveProfileProgress() {
-        const profile = getProfileData();
-        let allProfiles = JSON.parse(localStorage.getItem('csl_all_profiles_v2026') || '{}');
-        // A calculation refreshes the inputs but must not quietly demote a profile
-        // the user saved on purpose back to a "draft".
-        const prev = allProfiles[profile.id];
-        if (prev && prev.savedExplicitly) { profile.savedExplicitly = true; profile.explicitSavedMs = prev.explicitSavedMs; }
-        // A scenario saved on purpose changes only when you save it again: a calculation keeps the edits as a draft
-        // (so a reload does not lose them) but leaves the saved copy, its name and its results as they were.
-        if (prev && prev.savedExplicitly) {
-            profile.dirty = planSig(profile) !== planSig(prev);
-            localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
-            showSaveBadge("Draft auto-saved");
-            return;
-        }
-        localStorage.setItem('csl_retire_profile_v2026', JSON.stringify(profile));
-        allProfiles[profile.id] = profile;
-        localStorage.setItem('csl_all_profiles_v2026', JSON.stringify(allProfiles));
-        showSaveBadge("Draft auto-saved");
-    }
-
-    // ---- Save profile & results ------------------------------------------
-    // The headline figures of the last calculation, kept with the saved
-    // profile so scenarios can be compared in "Manage Saved Profiles".
-    function resultsSummary() {
-        if (!lastFinalRun) return null;
-        const mc = lastAuditMeta && lastAuditMeta.monteCarlo;
-        return {
-            savedAt: new Date().toISOString(),
-            model: lastExportProfile ? lastExportProfile.returnModel : null,
-            depletionAge: lastFinalRun.depletionAge,
-            finalPortfolio: Math.round(lastFinalRun.finalPortfolio || 0),
-            totalTaxesPaid: Math.round(lastFinalRun.totalTaxesPaid || 0),
-            taxAtDeath: Math.round((lastFinalRun.taxAtDeath && lastFinalRun.taxAtDeath.taxAtDeath) || 0),
-            mc: mc ? {
-                trials: mc.trials, successRate: mc.successRate, medianDepletionAge: mc.medianDepletionAge,
-                p10: Math.round(mc.p10Portfolio), p50: Math.round(mc.p50Portfolio), p90: Math.round(mc.p90Portfolio)
-            } : null
-        };
-    }
-    function resultsLine(r) {
-        if (!r) return '';
-        const money = n => '$' + Math.round(n).toLocaleString();
-        if (r.mc) return Math.round(r.mc.successRate * 100) + '% success (' + r.mc.trials + ' trials) · median ending ' + money(r.mc.p50);
-        return (r.depletionAge !== null && r.depletionAge !== undefined ? 'Funds run short at age ' + r.depletionAge : 'Funds last the whole plan') + ' · ending ' + money(r.finalPortfolio);
-    }
-
-    // ---- Save choice: when you are already working in a saved scenario, overwrite it or save a new one ----
-    const CUR_KEY = 'csl_retire_profile_v2026';
-    function savedScenarioLabel() {
-        try {
-            const c = JSON.parse(localStorage.getItem(CUR_KEY) || 'null'), s = c && c.id && getAllProfiles()[c.id];
-            if (s && s.savedExplicitly) return s.name || 'this scenario';
-        } catch (e) { /* treated as not working in a saved scenario */ }
-        return null;
-    }
-    window.saveDetach = function (newName) {
-        document.getElementById('profileName').value = newName;
-        const rb = document.getElementById('resultsProfileName'); if (rb) rb.value = newName;
-        try { localStorage.removeItem(CUR_KEY); } catch (e) { /* ignore */ }
-        if (window.awrResetPlan) window.awrResetPlan();
-    };
-    // Inline dialog (window.confirm is unreliable on iPhone). cb(mode, newName): mode is 'overwrite', 'new' or null (cancel).
-    window.askSaveChoice = function (label, cb, defName) {
-        const old = document.getElementById('saveChoice'); if (old) old.remove();
-        const ov = document.createElement('div');
-        ov.id = 'saveChoice';
-        ov.style.cssText = 'position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:2147483000;display:flex;align-items:center;justify-content:center;padding:16px;';
-        const card = document.createElement('div');
-        card.style.cssText = 'background:#fff;border-radius:16px;padding:18px;max-width:420px;width:100%;box-shadow:0 12px 40px rgba(0,0,0,.3);max-height:90vh;overflow:auto;';
-        const mk = (tag, text, css) => { const e = document.createElement(tag); e.textContent = text; if (css) e.style.cssText = css; return e; };
-        const close = mode => { ov.remove(); cb(mode, mode === 'new' ? nameIn.value.trim() || (label + ' (copy)') : null); };
-        card.appendChild(mk('h3', 'Save scenario', 'margin:0 0 8px;'));
-        card.appendChild(mk('p', 'You are working in “' + label + '”. What would you like to do?', 'margin:0 0 12px;'));
-        const b1 = mk('button', 'Overwrite “' + label + '”', 'width:100%;margin:0;'); b1.type = 'button'; b1.className = 'save-btn'; b1.onclick = () => close('overwrite');
-        card.appendChild(b1);
-        card.appendChild(mk('p', 'Replaces the saved copy with what is on screen.', 'margin:4px 0 14px;font-size:13px;color:#64748b;'));
-        card.appendChild(mk('p', 'Name for the new scenario', 'margin:0 0 4px;font-weight:600;'));
-        const nameIn = document.createElement('input'); nameIn.type = 'text'; nameIn.maxLength = 60; nameIn.value = defName || (label + ' (copy)'); nameIn.style.cssText = 'width:100%;box-sizing:border-box;padding:10px;margin-bottom:8px;';
-        card.appendChild(nameIn);
-        const b2 = mk('button', 'Save as a new scenario', 'width:100%;margin:0 0 8px;'); b2.type = 'button'; b2.className = 'save-btn'; b2.onclick = () => close('new');
-        card.appendChild(b2);
-        const b3 = mk('button', 'Cancel', 'width:100%;margin:0;'); b3.type = 'button'; b3.className = 'secondary'; b3.onclick = () => close(null);
-        card.appendChild(b3);
-        ov.appendChild(card); document.body.appendChild(ov);
-    };

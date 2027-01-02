@@ -1,4 +1,65 @@
-[index.html lines 7101-7408; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7115-7400; generated piece: copy FIND text from here; the change file names index.html]
+    function bellRunSummary(run, p, annualTarget, real) {
+        // real = today's dollars: every row amount (and every transfer, at that year's price level) is scaled exactly like the year-by-year take-home figures.
+        const rows = scaleRowsForDisplay(run.scheduleRows, !!real).filter(r => r.age <= p.lifeExpectancy);
+        const sh = rows.find(r => r.actualNetTakeHome < ((r.targetSpend ?? annualTarget) + (r.eventTotalThisYear || 0)) * 0.98) || null;
+        const bellRows = rows.filter(r => (r.bellDraw || 0) > 0.5), last = rows[rows.length - 1] || {};
+        const sum = k => bellRows.reduce((t, r) => t + (r[k] || 0), 0);
+        const xf = (run.acctTransfers || []).filter(t => t.kind === 'to-rlif' && /^bell/.test(String(t.srcId || t.from || '')));
+        const dx = (run.acctTransfers || []).filter(t => t.kind === 'direct');
+        const amtOf = t => (t.amount || 0) / (real ? (t.priceLevel || 1) : 1);   // the price level stored on the transfer when it was made (schedule rows carry no year)
+        return {
+            shortAge: sh ? sh.age : null,
+            short: sh ? { age: sh.age, takeHome: sh.actualNetTakeHome, target: (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0), gap: Math.max(0, (sh.targetSpend ?? annualTarget) + (sh.eventTotalThisYear || 0) - sh.actualNetTakeHome),
+                bellBalance: sh.simBellBal || 0, bellDraw: sh.bellDraw || 0, bellAfterTax: sh.bellAfterTax || 0, spendingFunded: sh.actualNetTakeHome } : null,
+            bellFirstAge: bellRows.length ? bellRows[0].age : null, bellFirstDraw: bellRows.length ? bellRows[0].bellDraw : 0, bellFirstAfterTax: bellRows.length ? bellRows[0].bellAfterTax : 0,
+            bellDrawTotal: sum('bellDraw'), bellAfterTaxTotal: sum('bellAfterTax'), bellYears: bellRows.length, bellEndBalance: last.simBellBal || 0, endAge: last.age || null,
+            bellMovedToRlif: xf.reduce((t, x) => t + amtOf(x), 0), bellDirectOut: dx.reduce((t, x) => t + amtOf(x), 0), real: !!real, transferYear: xf.length ? xf[0].year : null, transferAge: xf.length ? xf[0].age : null,
+            routeSkipped: run.routeSkipped ? run.routeSkipped.reason : '', illus: run.bellIllus || null, rlifEndBalance: last.rlifAcctBal || 0, rlifDrawTotal: rows.reduce((t, r) => t + (r.rlifAcctDraw || 0), 0)
+        };
+    }
+    // ---- Let the planner decide (2026-12-30) ------------------------------------------------------------------
+    // Five optional choices can be set to 'auto': the three TFSA top-up choices, where extra cash is taken from, and
+    // where the home-sale money goes. In auto the planner tries each option on the person's own numbers, keeps the one
+    // that leaves the most money after tax among the options that still fund the spending, and says which and why.
+    // Rules: spending is never cut to win, a hand-set choice is never overridden, and the comparison runs on the plain
+    // single-market plan only (never per Monte Carlo trial). Test: scripts/test_auto_choices.py.
+    const AUTO_CHOICES = [
+        { key: 'tfsaMaxMode', label: 'Top up my TFSA every year using', options: [
+            ['off', "Don't — only add leftover cash"], ['nonreg', 'Non-registered savings'],
+            ['registered', 'Extra RRSP and LIF withdrawals'], ['both', 'Non-registered first, then extra RRSP and LIF withdrawals']] },
+        { key: 'tfsaSkipLossYears', label: 'Skip the TFSA top-up in down years', options: [
+            ['on', 'Yes — only contribute in years with a gain'], ['off', 'No — contribute every year']] },
+        { key: 'tfsaClawbackGuard', label: 'Avoid an OAS pay-back when topping up the TFSA', options: [
+            ['on', 'Yes — extra room carries to the next year'], ['off', 'No — fill as much as the room allows']] },
+        { key: 'taxFundingOrder', label: 'If you need extra cash, take it first from', options: [
+            ['nonreg', 'Non-registered savings'], ['tfsa', 'TFSA']] },
+        { key: 'homeSaleDest', label: 'Where the home-sale money goes', options: [
+            ['tfsa', 'TFSA first, then non-registered'], ['nonreg', 'All in my non-registered account']] },
+    ];
+    const AUTO_RUN_CAP = 12;           // a hard ceiling on comparison runs per calculation
+    const autoCache = new Map();       // plan signature + choice set -> score, so a re-render costs nothing
+
+    // Same "money lasts" test the results page uses, and the same after-tax estate the comparison tools rank by.
+    function autoScore(run, p) {
+        const t = (run && run.taxAtDeath) || {};
+        const estate = (t.afterTaxEstateToday !== undefined ? t.afterTaxEstateToday : t.afterTaxEstate) || 0;
+        const need = getAnnualNetNeed(p);
+        const short = (run.scheduleRows || []).find(x => x.age <= p.lifeExpectancy && x.actualNetTakeHome < ((x.targetSpend ?? need) + (x.eventTotalThisYear || 0)) * 0.98);
+        return { estate: estate, tax: (run && run.totalTaxesPaidToday) || 0, short: short ? short.age : null };
+    }
+
+    function autoResolveChoices(p0, q, o, rules) {
+        // The three TFSA choices are compared together (they interact), then the two money-source choices on top of the
+        // winner. Every option is scored on a complete plan, never against the word "auto".
+        const applies = c => p0[c.key] === 'auto' && (c.key !== 'homeSaleDest' || (p0.homeSaleMode && p0.homeSaleMode !== 'no'));
+        const onAutoKeys = AUTO_CHOICES.filter(applies).map(c => c.key);
+        lastAutoChoices = null;
+        if (!onAutoKeys.length) return p0;
+        const p = Object.assign({}, p0);
+        AUTO_CHOICES.forEach(c => { if (p[c.key] === 'auto') p[c.key] = c.options[0][0]; });
+        const sig = JSON.stringify([p.currentAge, p.targetAge, p.lifeExpectancy, p.currentRrsp, p.currentTfsa, p.currentNonReg,
+            p.spendAmount, p.returnPost, p.inflationMode, p.homeSaleMode, p.homeSalePrice, p.optimizerMode, q, o]);
         const run = over => {
             const key = sig + JSON.stringify(over);
             if (autoCache.has(key)) return autoCache.get(key);
@@ -224,86 +285,3 @@
         document.getElementById('mcReportBanner').innerHTML = mcBanner;
         { const rb = document.getElementById('mcRunBanner'); if (rb) rb.innerHTML = mcResult ? mcRunBannerHtml(p, finalRun, mcResult, mcFinals) : ''; }
         syncSavedResults();
-
-        const showRlifCols = !!p.rlifUnlockEnabled;
-        const showOtherCol = finalRun.scheduleRows.some(r => (r.otherInc || 0) > 0);
-        const showGisCol = finalRun.scheduleRows.some(r => (r.gisInc || 0) > 0);
-        let schedHtml = `
-            <table class="sched-table">
-                <tr>
-                    <th class="col-neutral">Age</th>
-                    <th class="col-total">Monthly Spend 📈</th>
-                    <th class="col-neutral">Post Ret Rate</th>
-                    <th class="col-income">RRSP Draw</th>
-                    <th class="col-balance">RRSP Bal</th>
-                    <th class="col-income">RRIF Draw</th>
-                    <th class="col-balance">RRIF Bal</th>
-                    ${showRlifCols ? '<th class="col-special">RLIF Transfer</th><th class="col-income">Unlk. RRIF Draw</th><th class="col-balance">Unlk. RRIF Bal</th>' : ''}
-                    <th class="col-income">Locked-in Draw</th>
-                    <th class="col-balance">Locked-in Bal</th>
-                    <th class="col-income">Non-Reg Draw</th>
-                    <th class="col-balance">Non-Reg Bal</th>
-                    <th class="col-income">FTQ Draw</th>
-                    <th class="col-balance">FTQ Bal</th>
-                    <th class="col-income">TFSA Draw</th>
-                    <th class="col-balance">TFSA Bal</th>
-                    <th class="col-special">→ TFSA 📥</th>
-                    <th class="col-income">QPP</th>
-                    <th class="col-income">OAS (gross)</th>
-                    ${showOtherCol ? '<th class="col-income">Other income</th>' : ''}
-                    ${showGisCol ? '<th class="col-income">GIS (tax-free)</th>' : ''}
-                    <th class="col-tax">OAS Clawback</th>
-                    <th class="col-tax">Est. Tax</th>
-                    <th class="col-tax">Withholding 🔶</th>
-                    <th class="col-special">Reinvested</th>
-                    <th class="col-total">Net Spend</th>
-                </tr>
-        `;
-
-        scaleRowsForDisplay(finalRun.scheduleRows, p.showRealDollars).forEach(r => {
-            const combinedTargetForRow = (r.targetSpend ?? annualTargetSpend) + (r.eventTotalThisYear || 0);
-            const isDeficitYear = r.age <= p.lifeExpectancy && r.actualNetTakeHome < combinedTargetForRow * 0.98;
-            schedHtml += `
-                <tr class="${isDeficitYear ? 'deficit-row' : ''}">
-                    ${ageCellHtml(r)}
-                    <td class="col-total" style="font-weight:bold;">${fmtNum((r.targetSpend ?? annualTargetSpend) / 12)}</td>
-                    <td class="col-neutral" style="color: ${r.rate < 0 ? '#dc2626' : 'inherit'}">${(r.rate * 100).toFixed(1)}%</td>
-                    ${drawCellHtml(r, 'rrsp')}
-                    <td class="col-balance">${fmtNum(r.simRrspOnly)}</td>
-                    ${drawCellHtml(r, 'rrif')}
-                    <td class="col-balance">${fmtNum(r.simRrifPart)}</td>
-                    ${showRlifCols ? `<td class="col-special" style="${r.rlifTransferThisYear > 0 ? 'font-weight:bold' : ''}">${r.rlifTransferThisYear > 0 ? fmtNum(r.rlifTransferThisYear) : '—'}</td>${drawCellHtml(r, 'rlif')}<td class="col-balance">${fmtNum(r.simRlifUnlocked)}</td>` : ''}
-                    ${drawCellHtml(r, 'lira')}
-                    <td class="col-balance">${fmtNum(r.simLira)}</td>
-                    ${drawCellHtml(r, 'nonReg')}
-                    <td class="col-balance">${fmtNum(r.simNonReg)}</td>
-                    ${drawCellHtml(r, 'ftq')}
-                    <td class="col-balance">${fmtNum(r.simFtq)}</td>
-                    ${drawCellHtml(r, 'tfsa')}
-                    <td class="col-balance">${fmtNum(r.simTfsa)}</td>
-                    <td class="col-special">${(r.tfsaContribution || 0) > 1 ? fmtNum(r.tfsaContribution) : (r.tfsaSkippedLossYear ? '⛔ loss yr' : '—')}</td>
-                    <td class="col-income">${fmtNum(r.qppInc)}</td>
-                    <td class="col-income">${fmtNum(r.oasIncGross)}</td>
-                    ${showOtherCol ? `<td class="col-income">${fmtNum(r.otherInc)}</td>` : ''}
-                    ${showGisCol ? `<td class="col-income">${fmtNum(r.gisInc)}</td>` : ''}
-                    <td class="col-tax">${r.clawback > 0 ? '(' + fmtNum(r.clawback) + ')' : '—'}</td>
-                    <td class="col-tax">(${fmtNum(r.taxPaid)})</td>
-                    <td class="col-tax" style="${r.withholdingTax > 0 ? 'font-weight:bold;' : ''}">${r.withholdingTax > 0 ? '🔶 (' + fmtNum(r.withholdingTax) + ')' : '—'}</td>
-                    <td class="col-special">${r.reinvested > 0 ? fmtNum(r.reinvested) : '—'}</td>
-                    <td class="col-total" style="color:${isDeficitYear ? '#dc2626' : 'inherit'}">(${fmtNum(r.actualNetTakeHome)})</td>
-                </tr>
-            `;
-        });
-        schedHtml += `</table>`;
-        const legendHtml = `
-            <div class="sched-legend">
-                <span><span class="swatch" style="background:#a7f3d0;"></span>Income received (withdrawals, QPP, OAS)</span>
-                <span><span class="swatch" style="background:#bfdbfe;"></span>Balance remaining in account</span>
-                <span><span class="swatch" style="background:#fecaca;"></span>Tax / clawback (money taken away)</span>
-                <span>🔶 = withholding tax applied that year (immediate cash-flow hit)</span>
-                <span><span class="swatch" style="background:#fde68a;"></span>One-off transfer or reinvestment (not spent)</span>
-                <span><span class="swatch" style="background:#cbd5e1;"></span>Net spend (bottom line, after tax)</span>
-                <span>📈 Monthly Spend = your monthly amount after inflation (before one-off events), ${p.showRealDollars ? "shown in today's dollars" : (((p.inflationMode || 'none') !== 'none') ? 'shown in future dollars — it rises each year to keep your purchasing power' : 'flat: inflation is turned off')}</span>
-            </div>
-        `;
-        document.getElementById('scheduleOutput').innerHTML = purposeToolbarHtml() + legendHtml + schedHtml;

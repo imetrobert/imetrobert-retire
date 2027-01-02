@@ -1,4 +1,80 @@
-[index.html lines 9314-9539; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 9329-9562; generated piece: copy FIND text from here; the change file names index.html]
+
+    // Plain-words summary of the plan at the top of the results (accounts used by age range, TFSA, government pensions).
+    // ---- Your retirement calendar (2026-12-01, exact dates since 2027-01-01): dated reminders built from this plan,
+    // plus a .ics file that adds them to the phone's calendar. The date of birth places a step on its real day where the
+    // rule gives one (the birthday, or whole months before or after it); a step that is only a month in the rules
+    // (the December deadlines, the spouse's steps, which come from an age) keeps its month alone.
+    // Reminders already in the past are left out.
+    function retCalendarItems(p, govAge, oasAge) {
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const T = (en, f) => fr ? f : en;
+        const qc = 'qcBpa' in getDefaultTaxRules(), GOV = qc ? T('QPP', 'RRQ') : 'CPP', OAS = T('OAS', 'PSV');
+        const now = new Date().getFullYear();
+        const bp = birthParts(p) || { y: now - (parseInt(p.currentAge, 10) || 0), m: 1, d: 1 };
+        const out = [];
+        // The birthday in a given year, moved by whole months; the day rides along, so a date is real.
+        const onBirthday = (age, months) => {
+            const d = new Date(bp.y + (+age || 0), bp.m - 1 + (months || 0), bp.d);
+            return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+        };
+        const add = (date, title, text) => {
+            if (!date || date.year < now) return;
+            const it = { year: date.year, month: date.month, title: title, text: text };
+            if (date.day) it.day = date.day;
+            out.push(it);
+        };
+        const addMonth = (year, month, title, text) => add({ year: year, month: month }, title, text);
+        const govSite = qc ? T('Retraite Québec, My Account', 'Retraite Québec, Mon dossier') : 'My Service Canada Account';
+        if (!p.alreadyRetired && p.targetAge) add(onBirthday(p.targetAge, -3), T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
+            T('About 3 months before you retire at ' + p.targetAge + ': ask for your pension options and the forms.', 'Environ 3 mois avant votre retraite à ' + p.targetAge + ' ans : demandez vos options de rente et les formulaires.'));
+        add(onBirthday(govAge, -6), T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
+            T('Apply 6 to 12 months before it starts at age ' + govAge + ' (' + govSite + ').', 'Faites la demande 6 à 12 mois avant le début à ' + govAge + ' ans (' + govSite + ').'));
+        add(onBirthday(64, 1), T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
+            T('Service Canada usually enrols you automatically and writes the month after you turn 64. No letter? Apply online.', 'Service Canada vous inscrit habituellement d’office et vous écrit le mois suivant vos 64 ans. Pas de lettre? Faites la demande en ligne.') +
+            (oasAge > 65 ? T(' Your plan starts ' + OAS + ' at ' + oasAge + ': tell them you want to defer it.', ' Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans : indiquez que vous voulez la reporter.') : ''));
+        if (oasAge > 65) add(onBirthday(oasAge, -6), T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
+        add(onBirthday(65, 0), T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
+            T('If your income is low, GIS is paid with ' + OAS + '. File your tax return every year by April 30 so it is calculated.', 'Si votre revenu est faible, le SRG est versé avec la ' + OAS + '. Produisez votre déclaration chaque année avant le 30 avril pour qu’il soit calculé.'));
+        if (p.calcMode === 'couple' && p.spouseAge) {
+            const sb = now - (parseInt(p.spouseAge, 10) || 0), sg = parseInt(p.spouseQppStartAge || p.spouseCppStartAge, 10) || 65;
+            addMonth(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
+            addMonth(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
+        }
+        addMonth(bp.y + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
+        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) addMonth(bp.y + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
+        out.sort((a, b) => a.year - b.year || a.month - b.month || (a.day || 1) - (b.day || 1));
+        return out;
+    }
+    function retCalendarHtml(p, govAge, oasAge) {
+        const items = retCalendarItems(p, +govAge || 65, +oasAge || 65);
+        if (!items.length) return '';
+        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0;
+        const mon = fr ? ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'] : ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+        window._retCal = items;
+        return '<div class="chart-card" id="retCalendar"><h3>' + (fr ? 'Votre calendrier de retraite' : 'Your retirement calendar') + '</h3>' +
+            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont calculées à partir de votre date de naissance.' + (p.calcMode === 'couple' ? ' Les démarches de votre conjoint(e) utilisent son âge.' : '') : 'The steps not to miss, taken from this plan. Dates are worked out from your date of birth.' + (p.calcMode === 'couple' ? ' Your spouse\'s steps use their age.' : '')) + '</p>' +
+            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + (i.day ? mon[i.month - 1] + ' ' + i.day + ', ' + i.year : mon[i.month - 1] + ' ' + i.year) + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
+            '<button type="button" class="save-btn" onclick="retCalendarIcs()">' + (fr ? '📅 Ajouter à mon calendrier' : '📅 Add these to my calendar') + '</button></div>';
+    }
+    function retCalendarIcs() {
+        const items = window._retCal || [];
+        const esc = t => String(t).replace(/\\/g, '\\\\').replace(/([,;])/g, '\\$1').replace(/\n/g, '\\n');
+        const pad = n => String(n).padStart(2, '0'), stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 15) + 'Z';
+        const ymd = d => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + pad(i.day || 1) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
+            'DTSTART;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, i.day || 1)), 'DTEND;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, (i.day || 1) + 1)),
+            'SUMMARY:' + esc(i.title), 'DESCRIPTION:' + esc(i.text), 'END:VEVENT'].join('\r\n'));
+        const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//AI with Robert//Retirement planner//EN', 'CALSCALE:GREGORIAN'].concat(ev, ['END:VCALENDAR']).join('\r\n');
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' }));
+        a.download = 'retirement-calendar.ics';
+        document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    }
+    // ---- Guaranteed vs market income (2026-12-01): each year's income split into money paid for life (government
+    // pensions, OAS after clawback, employer pensions, GIS) and money taken from savings, as stacked bars.
+    function incomeMixParts(r) {
+        const life = (r.qppInc || r.cppInc || 0) + Math.max(0, (r.oasIncGross || 0) - (r.clawback || 0)) + (r.pensionInc || 0) + (r.gisInc || 0);
         const sav = (r.rrspDraw || 0) + (r.rlifUnlockedDraw || 0) + (r.liraDraw || 0) + (r.nonRegDraw || 0) + (r.ftqDraw || 0) + (r.tfsaDraw || 0);
         return { life: life, sav: sav, other: r.otherInc || 0 };
     }
@@ -157,71 +233,3 @@
             const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
             el.classList.toggle('cc-closed', closed);
             head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
-            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
-            head.addEventListener('click', flip);
-            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-        });
-        openPlanSections();
-    }
-    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
-
-    function careCredit(cost, income, couple) {
-        const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
-        return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
-    }
-    function careCardHtml(rows, p) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, qc = 'qcBpa' in getDefaultTaxRules();
-        const r70 = rows.find(r => r.age === CARE.homeAge) || rows[rows.length - 1] || {};
-        const inc70 = (r70.splitBase || 0) / (r70.inflationIndex || 1);
-        window._careInc = inc70; window._careCouple = p.calcMode === 'couple';
-        const money = v => '$' + Math.round(v).toLocaleString('en-CA');
-        const drug = qc
-            ? (fr ? '<b>Assurance médicaments (RAMQ), dès 65 ans :</b> une prime annuelle payée avec votre déclaration, jusqu’à ' + money(CARE.drugPremiumMax) + ' par personne (moins si votre revenu est faible), plus au maximum ' + money(CARE.drugOutOfPocketMax) + ' par année à la pharmacie (franchise et coassurance). Prévoyez-le dans vos dépenses courantes si vous prenez des médicaments.'
-                  : '<b>Drug insurance (RAMQ), from 65:</b> a yearly premium paid with your tax return, up to ' + money(CARE.drugPremiumMax) + ' per person (less at low income), plus at most ' + money(CARE.drugOutOfPocketMax) + ' a year at the pharmacy (deductible and co-insurance). Include it in your everyday spending if you take medication.')
-            : '<b>Ontario Drug Benefit, from 65:</b> a $100 yearly deductible, then up to $6.11 per prescription. With a low income, apply to the Seniors Co-Payment Program: no deductible and $2 per prescription (ontario.ca/seniorscopayment).';
-        const home = qc
-            ? (fr ? '<b>Crédit pour maintien à domicile des aînés, dès 70 ans :</b> Revenu Québec rembourse ' + Math.round(CARE.homeRate * 100) + ' % des services d’aide à domicile (ménage, repas, soins, une partie du loyer en résidence pour aînés), jusqu’à ' + money(CARE.homeMax) + ' de dépenses par année (personne autonome seule), réduit au-delà de ' + money(CARE.homeThresh) + ' de revenu familial.'
-                  : '<b>Home-support credit for seniors, from 70:</b> Revenu Québec pays back ' + Math.round(CARE.homeRate * 100) + '% of home-support services (housekeeping, meals, care, part of a seniors\' residence rent), on up to ' + money(CARE.homeMax) + ' of costs a year (independent senior living alone), reduced above ' + money(CARE.homeThresh) + ' of family income.')
-            : '<b>Seniors Care at Home Tax Credit, from 70:</b> Ontario pays back 25% of eligible medical expenses (attendant care, hearing aids, mobility devices and more) up to $6,000 a year, so up to $1,500, reduced by 5% of family income over $35,000.';
-        const extra = qc
-            ? (fr ? '<b>Si vous travaillez après le début de votre rente :</b> vous cotisez encore au RRQ et chaque année de travail ajoute un supplément à votre rente.'
-                  : '<b>If you work after your pension starts:</b> you keep contributing to the QPP, and each year of work adds a supplement to your pension.')
-            : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
-        return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
-            '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
-            careResultHtml(p, inc70, fr) +
-            '<p class="chart-note">' + extra + '</p>' +
-            '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
-    }
-    // Credit worked out from the optional Step 2 field careCostAnnual (no input on the results page).
-    function careResultHtml(p, inc70, fr) {
-        const cost = Math.max(0, parseFloat(p.careCostAnnual) || 0), money = v => '$' + Math.round(v).toLocaleString('en-CA');
-        if (!(cost > 0)) return '<p class="chart-note"><span>' + (fr ? 'Pour voir le crédit estimé, entrez vos coûts prévus de soins à domicile à l’étape 2 (Argent), carte « Coûts de santé et de soins ».' : 'To see your estimated credit, enter your expected care costs in Step 2 (Money), card "Health and care costs".') + '</span></p>';
-        const cr = careCredit(cost, inc70 || 0, p.calcMode === 'couple');
-        return '<p class="chart-note" id="careOut"><b>' + (fr ? 'Crédit estimé : environ ' : 'Estimated credit: about ') + money(cr) + (fr ? ' par année' : ' a year') + '</b> ' +
-            (fr ? 'sur ' + money(cost) + ' de coûts par année dès 70 ans, selon le revenu de ce plan à 70 ans (' + money(inc70) + ', dollars d’aujourd’hui). Remboursé même si vous ne payez pas d’impôt.'
-                : 'on ' + money(cost) + ' of costs a year from 70, using this plan\'s income at 70 (' + money(inc70) + ', today\'s dollars). Paid even if you owe no tax.') + '</p>';
-    }
-    // ---- OAS from years in Canada (2026-12-02): years after 18 / 40 of the full pension; none under 10 years.
-    // OAS_FULL_MONTHLY = Service Canada maximum at 65 to 74 (Oct-Dec 2026). Update with the tax rules.
-    const OAS_FULL_MONTHLY = 762.50;
-    function oasPartial(years) { const y = Math.floor(Number(years) || 0); return y < 10 ? 0 : Math.round(OAS_FULL_MONTHLY * Math.min(y, 40) / 40 * 100) / 100; }
-    function oasFromYears() {
-        const y = document.getElementById('oasYearsCanada').value;
-        if (y === '' || y == null) return;
-        document.getElementById('oasMonthlyAmt').value = oasPartial(y).toFixed(2);
-    }
-    function planSummaryHtml(rows, p, PA, OA, shortAge) {
-        const ACCS = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RLIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + locked-in RRSP)', 'liraDraw'], ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const has = v => Math.round(v || 0) !== 0;
-        const list = rows.filter(r => r.age <= p.lifeExpectancy && (!shortAge || r.age < shortAge));
-        if (!list.length) return '';
-        let h = '<div class="plan-sum"><h3>Your plan in a few lines</h3>' + withdrawChartSvg(list, ACCS, PA, OA, 'QPP');
-        const tfsaUsed = list.find(r => has(r.tfsaDraw));
-        if (tfsaUsed) h += '<p class="ps-note">Your TFSA is used from age ' + tfsaUsed.age + '.</p>';
-        else if (has(list[0].simTfsa)) h += '<p class="ps-note">Your TFSA is not used: it keeps growing tax-free and is left to your family.</p>';
-        h += hsCardNote(list.find(r => r.homeSaleNet > 0), true);
-        h += '<p class="ps-note">QPP starts at age ' + PA + ' and OAS at age ' + OA + '.</p>';
-        if (Math.min(PA, OA) > p.targetAge) h += '<p class="ps-note">Your withdrawals drop then, because these pensions pay part of your spending.</p>';
-        return h + '</div>';
-    }

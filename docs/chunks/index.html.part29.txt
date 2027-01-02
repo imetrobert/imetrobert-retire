@@ -1,4 +1,122 @@
-[index.html lines 8584-8858; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8541-8841; generated piece: copy FIND text from here; the change file names index.html]
+        const touch = e => { if (e.target && e.target.dataset) e.target.dataset.touched = '1'; };
+        document.addEventListener('input', touch, true); document.addEventListener('change', touch, true);
+        document.addEventListener('input', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);
+        });
+        document.addEventListener('change', e => {
+            const c = e.target.closest && e.target.closest('.asset-row.collapsible');
+            if (c) refreshCardSummary(c);          // the payout cards depend on a tick, not only a typed number
+        });
+    }
+
+    // ---- Results view -----------------------------------------------------
+    let scheduleView = null;
+    function setScheduleView(v) {
+        scheduleView = v;
+        const cards = document.getElementById('yearCards'), tbl = document.getElementById('tableView');
+        if (!cards || !tbl) return;
+        if (v === 'table') { cards.setAttribute('hidden', ''); tbl.removeAttribute('hidden'); }
+        else { tbl.setAttribute('hidden', ''); cards.removeAttribute('hidden'); }
+        const a = document.getElementById('segCards'), b = document.getElementById('segTable');
+        if (a) a.classList.toggle('active', v !== 'table');
+        if (b) b.classList.toggle('active', v === 'table');
+    }
+
+    // Tap a bar in the withdrawal chart: show the year cards, open that year and scroll to it.
+    function goToYear(age) {
+        if (scheduleView === 'table') setScheduleView('cards');
+        const el = document.getElementById('yp-' + age);
+        if (!el) return;
+        el.open = true;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.classList.add('yp-flash'); setTimeout(() => el.classList.remove('yp-flash'), 1600);
+    }
+
+    // Big status mark beside the headline: green tick (money lasts), red X (runs out), amber ! (some risk).
+    function heroIcon(level) {
+        if (level === 'all') return '';
+        if (level === 'none') return '';   // no everyday spending target: no verdict icon
+        const c = level === 'ok' ? '#15803d' : level === 'short' ? '#b91c1c' : '#b45309';
+        const d = level === 'ok' ? 'M13 24.5l7 7 15-16' : level === 'short' ? 'M15 15l18 18M33 15L15 33' : 'M24 13v14M24 34v2';
+        const lab = level === 'ok' ? 'Money lasts' : level === 'short' ? 'Spendable income falls short' : 'Some risk';
+        return '<svg class="hero-ico" viewBox="0 0 48 48" role="img" aria-label="' + lab + '"><circle cx="24" cy="24" r="23" fill="' + c + '"/><path d="' + d + '" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+    }
+
+    function fmtCompact(n) {
+        const a = Math.abs(n), sign = n < 0 ? '-' : '';
+        if (a >= 1e6) return sign + '$' + (a / 1e6).toFixed(2).replace(/\.?0+$/, '') + 'M';
+        if (a >= 1e4) return sign + '$' + Math.round(a / 1e3) + 'k';
+        return sign + '$' + Math.round(a).toLocaleString();
+    }
+    function rowTotalBalance(r) { return (r.simRrsp || 0) + (r.simRlifUnlocked || 0) + (r.simLira || 0) + (r.simNonReg || 0) + (r.simFtq || 0) + (r.simTfsa || 0); }
+
+    function balanceChartSvg(rows, shortAge) {
+        const W = 340, H = 160, padL = 10, padR = 10, padT = 22, padB = 24;
+        if (!rows.length) return '';
+        const vals = rows.map(rowTotalBalance);
+        const maxV = Math.max.apply(null, vals.concat([1]));
+        const n = rows.length;
+        const x = i => padL + (W - padL - padR) * (n === 1 ? 0.5 : i / (n - 1));
+        const y = v => padT + (H - padT - padB) * (1 - Math.max(0, v) / maxV);
+        let line = '';
+        vals.forEach((v, i) => { line += (i ? ' L ' : 'M ') + x(i).toFixed(1) + ' ' + y(v).toFixed(1); });
+        const area = line + ' L ' + x(n - 1).toFixed(1) + ' ' + (H - padB) + ' L ' + x(0).toFixed(1) + ' ' + (H - padB) + ' Z';
+        const peakI = vals.indexOf(maxV);
+        let marker = '';
+        if (shortAge !== null && shortAge !== undefined) {
+            const si = rows.findIndex(r => r.age === shortAge);
+            if (si >= 0) {
+                const sx = x(si).toFixed(1);
+                const anchor = si > n * 0.65 ? 'end' : 'start';
+                marker = '<line x1="' + sx + '" y1="' + padT + '" x2="' + sx + '" y2="' + (H - padB) + '" stroke="#dc2626" stroke-width="1.5" stroke-dasharray="4 3"/>' +
+                    '<text x="' + sx + '" y="' + (padT - 6) + '" font-size="10" font-weight="700" fill="#dc2626" text-anchor="' + anchor + '">Short at ' + shortAge + '</text>';
+            }
+        }
+        const peakAnchor = peakI > n * 0.7 ? 'end' : (peakI < n * 0.15 ? 'start' : 'middle');
+        return '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Portfolio balance by age">' +
+            '<defs><linearGradient id="bcGrad" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563eb" stop-opacity="0.35"/><stop offset="100%" stop-color="#06b6d4" stop-opacity="0.03"/></linearGradient></defs>' +
+            '<line x1="' + padL + '" y1="' + (H - padB) + '" x2="' + (W - padR) + '" y2="' + (H - padB) + '" stroke="#cbd5e1"/>' +
+            '<path d="' + area + '" fill="url(#bcGrad)"/>' +
+            '<path d="' + line + '" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>' +
+            marker +
+            '<circle cx="' + x(peakI).toFixed(1) + '" cy="' + y(maxV).toFixed(1) + '" r="3.5" fill="#fff" stroke="#2563eb" stroke-width="2"/>' +
+            '<text x="' + x(peakI).toFixed(1) + '" y="' + (y(maxV) - 7).toFixed(1) + '" font-size="10" font-weight="700" fill="#1e293b" text-anchor="' + peakAnchor + '">Peak ' + fmtCompact(maxV) + '</text>' +
+            '<text x="' + padL + '" y="' + (H - 7) + '" font-size="10" fill="#64748b">Age ' + rows[0].age + '</text>' +
+            '<text x="' + (W - padR) + '" y="' + (H - 7) + '" font-size="10" fill="#64748b" text-anchor="end">Age ' + rows[n - 1].age + ' · ' + fmtCompact(vals[n - 1]) + '</text>' +
+            '</svg>';
+    }
+
+    // Plain "do this, in this order" list for one year. Built only from the row the engine already produced,
+    // so it never changes the simulation: every line is a move the plan already makes.
+    function yearActionList(r, p) {
+        const M = v => fmtNum(v);
+        const has = v => Math.round(v || 0) !== 0;
+        const out = [];
+        // 1. Moves between accounts: the decisions. Withdrawals are the consequence.
+        if (has(r.homeSaleNet)) out.push('Sell the home: ' + M(r.homeSaleNet) + ' net comes in this year.');
+        if (r.rrifOpenedThisYear) out.push(r.age >= 71
+            ? 'Open your RRIF, replacing your RRSP (now closed): an RRSP must be closed or turned into a RRIF by the end of the year you turn 71.'
+            : 'Open your RRIF now, replacing your RRSP (now closed): this is an early conversion, before the age-71 deadline, which is allowed and starts the pension-income treatment sooner.');
+        if (has(r.rrifConvThisYear)) out.push('Move ' + M(r.rrifConvThisYear) + ' from your RRSP into your RRIF. No tax on the switch.');
+        if (has(r.rlifToRrsp)) out.push('Unlock ' + M(r.rlifToRrsp) + ' from your RLIF into your RRSP (a scenario that still needs confirming).');
+        if (has(r.rlifToRrif)) out.push('Unlock ' + M(r.rlifToRrif) + ' from your RLIF into your RRIF (a scenario that still needs confirming).');
+        if (r.lifOpenedThisYear) out.push('Open your LIF, replacing your locked-in RRSP (now closed): that is where the locked-in money starts paying you (a scenario that still needs confirming).');
+        if (has(r.rlifTransferThisYear)) out.push('Unlock ' + M(r.rlifTransferThisYear) + ' of your locked-in money into your unlocked RLIF. No tax on the transfer, and it needs confirming.');
+        (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct').forEach(x => {
+            out.push((x.kind === 'direct' ? 'Transfer ' : 'Move ') + M(x.out) + ' into its own RLIF (a scenario that still needs confirming).');
+        });
+        // 2. What to take out, account by account.
+        const TAKE = [['rrspOnlyDraw', 'your RRSP'], ['rrifDraw', 'your RRIF'], ['rlifUnlockedDraw', 'your unlocked RLIF'], ['liraDraw', 'your LIF'], ['nonRegDraw', 'your non-registered savings'], ['ftqDraw', 'your FTQ fund'], ['tfsaDraw', 'your TFSA']];
+        TAKE.forEach(t => { if (has(r[t[0]])) out.push('Take ' + M(r[t[0]]) + ' out of ' + t[1] + '.'); });
+        if (has(r.bellDraw)) out.push('Take ' + M(r.bellDraw) + ' from your Bell account.');
+        // 3. What goes back in.
+        if (has(r.tfsaContribution)) out.push('Move ' + M(r.tfsaContribution) + ' into your TFSA.');
+        const toNon = Math.max(0, (r.reinvested || 0) - (r.tfsaContribution || 0));
+        if (has(toNon)) out.push('Move ' + M(toNon) + ' into non-registered savings.');
+        return out;
+    }
 
     // ---- The year's action plan (2026-12-30): every action the plan needs in one year, in the order to do them.
     // The government steps are the same dated reminders the retirement calendar shows (retCalendarItems), so the
@@ -14,7 +132,7 @@
         const govAge = +la[3] || 65, oasAge = +la[4] || 65;
         return {
             rules: rules, qc: ('qcBpa' in rules), govAge: govAge, oasAge: oasAge,
-            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
+            born: (birthParts(p) || { y: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0) }).y,
             cal: retCalendarItems(p, govAge, oasAge), rows: rows || []
         };
     }
@@ -182,95 +300,3 @@
         }, 60);
         return false;
     }
-    function planLi(it) {
-        const gk = glossaryKeyFor(it.t);
-        return '<li><span class="yp-tag ' + it.g + '">' + (PLAN_GROUP[it.g] || it.g) + '</span> <span class="yp-what">' + it.t + '</span>' +
-            (gk ? ' <a href="#acctGlossary" class="yp-gl" onclick="return glossaryOpen(\'' + gk + '\')">what is a ' + GLOSSARY_TERM[gk] + '?</a>' : '') +
-            ' <button type="button" class="yp-why-btn" aria-expanded="false" onclick="toggleWhy(this)">why</button>' +
-            '<span class="yp-why" hidden>' + (it.why ? it.why + ' ' : '') +
-            '<span class="yp-basis ' + it.basis + '">' + it.basisLabel + '</span>' + it.source + '</span></li>';
-    }
-    function toggleWhy(btn) {
-        const box = btn.parentNode.querySelector('.yp-why');
-        if (!box) return;
-        const open = box.hasAttribute('hidden');
-        if (open) { box.removeAttribute('hidden'); } else { box.setAttribute('hidden', ''); }
-        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-        btn.textContent = open ? 'hide' : 'why';
-    }
-    // The next year that actually asks something of him, above the cards, so the plan has a headline.
-    function nextActionsHtml(rows, p, ctx) {
-        let first = null, items = [];
-        for (let i = 0; i < rows.length; i++) { const it = yearPlanItems(rows[i], p, ctx); if (it.length) { first = rows[i]; items = it; break; } }
-        if (!first) return '';
-        const yr = ctx.born + Math.round(first.age);
-        return '<div class="next-actions"><b>Next on your list: ' + yr + ' (age ' + first.age + ')</b>' +
-            '<p class="na-detail">The detail behind that year\'s row below, not extra actions: the same money, spelled out.</p><ul>' +
-            items.slice(0, 4).map(planLi).join('') + '</ul>' +
-            (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
-    }
-
-    // The whole plan as one timeline (2026-12-30): one block per calendar year, the actions in the order to do them,
-    // the same "why" tap the year cards use, and one plain line for a year that asks nothing. It reads the same
-    // yearPlanItems() the cards read, so the two views can never disagree.
-    function planByYearHtml(rows, p, ctx) {
-        if (!rows || !rows.length) return '';
-        const born = ctx.born;
-        const lastAge = Math.round(rows[rows.length - 1].age);
-        let out = '<h4 class="pby-h">Plan by year</h4>' +
-            '<p class="pby-sub">Every year of the plan, in the order to do each thing. Tap "why" on a line for the reason and what it rests on.</p>';
-        rows.forEach(r => {
-            const items = yearPlanItems(r, p, ctx);
-            const yr = born + Math.round(r.age);
-            const last = Math.round(r.age) === lastAge;
-            out += '<div class="pby-year' + (last ? ' pby-last' : '') + '"><div class="pby-head"><b>' + yr + '</b>' +
-                '<span>age ' + r.age + '</span></div>';
-            // A year is quiet when nothing has to be done: no government step and no money move. A year that only
-            // carries the automatic tax and the OAS payback still says so plainly, then lists those lines.
-            const acts = items.filter(i => i.g === 'gov' || i.g === 'money');
-            if (!acts.length) out += '<p class="pby-quiet">Nothing to do this year.</p>';
-            if (items.length) out += '<ol class="yp-ol pby-ol">' + items.map(planLi).join('') + '</ol>';
-            if (last) out += '<p class="pby-note">The last year of the plan: this is where the money is meant to run out.</p>';
-            out += '</div>';
-        });
-        return out;
-    }
-    function yearCardsHtml(rows, p, annualTarget) {
-        const planCtx = planContext(p, rows);
-        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the locked-in RRSP', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
-        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RLIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + locked-in RRSP)', 'liraDraw'],
-                     ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
-        const BAL = [['RRSP', 'simRrspOnly'], ['RRIF', 'simRrifPart'], ['Unlocked RLIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['Locked-in (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
-        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
-        const has = v => Math.round(v || 0) !== 0;
-        return rows.map(r => {
-            const tgt = (r.targetSpend ?? annualTarget);
-            const evt = r.eventTotalThisYear || 0;
-            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
-            const total = rowTotalBalance(r);
-            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
-            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
-            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
-            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
-            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
-            const routeX = (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
-            const unlock = routeX.length ? 0 : (r.rlifTransferThisYear || 0);   // a named route is shown from its transfer records below, not as the old pooled unlock
-            const xBal = v => (v === undefined || v === null) ? '' : fmtNum(v);
-            // Locked-in accounts: each one's own required minimum next to what was actually taken from it (a withdrawal never counts toward another account's minimum).
-            const lockRows = [['LIF (opened from the locked-in RRSP)', r.lockMinOther, r.liraOnlyDraw], ['LIF you hold', r.lockMinHeld, r.lifHeldDraw], ['Federal RLIF (locked in)', r.lockMinRlif, r.rlifAcctDraw]].concat(r.bellIncAssumed ? [['Bell Retirement Income (assumed, pending Bell confirmation)', r.lockMinBell, r.bellDraw]] : []).filter(a => has(a[1]) || has(a[2]));
-            const lockHtml = (lockRows.length || r.rlifNM || r.lifHeldNM) ? ('<div class="yp-unlock"><b>Locked-in accounts: required minimum and amount taken, each account on its own</b>' +
-                lockRows.map(a => '<div class="yp-ul"><span>' + a[0] + ': required ' + fmtNum(a[1] || 0) + '</span><b>taken ' + fmtNum(a[2] || 0) + '</b></div>').join('') +
-                (r.lifHeldNM ? '<div class="yp-ul"><span>LIF you hold: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') +
-                (r.rlifNM ? '<div class="yp-ul"><span>RLIF: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') + '</div>') : '';
-            const routeHtml = routeX.length ? ('<div class="yp-unlock"><b>Moving locked-in money (scenario only: needs confirmation)</b><div class="yp-ulsub">No tax is due on a direct transfer, it uses no RRSP room, and it is not growth or spending cash. The part left in the RLIF stays locked in.</div>' +
-                routeX.map(x => '<div class="yp-ulh">' + (x.kind === 'direct' ? 'Direct transfer' : 'Move into its own RLIF') + ': ' + xAcctLabel(x.srcId || x.from) + ' → ' + xAcctLabel(x.dstId || x.to) + '</div>' +
-                    '<div class="yp-ul"><span>Left ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + fmtNum(x.out) + '</b></div>' +
-                    '<div class="yp-ul"><span>Arrived in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + fmtNum(x.inn) + '</b></div>' +
-                    '<div class="yp-ul"><span>Remains in ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + xBal(x.srcAfter) + '</b></div>' +
-                    '<div class="yp-ul"><span>Now in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + xBal(x.dstAfter) + '</b></div>').join('') + '</div>') : '';
-            const ulPct = Math.round(p.rlifUnlockPct || 50);
-            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RLIF';
-            // Step 1: what to take out, and what each piece is for.
-            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
-            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
-            // Totals per purpose stay the same; only which account pays what changes.

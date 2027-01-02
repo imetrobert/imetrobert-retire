@@ -1,4 +1,96 @@
-[index.html lines 8859-9093; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 8842-9093; generated piece: copy FIND text from here; the change file names index.html]
+    function planLi(it) {
+        const gk = glossaryKeyFor(it.t);
+        return '<li><span class="yp-tag ' + it.g + '">' + (PLAN_GROUP[it.g] || it.g) + '</span> <span class="yp-what">' + it.t + '</span>' +
+            (gk ? ' <a href="#acctGlossary" class="yp-gl" onclick="return glossaryOpen(\'' + gk + '\')">what is a ' + GLOSSARY_TERM[gk] + '?</a>' : '') +
+            ' <button type="button" class="yp-why-btn" aria-expanded="false" onclick="toggleWhy(this)">why</button>' +
+            '<span class="yp-why" hidden>' + (it.why ? it.why + ' ' : '') +
+            '<span class="yp-basis ' + it.basis + '">' + it.basisLabel + '</span>' + it.source + '</span></li>';
+    }
+    function toggleWhy(btn) {
+        const box = btn.parentNode.querySelector('.yp-why');
+        if (!box) return;
+        const open = box.hasAttribute('hidden');
+        if (open) { box.removeAttribute('hidden'); } else { box.setAttribute('hidden', ''); }
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+        btn.textContent = open ? 'hide' : 'why';
+    }
+    // The next year that actually asks something of him, above the cards, so the plan has a headline.
+    function nextActionsHtml(rows, p, ctx) {
+        let first = null, items = [];
+        for (let i = 0; i < rows.length; i++) { const it = yearPlanItems(rows[i], p, ctx); if (it.length) { first = rows[i]; items = it; break; } }
+        if (!first) return '';
+        const yr = ctx.born + Math.round(first.age);
+        return '<div class="next-actions"><b>Next on your list: ' + yr + ' (age ' + first.age + ')</b>' +
+            '<p class="na-detail">The detail behind that year\'s row below, not extra actions: the same money, spelled out.</p><ul>' +
+            items.slice(0, 4).map(planLi).join('') + '</ul>' +
+            (items.length > 4 ? '<p class="na-more">' + (items.length - 4) + ' more in that year, in its card below.</p>' : '') + '</div>';
+    }
+
+    // The whole plan as one timeline (2026-12-30): one block per calendar year, the actions in the order to do them,
+    // the same "why" tap the year cards use, and one plain line for a year that asks nothing. It reads the same
+    // yearPlanItems() the cards read, so the two views can never disagree.
+    function planByYearHtml(rows, p, ctx) {
+        if (!rows || !rows.length) return '';
+        const born = ctx.born;
+        const lastAge = Math.round(rows[rows.length - 1].age);
+        let out = '<h4 class="pby-h">Plan by year</h4>' +
+            '<p class="pby-sub">Every year of the plan, in the order to do each thing. Tap "why" on a line for the reason and what it rests on.</p>';
+        rows.forEach(r => {
+            const items = yearPlanItems(r, p, ctx);
+            const yr = born + Math.round(r.age);
+            const last = Math.round(r.age) === lastAge;
+            out += '<div class="pby-year' + (last ? ' pby-last' : '') + '"><div class="pby-head"><b>' + yr + '</b>' +
+                '<span>age ' + r.age + '</span></div>';
+            // A year is quiet when nothing has to be done: no government step and no money move. A year that only
+            // carries the automatic tax and the OAS payback still says so plainly, then lists those lines.
+            const acts = items.filter(i => i.g === 'gov' || i.g === 'money');
+            if (!acts.length) out += '<p class="pby-quiet">Nothing to do this year.</p>';
+            if (items.length) out += '<ol class="yp-ol pby-ol">' + items.map(planLi).join('') + '</ol>';
+            if (last) out += '<p class="pby-note">The last year of the plan: this is where the money is meant to run out.</p>';
+            out += '</div>';
+        });
+        return out;
+    }
+    function yearCardsHtml(rows, p, annualTarget) {
+        const planCtx = planContext(p, rows);
+        const xAcctLabel = id => { const k = String(id || '').split(':')[0]; return ({ rrsp: 'your RRSP', 'rrsp-new': 'the new RRSP', rrif: 'your RRIF', 'rrif-new': 'the new RRIF', lira: 'the locked-in RRSP', lif: 'the LIF', bell: 'the Bell pension', rlif: 'the RLIF (locked in)', legacy: 'the unlocked pool' })[k] || k; };
+        const ACC = [['rrsp', 'RRSP', 'rrspOnlyDraw'], ['rrif', 'RRIF', 'rrifDraw'], ['rlif', 'Unlocked RLIF', 'rlifUnlockedDraw'], ['lira', 'Locked-in (Bell pension + locked-in RRSP)', 'liraDraw'],
+                     ['nonReg', 'Non-registered savings', 'nonRegDraw'], ['ftq', 'FTQ fund', 'ftqDraw'], ['tfsa', 'TFSA', 'tfsaDraw']];
+        const BAL = [['RRSP', 'simRrspOnly'], ['RRIF', 'simRrifPart'], ['Unlocked RLIF', 'simRlifUnlocked'], ['Bell pension (DC)', 'simBellBal'], ['Locked-in (other)', 'LIRA_ONLY'], ['Non-registered', 'simNonReg'], ['FTQ fund', 'simFtq'], ['TFSA', 'simTfsa']];
+        const R = (label, v, sub) => '<div class="yp-row' + (sub ? ' sub' : '') + '"><span>' + label + '</span>' + (v === null ? '' : '<b>' + fmtNum(v) + '</b>') + '</div>';
+        const has = v => Math.round(v || 0) !== 0;
+        return rows.map(r => {
+            const tgt = (r.targetSpend ?? annualTarget);
+            const evt = r.eventTotalThisYear || 0;
+            const deficit = r.age <= p.lifeExpectancy && r.actualNetTakeHome < (tgt + evt) * 0.98;
+            const total = rowTotalBalance(r);
+            const pens = (r.qppInc || 0) + (r.oasIncGross || 0) + (r.pensionInc || 0) + (r.otherInc || 0) + (r.gisInc || 0);
+            const draws = ACC.map(a => [a, r[a[2]] || 0]).filter(x => has(x[1]));
+            const withdrawn = draws.reduce((t, x) => t + x[1], 0);
+            const taxBill = (r.taxPaid || 0) + (r.clawback || 0);
+            const toTfsa = r.tfsaContribution || 0, toNon = Math.max(0, (r.reinvested || 0) - toTfsa);
+            const routeX = (r.xfers || []).filter(x => x.kind === 'to-rlif' || x.kind === 'direct');
+            const unlock = routeX.length ? 0 : (r.rlifTransferThisYear || 0);   // a named route is shown from its transfer records below, not as the old pooled unlock
+            const xBal = v => (v === undefined || v === null) ? '' : fmtNum(v);
+            // Locked-in accounts: each one's own required minimum next to what was actually taken from it (a withdrawal never counts toward another account's minimum).
+            const lockRows = [['LIF (opened from the locked-in RRSP)', r.lockMinOther, r.liraOnlyDraw], ['LIF you hold', r.lockMinHeld, r.lifHeldDraw], ['Federal RLIF (locked in)', r.lockMinRlif, r.rlifAcctDraw]].concat(r.bellIncAssumed ? [['Bell Retirement Income (assumed, pending Bell confirmation)', r.lockMinBell, r.bellDraw]] : []).filter(a => has(a[1]) || has(a[2]));
+            const lockHtml = (lockRows.length || r.rlifNM || r.lifHeldNM) ? ('<div class="yp-unlock"><b>Locked-in accounts: required minimum and amount taken, each account on its own</b>' +
+                lockRows.map(a => '<div class="yp-ul"><span>' + a[0] + ': required ' + fmtNum(a[1] || 0) + '</span><b>taken ' + fmtNum(a[2] || 0) + '</b></div>').join('') +
+                (r.lifHeldNM ? '<div class="yp-ul"><span>LIF you hold: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') +
+                (r.rlifNM ? '<div class="yp-ul"><span>RLIF: Not modelled (see Setup). Nothing is taken from it and it is not spendable.</span><b>0</b></div>' : '') + '</div>') : '';
+            const routeHtml = routeX.length ? ('<div class="yp-unlock"><b>Moving locked-in money (scenario only: needs confirmation)</b><div class="yp-ulsub">No tax is due on a direct transfer, it uses no RRSP room, and it is not growth or spending cash. The part left in the RLIF stays locked in.</div>' +
+                routeX.map(x => '<div class="yp-ulh">' + (x.kind === 'direct' ? 'Direct transfer' : 'Move into its own RLIF') + ': ' + xAcctLabel(x.srcId || x.from) + ' → ' + xAcctLabel(x.dstId || x.to) + '</div>' +
+                    '<div class="yp-ul"><span>Left ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + fmtNum(x.out) + '</b></div>' +
+                    '<div class="yp-ul"><span>Arrived in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + fmtNum(x.inn) + '</b></div>' +
+                    '<div class="yp-ul"><span>Remains in ' + xAcctLabel(x.srcId || x.from) + '</span><b>' + xBal(x.srcAfter) + '</b></div>' +
+                    '<div class="yp-ul"><span>Now in ' + xAcctLabel(x.dstId || x.to) + '</span><b>' + xBal(x.dstAfter) + '</b></div>').join('') + '</div>') : '';
+            const ulPct = Math.round(p.rlifUnlockPct || 50);
+            const unlockTxt = 'Unlocking ' + ulPct + '% of your locked-in money into a new unlocked RLIF';
+            // Step 1: what to take out, and what each piece is for.
+            // Withholding counts as tax first: each account's withheld amount is the tax paid from that account,
+            // so what is left of its withdrawal is the money you actually receive (spending, events, moves).
+            // Totals per purpose stay the same; only which account pays what changes.
             const pu = (function (src) {
                 const out = {};
                 ACC.forEach(a => { const o = src[a[0]]; out[a[0]] = o ? Object.assign({}, o) : null; });
@@ -159,78 +251,3 @@
                     if (dd) srcLines.forEach(sx => { const v = sx[1] * dd[1] / trDen; if (has(v)) acctHtml += '<div class="yp-xfer in"><span>⬅ Transfer in from <em>' + sx[0] + '</em></span><b>' + fmtNum(v) + '</b></div>'; });
                 }
                 x.note.forEach(n => { acctHtml += '<div class="yp-al">' + n + '</div>'; });
-                const RF = (() => {
-                    const L = r.oBell || 0;
-                    const dIn = ids => routeX.filter(t => t.kind === 'direct' && ids.indexOf(t.dstId ? String(t.dstId).split(':')[0] : t.to) >= 0).reduce((a, t) => a + (t.inn || 0), 0);
-                    const dOut = (id, kind) => routeX.filter(t => (kind ? t.kind === kind : true) && String(t.srcId ? t.srcId : t.from).split(':')[0] === id).reduce((a, t) => a + (t.out || 0), 0);
-                    if (lbl === 'RRSP') return [r.oRrspOnly, dIn(['rrsp', 'rrsp-new']), x.wd, r.rrifConvThisYear || 0];
-                    if (lbl === 'RRIF') return [r.oRrif, (r.rrifConvThisYear || 0) + dIn(['rrif', 'rrif-new']), x.wd, 0];
-                    if (routeX.length && lbl === 'Bell pension') return [L, 0, x.wd, dOut('bell')];
-                    if (routeX.length && (lbl === 'Locked-in (other)' || lbl === 'Locked-in')) return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, 0];
-                    if (routeX.length && /^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, dOut('rlif', 'direct')];
-                    if (lbl === 'Unlocked RLIF') return [r.oRlif, unlock, x.wd, 0];
-                    if (lbl === 'Bell pension') return [L, 0, x.wd, r.ulFromBell || 0];
-                    if (lbl === 'Locked-in (other)' || lbl === 'Locked-in') return [Math.max(0, (r.oLira || 0) - L), 0, x.wd, r.ulFromOther || 0];
-                    if (/^Locked-in/.test(lbl)) return [r.oLira, 0, x.wd, unlock];
-                    if (lbl === 'Non-registered savings') return [r.oNon, toNon, x.wd, 0];
-                    if (lbl === 'FTQ fund') return [r.oFtq, 0, x.wd, 0];
-                    if (lbl === 'TFSA') return [r.oTfsa, toTfsa, x.wd, 0];
-                    return null;
-                })();
-                if (RF) {
-                    const gr = bv - RF[0] - RF[1] + RF[2] + RF[3];
-                    const rl = (t, v, sign) => '<div class="yp-rl"><span>' + t + '</span><b>' + (sign || '') + fmtNum(Math.abs(v)) + '</b></div>';
-                    acctHtml += '<details class="yp-roll"><summary>Left after growth <b>' + fmtNum(bv) + '</b></summary>' +
-                        rl('Start of year', RF[0]) +
-                        (has(RF[1]) ? rl('+ Moved in', RF[1]) : '') +
-                        (has(RF[2]) ? rl('− Withdrawn', RF[2]) : '') +
-                        (has(RF[3]) ? rl(lbl === 'RRSP' ? '− Moved into your RRIF' : (routeX.length ? '− Direct transfer out' : '− Unlocked into the new RLIF'), RF[3]) : '') +
-                        rl((gr < 0 ? '− ' : '+ ') + 'Market ' + (gr < 0 ? 'loss' : 'growth') + ' (' + (r.rate * 100).toFixed(1) + '% for the year)', gr) +
-                        '<div class="yp-rl tot"><span>= Left in this account</span><b>' + fmtNum(bv) + '</b></div></details></div>';
-                } else acctHtml += '<div class="yp-ab">Left after growth <b>' + fmtNum(bv) + '</b></div></div>';
-            });
-            if (idle.length) acctHtml += '<div class="yp-idle">Not touched this year: ' + idle.join(', ') + '</div>';
-            acctHtml += '<div class="yp-idle">Tax is held back at source on RRSP withdrawals (on every dollar), on RRIF and locked-in withdrawals (only above the yearly minimum) and on FTQ. Non-registered and TFSA never have any.' + (has(r.withholdingTax) ? ' Total held back: about ' + fmtNum(r.withholdingTax) + ', credited against your tax when you file.' : '') + '</div>';
-            const stepH = (n, t, v) => '<div class="yp-step"><h4><i>' + n + '</i><em>' + t + '</em>' + (v === null ? '' : '<span>' + fmtNum(v) + '</span>') + '</h4>';
-            const planItems = yearPlanItems(r, p, planCtx);
-            const actsHtml = yearPlanHtml(planItems, r, p);
-            const body = actsHtml +
-                '<div class="yp-top"><span>Total to take out this year</span><b>' + fmtNum(withdrawn) + '</b></div>' +
-                (has(r.rrifConvThisYear) ? ('<div class="yp-unlock"><b>Turning ' + fmtNum(r.rrifConvThisYear) + ' of your RRSP into a RRIF</b><div class="yp-ulsub">No tax is due on the switch. From next year this part has a yearly minimum (the bank does not withhold tax on the minimum), and from age 65 what you take from it counts as pension income.</div></div>') : '') +
-                routeHtml + lockHtml +
-                (has(unlock) ? ('<div class="yp-unlock"><b>' + unlockTxt + '</b><div class="yp-ulsub">This year you moved ' + ulPct + '% of your locked-in money into your unlocked RLIF. No tax is due on the transfer.</div>' +
-                    '<div class="yp-ulh">1) Locked-in accounts: before → after</div>' +
-                    (r.ulBellBefore > 0.5 ? '<div class="yp-ul"><span>Bell pension (DC)</span><b>' + fmtNum(r.ulBellBefore) + ' → ' + fmtNum(r.ulBellBefore - r.ulFromBell) + '</b></div>' : '') +
-                    (r.ulOtherBefore > 0.5 ? (r.ulOtherElig ? '<div class="yp-ul"><span>Locked-in (other)</span><b>' + fmtNum(r.ulOtherBefore) + ' → ' + fmtNum(r.ulOtherBefore - r.ulFromOther) + '</b></div>' : '<div class="yp-ul"><span>Quebec LIRA / LIF: cannot be unlocked this way</span><b>' + fmtNum(r.ulOtherBefore) + ' (unchanged)</b></div>') : '') +
-                    '<div class="yp-ulh">2) New unlocked RLIF</div>' +
-                    (has(r.ulFromBell) ? '<div class="yp-ul"><span>From Bell pension (DC)</span><b>' + fmtNum(r.ulFromBell) + '</b></div>' : '') +
-                    (has(r.ulFromOther) ? '<div class="yp-ul"><span>From locked-in (other)</span><b>' + fmtNum(r.ulFromOther) + '</b></div>' : '') +
-                    '<div class="yp-ul tot"><span>New unlocked RLIF</span><b>' + fmtNum(unlock) + '</b></div></div>') : '') + hsCardNote(r) + '<div class="yp-do"><h5>Do this</h5>' + acctHtml + '</div>' +
-                '<details class="yp-why"><summary>How each dollar is used: spending, taxes, moves</summary>' +
-                '<div class="yp-row sub"><span>for spending, tax and money moved' + (has(pens) ? ' (QPP, OAS and pension income of ' + fmtNum(pens) + ' comes in on top)' : '') + '</span></div>' +
-                stepH(1, 'Spending', living + evt) + s1 + '</div>' +
-                stepH(2, 'Taxes', taxBill) + (s2 || R('No tax this year', null)) + '</div>' +
-                (s3 ? stepH(3, 'Moved or reinvested', moveTot) + s3 + '</div>' : '') +
-                '</details>' +
-                '<div class="yp-check"><span>Money in</span> <b>' + fmtNum(withdrawn + pens) + '</b> = <span>spending</span> <b>' + fmtNum(living + evt) + '</b> + <span>tax</span> <b>' + fmtNum(taxBill) + '</b> + <span>reinvested</span> <b>' + fmtNum(r.reinvested || 0) + '</b></div>' +
-                '<details class="bal"><summary>Left in each account after growth · ' + fmtCompact(total) + '</summary>' +
-                BAL.map(b2 => { const v = b2[1] === 'LIRA_ONLY' ? Math.max(0, (r.simLira || 0) - (r[SPLB] || 0)) : r[b2[1]]; return has(v) ? R(b2[0], v) : ''; }).join('') +
-                '<div class="yp-row sub"><span>Market return this year</span><span>' + (r.rate * 100).toFixed(1) + '%</span></div></details>';
-            const perMo = fmtNum((r.actualNetTakeHome) / 12);
-            const headline = deficit ? 'Short: only ' + perMo + '/mo' : 'Take out ' + fmtCompact(withdrawn);
-            const sub = deficit ? 'Target not fully met' : 'To spend ' + perMo + '/mo' + (has(taxBill) ? ' · tax ' + fmtCompact(taxBill) : '') + (moveTot > 1 ? ' · move ' + fmtCompact(moveTot) : '');
-            return '<details class="yp' + (deficit ? ' deficit' : '') + '" id="yp-' + Math.round(r.age) + '"><summary>' +
-                '<span class="yp-age">' + ((p && p.currentAge > 0) ? '<small class="yp-yr">' + (new Date().getFullYear() + Math.round(r.age - p.currentAge)) + '</small>' : '') + r.age + '<small>age</small><em class="yp-rate ' + (r.rate > 0.00005 ? 'up' : r.rate < -0.00005 ? 'down' : '') + '">' + (r.rate > 0 ? '+' : '') + (r.rate * 100).toFixed(1) + '%</em><small>growth</small></span>' +
-                '<span class="yp-main"><b>' + headline + '</b><small>' + sub + '</small></span>' +
-                '<span class="yp-chev">›</span></summary><div class="yp-body">' + body + '</div></details>';
-        }).join('');
-    }
-
-    // ---- LIF and RLIF moves, in order (2026-12-30) ----
-    // What to do with locked-in money, in the order it has to happen, each line tagged with what it rests on: what Bell
-    // confirmed by phone on December 30, 2026, a public federal rule, or an assumption this planner takes. The dollars
-    // come from the plan's own run; when nothing is modelled the card says what is missing instead of inventing a date.
-    function lifRlifTag(kind) {
-        const t = { bell: ['Confirmed by Bell', '#166534', '#f0fdf4'], fed: ['Federal rule (public)', '#1d4ed8', '#eff6ff'], asm: ['Assumed', '#b45309', '#fffbeb'] }[kind];
-        return '<span style="display:inline-block; font-size:11px; font-weight:700; color:' + t[1] + '; background:' + t[2] + '; border:1px solid ' + t[1] + '; border-radius:10px; padding:1px 7px; margin-right:6px; white-space:nowrap;">' + t[0] + '</span> ';
-    }

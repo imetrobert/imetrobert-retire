@@ -1,4 +1,100 @@
-[index.html lines 5785-6027; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 5764-6042; generated piece: copy FIND text from here; the change file names index.html]
+    function ageCellHtml(r) {
+        const pu = r.purposes;
+        const any = pu && (PURPOSE_KEYS.some(k => Math.round(r[DRAW_FIELD[k]] || 0) > 0) || pu.rlifUnlock > 0.5);
+        return '<td class="col-neutral age-cell"><strong>' + r.age + '</strong>' +
+            (r.eventTotalThisYear > 0 ? '<span class="evt-dot" title="Life event this year — expand to see it">🎉</span>' : '') +
+            (any ? '<button type="button" class="row-expand" aria-expanded="false" title="Show what every withdrawal this year is for" onclick="togglePurposeRow(this, event)">⊞</button>' : '') + '</td>';
+    }
+    const PURPOSE_KEYS = ['rrsp', 'rrif', 'rlif', 'lira', 'nonReg', 'ftq', 'tfsa'];
+
+    function purposeToolbarHtml() {
+        return '<div class="purpose-toolbar">' +
+            '<button type="button" class="secondary" onclick="setAllPurposes(true)">Expand all purposes</button>' +
+            '<button type="button" class="secondary" onclick="setAllPurposes(false)">Collapse</button>' +
+            '<span class="note-text">Tap any withdrawal to see what it is for, or ⊞ beside an age to open that whole year.</span></div>' +
+            '<div class="purpose-key">' +
+            '<span class="pk pk-income"><b>Income</b> — treat as normal retirement income this year</span>' +
+            '<span class="pk pk-event"><b>Event</b> — pays for the named event</span>' +
+            '<span class="pk pk-tax"><b>Tax</b> — extra drawn for the tax bill: set it aside, not spending cash</span>' +
+            '<span class="pk pk-transfer"><b>Transfer</b> — moved, not spent: do it this year (melt-down, → TFSA, surplus)</span></div>';
+    }
+    function togglePurposeCell(td) { td.classList.toggle('expanded'); }
+    function togglePurposeRow(btn, ev) {
+        if (ev) ev.stopPropagation();
+        const tr = btn.closest('tr');
+        const open = !tr.classList.contains('expanded-row');
+        tr.classList.toggle('expanded-row', open);
+        if (!open) tr.querySelectorAll('td.expanded').forEach(td => td.classList.remove('expanded'));
+        btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+    // Collapsing always returns to the simple totals, however things were opened.
+    function setAllPurposes(open) {
+        const t = document.querySelector('#scheduleOutput table');
+        if (!t) return;
+        t.classList.toggle('expand-all-years', open);
+        if (!open) {
+            t.querySelectorAll('td.expanded').forEach(td => td.classList.remove('expanded'));
+            t.querySelectorAll('tr.expanded-row').forEach(tr => {
+                tr.classList.remove('expanded-row');
+                const b = tr.querySelector('.row-expand'); if (b) b.setAttribute('aria-expanded', 'false');
+            });
+        }
+    }
+    function purposesAreOpen() {
+        const t = document.querySelector('#scheduleOutput table');
+        return !!t && (t.classList.contains('expand-all-years') || !!t.querySelector('td.expanded, tr.expanded-row'));
+    }
+
+    function scaleRowsForDisplay(rows, real) {
+        if (!real) return rows;
+        return rows.map(r => {
+            const f = 1 / (r.inflationIndex || 1);
+            const o = Object.assign({}, r);
+            MONEY_FIELDS.forEach(k => { if (typeof o[k] === 'number') o[k] = o[k] * f; });
+            if (o.purposes) o.purposes = scalePurposes(o.purposes, f);
+            return o;
+        });
+    }
+
+    // ---- Guaranteed Income Supplement (2026-12-01). Tax-free, paid from 65 with OAS, based on LAST year's income
+    // without OAS. The basic part falls by 50% of income (single) or 25% of the couple's combined income (each, when
+    // both get OAS); the top-up part falls by 25% of income above $2,000 (single) or 12.5% of combined income above
+    // $4,000 (each). With the October-December 2026 amounts this reproduces canada.ca's income cut-offs within ~$30.
+    // Not estimated: a spouse who gets no OAS or the Allowance, household mode, residence under 10 years.
+    function gisAnnual(incomeExOas, cat, rules, idx) {
+        const single = cat === 'single';
+        const max = (single ? rules.gisSingleMaxMonthly : rules.gisCoupleMaxMonthly) * 12 * idx;
+        const topCut = (single ? rules.gisSingleTopupCutoff : rules.gisCoupleTopupCutoff) * idx;
+        const topFree = (single ? 2000 : 4000) * idx, topRate = single ? 0.25 : 0.125, baseRate = single ? 0.5 : 0.25;
+        if (!(max > 0)) return 0;
+        const top = Math.max(0, topRate * (topCut - topFree)), base = Math.max(0, max - top), inc = Math.max(0, incomeExOas);
+        return Math.max(0, base - baseRate * inc) + Math.max(0, top - topRate * Math.max(0, inc - topFree));
+    }
+    function runSimulation(p, qppAge, oasAge, taxRulesBase, wantPurposes) {
+        const currentYear = new Date().getFullYear();
+        const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
+        const retDuration = Math.max(0, p.lifeExpectancy - p.targetAge);
+        const inflOn = (p.inflationMode || 'none') !== 'none';
+        const idxAtAge = (age) => inflationIndex(p, Math.max(0, age - p.currentAge), taxRulesBase);
+        const infRateAtAge = (age) => inflationRateForYear(p, Math.max(1, age - p.currentAge), taxRulesBase);
+        const realBasis = inflOn && p.returnBasis === 'real';
+        let preRate = p.returnPre / 100;
+        if (realBasis) preRate = (1 + preRate) * (yearsToRet > 0 ? Math.pow(inflationIndex(p, yearsToRet, taxRulesBase), 1 / yearsToRet) : (1 + inflationRateForYear(p, 1, taxRulesBase))) - 1;
+        const periodsPerYear = getPeriodsPerYear(p);
+
+        let rrspFuture = growAsset(p.currentRrsp, p.contribRrsp, yearsToRet, preRate);
+        const tfsaFuture = growAsset(p.currentTfsa, p.contribTfsa, yearsToRet, preRate);
+        // The Bell DC pension is its own entry and is always a FEDERAL locked-in pool;
+        // the LIRA balance follows the chosen jurisdiction. simLira below is the total of
+        // both (so reporting is unchanged) and simBell is the federal part of it.
+        const bellFuture = growAsset(p.bellDcBalance || 0, p.contribBellDc || 0, yearsToRet, preRate);
+        const rlifFuture = growAsset(p.rlifOpenBal || 0, 0, yearsToRet, preRate);   // a federal RLIF you already hold: its own locked-in account (inside the locked-in total, like Bell)
+        const lifHeldFuture = growAsset(p.lifHeldBal || 0, 0, yearsToRet, preRate);   // a LIF you already hold: its own payout account (inside the locked-in total)
+        const liraFuture = growAsset(p.liraBalance || 0, p.contribLira || 0, yearsToRet, preRate) + bellFuture + rlifFuture + lifHeldFuture;
+        const ftqFuture = growAsset(p.ftqBalance, p.contribFtq, yearsToRet, preRate);
+        let nonRegFuture = growAsset(p.currentNonReg, p.contribNonReg, yearsToRet, preRate);
+        const spouseTfsaFuture = p.calcMode === 'couple' ? growAsset(p.spouseTfsa, p.spouseContribTfsa, yearsToRet, preRate) : 0;
 
         const annualNetNeed = getAnnualNetNeed(p);
 
@@ -182,63 +278,3 @@
         // maxed when you retire). From then on each year adds that year's new allowance,
         // estimated as $7,000 indexed to inflation and rounded to $500 (x2 for a couple).
         const tfsaPersons = p.calcMode === 'couple' ? 2 : 1;
-        const tfsaLimitAtAge = (age) => (inflOn ? Math.round(TFSA_ANNUAL_LIMIT * idxAtAge(age) / 500) * 500 : TFSA_ANNUAL_LIMIT) * tfsaPersons;
-        let tfsaRoom = Math.max(0, p.tfsaRoomNow || 0), lastTfsaDraw = 0;
-        let gisPrevInc = null; // last year's income without OAS (GIS test)
-        let lastStandardTaxable = 0, lastOasGross = 0; // final-year income, used to stack the tax-at-death on top
-        let scheduleRows = [];
-        let lastYearLossSim = false;   // lower-spending rule: was last year's market return below zero?
-        const yearReturns = [];   // the market return drawn for each year of this run (used by the Monte Carlo run summary)
-
-        // Route timing: the transfer runs only in the modeled calendar year that matches the entered unlock date AND the entered age. It is never moved to the first retirement year.
-        const yrOfDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return null; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return (t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da) ? y : null; };
-        const routeTiming = (() => {
-            if (!routeMode || !p.rlifUnlockEnabled || !(p.rlifUnlockPct > 0)) return null;
-            // The explicit guardrail (2026-12-31): "leave my Bell pension alone" stops every Bell move, including the route
-            // the planner would otherwise propose on its own. Nothing else about the plan changes.
-            if (p.bellKeepPension === 'on' && p.rlifSrc === 'bell') return null;
-            const dateSet = d => String(d || '').trim() !== '';
-            // The planner decides the dates when the person has not entered any (2026-12-30): a blank set of dates is not a
-            // missing answer any more, it is a proposal the planner makes and labels.
-            const bellProp = (p.rlifSrc === 'bell' && bellHasFunds(p)) ? bellRouteProposal(p) : null;
-            const proposed = !!(bellProp && !dateSet(p.bellExitDate) && !dateSet(p.rlifDepositDate) && !dateSet(p.rlifUnlockDate));
-            const exitD = proposed ? bellProp.exit : p.bellExitDate, depD = proposed ? bellProp.deposit : p.rlifDepositDate, unlD = proposed ? bellProp.unlock : p.rlifUnlockDate;
-            const spouseAns = p.rlifHasSpouse || (bellProp ? bellProp.spouse : '');
-            const entAge = proposed ? bellProp.age : (p.rlifUnlockAgeEntered > 0 ? p.rlifUnlockAgeEntered : p.rlifUnlockAge);
-            const ageYr = currentYear + Math.round(entAge - p.currentAge), uY = yrOfDate(unlD), dY = yrOfDate(depD), bY = yrOfDate(exitD);
-            const firstYr = currentYear + Math.round(p.targetAge - p.currentAge), lastYr = firstYr + Math.min(50, retDuration) - 1, dueYear = uY !== null ? uY : ageYr;
-            let why = '';
-            const provNoDates = provRun && p.rlifSrc === 'bell';   // provisional: no Bell dates are entered or invented, so the dated Bell gates do not apply
-            const iso = d => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(d || '')); if (!m) return false; const y = +m[1], mo = +m[2], da = +m[3], t = new Date(Date.UTC(y, mo - 1, da)); return t.getUTCFullYear() === y && t.getUTCMonth() === mo - 1 && t.getUTCDate() === da; };
-            const provDateIssue = () => {
-                const due = uY !== null ? uY : ageYr, where = uY !== null ? ' (your unlock date)' : ' (age ' + entAge + ' in this plan)';
-                for (const [nm, v] of [['Bell eligibility date', exitD], ['first-deposit date', depD], ['unlock date', unlD]])
-                    if (dateSet(v) && !iso(v)) return 'Blocked: the ' + nm + ' (' + v + ') is not a real calendar date, so this assumed scenario cannot use it and did not move any money. Fix or clear it; an entered date is never ignored.';
-                if (dY !== null && dY !== due) return 'Blocked: the first deposit into the RLIF (' + depD + ') is in ' + dY + ', but this assumed scenario moves the money in ' + due + where + '. Neither leg was made. Clear the date or change the age so they match; an entered date is never ignored.';
-                if (iso(exitD)) {
-                    const B = exitD;
-                    if (B > due + '-12-31') return 'Blocked: the Bell date (' + B + ') is after the end of ' + due + ', the year this assumed scenario would move the money' + where + '. Neither leg was made.';
-                    if (iso(depD) && depD < B) return 'Blocked: the first deposit into the RLIF (' + depD + ') is before the Bell date (' + B + '). Neither leg was made, and the dates were not moved to fit.';
-                    if (iso(unlD) && unlD < B) return 'Blocked: the unlock date (' + unlD + ') is before the Bell date (' + B + '). Neither leg was made, and the dates were not moved to fit.';
-                }
-                return '';
-            };
-            const noBellRouteCase = p.__bellNoRoute === true && p.rlifSrc === 'bell';   // deferred and estimate cases: the dated route runs only in its own forecast
-            if (noBellRouteCase) why = 'Not used in this case: a Bell transfer route is shown only in its own forecast. Nothing moved here, and no Bell money is assumed to move.';
-            else if (provRun && dateSet(p.bellExitDate) && p.bellExitConfirmed === 'on') why = 'Not used: Bell eligibility is confirmed, so the real dated route applies instead of this scenario. No transfer was made.';
-            else if (provRun && p.rlifSrc === 'bell' && provDateIssue()) why = provDateIssue();
-            else if (!provRun && p.rlifSrc === 'bell' && p.bellExitConfirmed === 'on' && dateSet(exitD) && bY === null) why = 'Not confirmed: the Bell eligible date (' + exitD + ') is not a real calendar date, so no Bell transfer was made. Fix the date; it is never ignored.';
-            if (why) { /* decided above */ }
-            else if (p.rlifSrc === 'bell' && !provNoDates && !proposed && !(p.bellExitConfirmed === 'on' && exitD)) why = 'Not confirmed: the administrator has not confirmed the Bell eligible date (Step 2), so no Bell transfer is shown as having happened.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && dY === null) why = 'Not confirmed: the date the Bell money is first deposited into the RLIF is missing or not a valid date, so neither the move into the RLIF nor the unlock was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && uY === null) why = 'Not confirmed: the unlock date is missing or not a valid date. A Bell route needs both the deposit date and the unlock date, so neither the move into the RLIF nor the unlock was made (it was not moved to the year of the entered age).';
-            else if (uY !== null && uY !== ageYr) why = 'Dates and age disagree: the unlock date is in ' + uY + ', but age ' + entAge + ' is reached in ' + ageYr + ' in this plan (you are ' + p.currentAge + ' in ' + currentYear + '). No transfer was made; change the date or the age so they match.';
-            else if (uY !== null && dY !== null && dY !== uY) why = 'Not modelled: the first deposit into the RLIF (' + dY + ') and the unlock (' + uY + ') fall in different calendar years, and this planner does both in one year. No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && String(depD) < String(exitD)) why = 'Blocked: the first deposit into the RLIF (' + depD + ') is before the confirmed Bell eligible date (' + exitD + '). Neither the move into the RLIF nor the unlock was made, even though the later unlock date is eligible.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && unlD && String(unlD) < String(exitD)) why = 'Blocked: the unlock date (' + unlD + ') is before the confirmed Bell eligible date (' + exitD + '). No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && bY !== null && dueYear < bY) why = 'Blocked: the unlock year (' + dueYear + ') is before the confirmed Bell eligible date (' + exitD + '). No transfer was made.';
-            else if (p.rlifSrc === 'bell' && !provNoDates && spouseAns !== 'yes' && spouseAns !== 'no') why = 'Not confirmed: whether you have a spouse or common-law partner is not answered and the household setup does not say, so the route is not confirmed and no transfer was made.';
-            else if (dueYear < firstYr) why = 'Not modelled before retirement: the route is due in ' + dueYear + ' (age ' + entAge + ') but retirement starts in ' + firstYr + ', and this planner cannot move money before retirement. No transfer was made, and it was not moved to the first retirement year.';
-            else if (dueYear > lastYr) why = 'No transfer: the unlock year (' + dueYear + ') is after the end of the plan (' + lastYr + ').';
-            return { dueYear: dueYear, age: entAge, why: why, proposed: proposed, spouse: spouseAns, exit: exitD, deposit: depD, unlock: unlD };
-        })();

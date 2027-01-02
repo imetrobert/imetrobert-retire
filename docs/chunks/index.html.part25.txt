@@ -1,4 +1,87 @@
-[index.html lines 7409-7631; generated piece: copy FIND text from here; the change file names index.html]
+[index.html lines 7401-7637; generated piece: copy FIND text from here; the change file names index.html]
+
+        const showRlifCols = !!p.rlifUnlockEnabled;
+        const showOtherCol = finalRun.scheduleRows.some(r => (r.otherInc || 0) > 0);
+        const showGisCol = finalRun.scheduleRows.some(r => (r.gisInc || 0) > 0);
+        let schedHtml = `
+            <table class="sched-table">
+                <tr>
+                    <th class="col-neutral">Age</th>
+                    <th class="col-total">Monthly Spend 📈</th>
+                    <th class="col-neutral">Post Ret Rate</th>
+                    <th class="col-income">RRSP Draw</th>
+                    <th class="col-balance">RRSP Bal</th>
+                    <th class="col-income">RRIF Draw</th>
+                    <th class="col-balance">RRIF Bal</th>
+                    ${showRlifCols ? '<th class="col-special">RLIF Transfer</th><th class="col-income">Unlk. RRIF Draw</th><th class="col-balance">Unlk. RRIF Bal</th>' : ''}
+                    <th class="col-income">Locked-in Draw</th>
+                    <th class="col-balance">Locked-in Bal</th>
+                    <th class="col-income">Non-Reg Draw</th>
+                    <th class="col-balance">Non-Reg Bal</th>
+                    <th class="col-income">FTQ Draw</th>
+                    <th class="col-balance">FTQ Bal</th>
+                    <th class="col-income">TFSA Draw</th>
+                    <th class="col-balance">TFSA Bal</th>
+                    <th class="col-special">→ TFSA 📥</th>
+                    <th class="col-income">QPP</th>
+                    <th class="col-income">OAS (gross)</th>
+                    ${showOtherCol ? '<th class="col-income">Other income</th>' : ''}
+                    ${showGisCol ? '<th class="col-income">GIS (tax-free)</th>' : ''}
+                    <th class="col-tax">OAS Clawback</th>
+                    <th class="col-tax">Est. Tax</th>
+                    <th class="col-tax">Withholding 🔶</th>
+                    <th class="col-special">Reinvested</th>
+                    <th class="col-total">Net Spend</th>
+                </tr>
+        `;
+
+        scaleRowsForDisplay(finalRun.scheduleRows, p.showRealDollars).forEach(r => {
+            const combinedTargetForRow = (r.targetSpend ?? annualTargetSpend) + (r.eventTotalThisYear || 0);
+            const isDeficitYear = r.age <= p.lifeExpectancy && r.actualNetTakeHome < combinedTargetForRow * 0.98;
+            schedHtml += `
+                <tr class="${isDeficitYear ? 'deficit-row' : ''}">
+                    ${ageCellHtml(r)}
+                    <td class="col-total" style="font-weight:bold;">${fmtNum((r.targetSpend ?? annualTargetSpend) / 12)}</td>
+                    <td class="col-neutral" style="color: ${r.rate < 0 ? '#dc2626' : 'inherit'}">${(r.rate * 100).toFixed(1)}%</td>
+                    ${drawCellHtml(r, 'rrsp')}
+                    <td class="col-balance">${fmtNum(r.simRrspOnly)}</td>
+                    ${drawCellHtml(r, 'rrif')}
+                    <td class="col-balance">${fmtNum(r.simRrifPart)}</td>
+                    ${showRlifCols ? `<td class="col-special" style="${r.rlifTransferThisYear > 0 ? 'font-weight:bold' : ''}">${r.rlifTransferThisYear > 0 ? fmtNum(r.rlifTransferThisYear) : '—'}</td>${drawCellHtml(r, 'rlif')}<td class="col-balance">${fmtNum(r.simRlifUnlocked)}</td>` : ''}
+                    ${drawCellHtml(r, 'lira')}
+                    <td class="col-balance">${fmtNum(r.simLira)}</td>
+                    ${drawCellHtml(r, 'nonReg')}
+                    <td class="col-balance">${fmtNum(r.simNonReg)}</td>
+                    ${drawCellHtml(r, 'ftq')}
+                    <td class="col-balance">${fmtNum(r.simFtq)}</td>
+                    ${drawCellHtml(r, 'tfsa')}
+                    <td class="col-balance">${fmtNum(r.simTfsa)}</td>
+                    <td class="col-special">${(r.tfsaContribution || 0) > 1 ? fmtNum(r.tfsaContribution) : (r.tfsaSkippedLossYear ? '⛔ loss yr' : '—')}</td>
+                    <td class="col-income">${fmtNum(r.qppInc)}</td>
+                    <td class="col-income">${fmtNum(r.oasIncGross)}</td>
+                    ${showOtherCol ? `<td class="col-income">${fmtNum(r.otherInc)}</td>` : ''}
+                    ${showGisCol ? `<td class="col-income">${fmtNum(r.gisInc)}</td>` : ''}
+                    <td class="col-tax">${r.clawback > 0 ? '(' + fmtNum(r.clawback) + ')' : '—'}</td>
+                    <td class="col-tax">(${fmtNum(r.taxPaid)})</td>
+                    <td class="col-tax" style="${r.withholdingTax > 0 ? 'font-weight:bold;' : ''}">${r.withholdingTax > 0 ? '🔶 (' + fmtNum(r.withholdingTax) + ')' : '—'}</td>
+                    <td class="col-special">${r.reinvested > 0 ? fmtNum(r.reinvested) : '—'}</td>
+                    <td class="col-total" style="color:${isDeficitYear ? '#dc2626' : 'inherit'}">(${fmtNum(r.actualNetTakeHome)})</td>
+                </tr>
+            `;
+        });
+        schedHtml += `</table>`;
+        const legendHtml = `
+            <div class="sched-legend">
+                <span><span class="swatch" style="background:#a7f3d0;"></span>Income received (withdrawals, QPP, OAS)</span>
+                <span><span class="swatch" style="background:#bfdbfe;"></span>Balance remaining in account</span>
+                <span><span class="swatch" style="background:#fecaca;"></span>Tax / clawback (money taken away)</span>
+                <span>🔶 = withholding tax applied that year (immediate cash-flow hit)</span>
+                <span><span class="swatch" style="background:#fde68a;"></span>One-off transfer or reinvestment (not spent)</span>
+                <span><span class="swatch" style="background:#cbd5e1;"></span>Net spend (bottom line, after tax)</span>
+                <span>📈 Monthly Spend = your monthly amount after inflation (before one-off events), ${p.showRealDollars ? "shown in today's dollars" : (((p.inflationMode || 'none') !== 'none') ? 'shown in future dollars — it rises each year to keep your purchasing power' : 'flat: inflation is turned off')}</span>
+            </div>
+        `;
+        document.getElementById('scheduleOutput').innerHTML = purposeToolbarHtml() + legendHtml + schedHtml;
 
         const yearsToRet = Math.max(0, p.targetAge - p.currentAge);
         const retDuration = Math.max(0, p.lifeExpectancy - p.targetAge);
@@ -153,72 +236,3 @@
         const mv = (lastFinalRun && lastFinalRun.acctLedger) ? '\n\nAccount moves (same list as the timeline)\n' + acctMovesCsv() : '';
         return outHeaders.join(',') + '\n' + outRows.map(row => row.join(',')).join('\n') + mv;
     }
-
-    // ---- Account moves: Setup list, timeline and its CSV (rules come from ACCT_RULES; this part only draws) ----
-    // Bell funds the way the simulation sees them: growAsset(bellDcBalance, contribBellDc, yearsToRet, ...) is positive when the balance is
-    // positive OR annual contributions will run for at least one working year. A separate LIRA (liraBalance) is never counted here.
-    function bellHasFunds(p) {
-        return (p.bellDcBalance || 0) > 0 || ((p.contribBellDc || 0) > 0 && Math.max(0, p.targetAge - p.currentAge) > 0);
-    }
-    function movesInput(p) {
-        const fedLira = (p.liraBalance > 0 && p.liraJurisdiction !== 'quebec');
-        return {
-            hasRrsp: p.currentRrsp > 0, quebecLira: p.liraBalance > 0 && p.liraJurisdiction === 'quebec', federalLocked: fedLira || bellHasFunds(p),
-            rlif: { jurisdiction: 'federal', ageReached: Math.max(55, p.rlifUnlockAge || 65), used: false, pct: p.rlifUnlockPct, hasSpouse: p.rlifHasSpouse, spouseAttest: p.rlifSpouseAttest, depositDate: p.rlifDepositDate, unlockDate: p.rlifUnlockDate },
-            bell: bellHasFunds(p) ? { balance: p.bellDcBalance || 0, funded: true, confirmed: p.bellExitConfirmed, exitDate: p.bellExitDate, dest: 'lif' } : null,
-            route: routeInputOf(p)
-        };
-    }
-    // The route's inputs, the same for Setup, the simulation and the strategy table. rrspExists/rrifExists are true only if that account exists when the plan starts
-    // or a planned RRSP-to-RRIF transfer opens the RRIF at or before the unlock age. The simulation re-checks both on the actual transfer date.
-    // The planner decides the Bell exit and the RLIF dates itself (2026-12-30, Robert's ruling): the exit is January of the
-    // first modelled year, never before the calendar year he turns 55; the first deposit into its own federal RLIF follows a
-    // month later and the one-time 50% unlock a month after that, inside the federal 60-day window. The spouse answer comes
-    // from the household setup instead of a question, and the consent note stays in the why.
-    // The Bell card holds facts only. Until Bell's written rules arrive, the planner assumes the pension moves out at the time
-    // it judges best, inside the federal timing rules, and it picks the destination itself. Nothing on the card asks him to choose.
-    function bellMoveOutOn() { const b = parseFloat((document.getElementById('bellDcBalance') || {}).value) || 0; return b > 0; }
-    // The planner picks the destination from what it knows: an RRSP he already holds if there is one, otherwise a new one.
-    function bellDestVal() {
-        const rrsp = parseFloat((document.getElementById('currentRrsp') || {}).value) || 0;
-        return rrsp > 0 ? 'rrsp:existing' : 'rrsp:new';
-    }
-    // A destination named in a profile (an older saved plan, or a route driven from the optional card) still wins over the
-    // planner's own choice; only a blank or legacy pooled value is replaced by it.
-    let EXPLICIT_RLIF_DEST = '';
-    function bellMoveOutUi() {
-        try { bellIllusUi(); } catch (e) { /* the form is still loading */ }
-    }
-
-    function bellRouteProposal(p) {
-        const curY = new Date().getFullYear();
-        const cur = Math.max(0, p.currentAge || 0), ret = Math.max(cur, p.targetAge || cur);
-        const firstYr = curY + Math.round(ret - cur), y55 = curY + Math.round(55 - cur);
-        const planned = Math.round(Number(p.bellPlannedExitYear) || 0);   // optional: the year he plans to leave Bell
-        const today = new Date(), nowMs = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-        let yr = Math.max(firstYr, y55, planned > 0 ? Math.max(planned, y55) : 0);
-        // never propose a date that has already passed: if this year's unlock date is gone, the plan starts next year
-        while (Date.UTC(yr, 2, 15) < nowMs) yr += 1;
-        const ageAt = Math.round(cur + (yr - curY));
-        const pad = n => (n < 10 ? '0' + n : '' + n), dt = (m, d) => yr + '-' + pad(m) + '-' + pad(d);
-        const spouse = (p.calcMode === 'couple' || p.hhSpouse) ? 'yes' : 'no';
-        return {
-            year: yr, age: ageAt, spouse: spouse,
-            exit: dt(1, 15), deposit: dt(2, 15), unlock: dt(3, 15),
-            why: 'Proposed by the planner: leave Bell in ' + yr + ' (age ' + ageAt + '), the money moves into its own federal RLIF on ' + dt(2, 15) +
-                 ', and the one-time 50% unlock follows on ' + dt(3, 15) + ', inside the 60-day window. The earliest this is allowed is the calendar year you turn 55' +
-                 (yr === y55 && firstYr < y55 ? ', and your retirement year comes first, so the transfer waits for 55' : '') + '.' +
-                 (spouse === 'yes' ? ' Your spouse or partner\'s signed consent attestation is required before the unlock.' : '')
-        };
-    }
-    // A date entered before this change is kept and still wins, but there is no box for it any more: the planner proposes the dates itself.
-    const RLIF_CARRIED = { bellExitConfirmed: '', bellExitDate: '', rlifDepositDate: '', rlifUnlockDate: '' };
-    function routeInputOf(p, over) {
-        const q = Object.assign({}, p, over || {}), fedLira = (q.liraBalance > 0 && q.liraJurisdiction !== 'quebec');
-        const rrifBal = q.rrifAlready === 'on' ? ((q.rrifOpenBal === null || q.rrifOpenBal === undefined) ? Math.max(0, q.currentRrsp) : Math.min(Math.max(0, q.currentRrsp), Math.max(0, q.rrifOpenBal))) : 0;
-        const bellProp = (q.rlifSrc === 'bell' && bellHasFunds(q)) ? bellRouteProposal(q) : null;
-        const blankV = v => String(v === undefined || v === null ? '' : v).trim() === '';
-        const propDates = !!(bellProp && blankV(q.bellExitDate) && blankV(q.rlifDepositDate) && blankV(q.rlifUnlockDate));
-        // 2027-01-01 (Robert's ruling): a date he entered wins, and the date the planner fills in follows it instead of the calendar.
-        // With an unlock date entered and no deposit date, the first deposit is set 45 days before the unlock, inside the 60-day window,
-        // rather than on the proposal's February date, which can sit a year earlier and block the route as outside the window.
