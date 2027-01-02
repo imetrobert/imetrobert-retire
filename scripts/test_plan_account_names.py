@@ -60,7 +60,10 @@ chk(bool(named), 'a take-out line names the one account: %r' % out['sample'][:4]
 HTML = open(os.path.join(os.path.dirname(HERE), 'index.html'), encoding='utf-8').read()
 chk("['rlifUnlockedDraw', 'your unlocked RLIF']" in HTML, 'the unlocked pool is named the unlocked RLIF')
 chk("['liraDraw', 'your LIF']" in HTML, 'the locked-in draw is named the LIF')
-chk('into your unlocked RLIF' in HTML, 'the unlock line names where the money goes')
+chk('from the RLIF to ' in HTML and 'one-time unlock of up to 50%' in HTML, 'the unlock line names both ends of the move, account to account')
+chk('60 days of the first deposit' in HTML and 'never to cash' in HTML, 'the unlock line carries the 60-day window and where the money may go')
+vague = [l for l in out['lines'] if 'locked-in money' in l.lower() and not any(t in l for t in ('RLIF', 'LIRA', 'RRSP', 'RRIF'))]
+chk(not vague, 'no plan line says "locked-in money" without naming the accounts it moves between: %r' % vague[:3])
 
 if bad:
     print('FAILED (%d):' % len(bad))

@@ -76,7 +76,7 @@ with sync_playwright() as pw:
         const out=[];
         document.querySelectorAll('#yearCards details.yp').forEach(d=>{
             const t=d.innerText||'';
-            if(/from your RRSP into your RRIF/.test(t)) out.push(d.id);
+            if(/from your RRSP to your RRIF/.test(t)) out.push(d.id);
         });
         return out;
     })()""")
@@ -94,7 +94,7 @@ with sync_playwright() as pw:
 
     # --- The RRIF-opening line must never claim a deadline that has not arrived ---
     conv_card = pg.evaluate("""(()=>{
-        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP into your RRIF/.test(x.innerText||''));
+        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP to your RRIF/.test(x.innerText||''));
         return d ? {id:d.id, txt:d.innerText} : null;
     })()""")
     chk(conv_card is not None, 'a conversion year card exists')
@@ -114,7 +114,7 @@ with sync_playwright() as pw:
     setv(pg, 'spendAmount', '3000'); setv(pg, 'currentRrsp', '400000')
     pg.evaluate("calculateRetirementPlan()")
     forced = pg.evaluate("""(()=>{
-        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP into your RRIF/.test(x.innerText||''));
+        const d=Array.from(document.querySelectorAll('#yearCards details.yp')).find(x=>/from your RRSP to your RRIF/.test(x.innerText||''));
         return d ? {id:d.id, txt:d.innerText} : null;
     })()""")
     chk(forced is not None, 'with the recommendation off the RRSP still converts at the legal deadline')
