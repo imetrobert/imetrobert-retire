@@ -46,7 +46,9 @@ with sync_playwright() as pw:
     # 2026-12-31, the owner's test: the year plan was folded shut and read as missing, so the plan sections now start open
     # (What to do in order, the year cards, the plan by year). Every reference section still starts folded, and that is
     # what this keeps true: exactly those three are open, nothing else.
-    PLAN = ('nextActions', 'yearCards', 'planByYear')
+    # tableView joins the plan sections (2027-01-02): the table is only shown when the owner asks for it, and it used
+    # to open folded inside its card, so tapping "Detailed table" showed a heading instead of the table.
+    PLAN = ('nextActions', 'yearCards', 'planByYear', 'tableView')
     for s in out['sections']:
         if s['id'] in PLAN:
             chk(not s['folded'], 'the plan section %s must start open so the year plan is on the summary' % s['id'])

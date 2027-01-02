@@ -5,6 +5,18 @@ This page exists because `docs/HISTORY.md` is over 30 KB, past this repo's own "
 read the recent list here, and open the history piece in `docs/chunks/INDEX.md` only when you need the reasoning behind
 one of them. Keep this file under 20 KB; when it grows past that, drop the oldest entries (HISTORY keeps them all).
 
+## 2027-01-02
+- The Detailed table toggle shows the table again, and the LIF and RLIF moves card is gone (`table-toggle-and-lif-card-01`):
+  the table opened folded inside its card, so the tap left a heading; one line under What to do each year now explains
+  the plan tags instead of the card.
+- The Bell transfer route is labelled as confirmed in writing, not assumed (`bell-route-confirmed-wording-01`): Bell's
+  2025 DC document sets out both steps, and only the account-level processing, the spouse's consent and the dates stay
+  labelled as assumptions.
+- Every transfer line names the account it leaves and the account it lands in (`account-to-account-transfer-lines-01`),
+  and the unlocking is shown once, in the order it has to happen.
+- Step 1 asks for your date of birth instead of your age, and the retirement calendar uses it for exact dates
+  (`birthdate-and-exact-calendar-dates-01`).
+
 ## 2026-12-30
 - v53, "Let the planner decide" (`planner-decides-v53`): the five optional choices that change a number offer `auto` first
   and start on it (TFSA top-up, TFSA skip-loss years, OAS clawback guard, tax funding order, home sale destination), and
