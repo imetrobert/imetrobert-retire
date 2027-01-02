@@ -76,8 +76,8 @@ with sync_playwright() as pw:
     pg.wait_for_timeout(1200)
     body = pg.evaluate("document.body.textContent.replace(/\\s+/g,' ')")
     chk('Bell rules, by phone (December 30, 2026)' in body, 'the results must show the dated Bell rules row')
-    chk('the 50% unlocking only after the money leaves Bell' in body, 'the results row must state the unlock order')
-    chk('A direct RLIF transfer is allowed by the federal rules' in body, 'the results row must state the public rule for direct-to-RLIF')
+    chk('50% unlock applies only after the money leaves Bell' in body, 'the results row must state the unlock order')
+    chk('A direct RLIF transfer is allowed federally' in body, 'the results row must state the public rule for direct-to-RLIF')
     chk('January 14, 2027' in body, 'the results row must name the Desjardins transfer date')
     chk('Full list in the Bell card in Step 2' in body, 'the results row must point at the Bell card')
 

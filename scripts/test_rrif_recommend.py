@@ -196,7 +196,7 @@ def main():
         t = card()
         chk(z['fmt'][0] in t and z['fmt'][1] in t, '2) the card must show the engine gross portfolio and after-tax estate')
         chk('end of age 91' in t and 'before your life expectancy of 92' in t, '2) the endpoint must read end of age 91, the year before life expectancy 92')
-        chk('after tax at death' in t and 'does not include the tax at death' in t and 'OAS clawback' in t, '2) lifetime tax scope (clawback in, death tax out) must be stated')
+        chk('after tax at death' in t and 'the tax at death is shown separately' in t and 'OAS clawback' in t, '2) lifetime tax scope (clawback in, death tax out) must be stated')
         chk('Average' in t and 'a year' in t and 'ranking looks first' in t, '2) spendable income amounts and the ranking objective must be stated')
         setup(dict(BASE, spendAmount=20000)); t = card()
         chk('short from age' in t and 'needed' in t, '2) a shortfall must show the amount received against the amount needed')

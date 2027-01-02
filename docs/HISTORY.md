@@ -289,3 +289,10 @@ Added on all three planners (feature-notes 20 to 25): yearly tax-rules draft wor
   in this same file: it now asserts that exactly those three start open and nothing else does. Also in this file: the last
   slashed pair on the page, "RRIF/LIF minimum" in the withholding notes, now reads "RRIF or LIF minimum". Labels and layout
   only: no number, no rule, no field and no calculation changed.
+- 2027-01-01 [Instinct]: shorter wording on the Results cards, same facts. The Bell card said the same thing three
+  times on one screen: the banner, the "Bell rules, by phone" cell and the assumptions line now each carry one caveat
+  instead of repeating it. The same trim went to the RRIF strategy note, the LIF and RLIF ladder note and the Bell
+  shortfall explanation. Every fact, date, citation, assumption badge and behaviour is unchanged, and the "How the
+  numbers are worked out" appendix was left alone. Wording only: no number, rule, field or calculation changed.
+  Two test expectations moved with the wording: test_bell_confirmed.py (the unlock-order and direct-RLIF phrases) and
+  test_rrif_recommend.py (the death-tax phrase). No other test was touched.
