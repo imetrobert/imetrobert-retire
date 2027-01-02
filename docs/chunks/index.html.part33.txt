@@ -1,96 +1,4 @@
-[index.html lines 9548-9817; generated piece: copy FIND text from here; the change file names index.html]
-    function resultCardsCollapsible() {
-        document.querySelectorAll('.question-step[data-step="4"] .chart-card, .question-step[data-step="4"] .plan-sum').forEach(card => {
-            const h = card.querySelector(':scope > h3'); if (!h) return;
-            const key = card.id || h.textContent.trim();
-            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(card.id) < 0;
-            card.classList.add('cc-card'); card.classList.toggle('cc-closed', closed);
-            if (PLAN_SECTION_IDS.indexOf(card.id) >= 0) { card.classList.remove('cc-closed'); CC_STATE[key] = false; }
-            h.classList.add('cc-head'); h.setAttribute('role', 'button'); h.tabIndex = 0; h.setAttribute('aria-expanded', closed ? 'false' : 'true');
-            if (h.dataset.cc) return;
-            h.dataset.cc = '1';
-            const flip = () => { const c = !card.classList.contains('cc-closed'); card.classList.toggle('cc-closed', c); CC_STATE[key] = c; h.setAttribute('aria-expanded', c ? 'false' : 'true'); };
-            h.addEventListener('click', flip);
-            h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-        });
-        ccWrapSections();
-    }
-    // The rest of the page folds too (2026-12-30): every section the menu offers opens closed, with its own heading as the
-    // tap target. A section that already holds a collapsible card is left alone, so nothing folds twice.
-    // 2026-12-31, the owner's test: "the summary page seems to be missing the year plan". It was never missing, it was
-    // folded: since 2026-12-30 every results section starts closed, so the plan sat behind its heading. The plan sections
-    // now start open, along with any wrapper that holds them; every reference section still starts folded.
-    const PLAN_SECTION_IDS = ['nextActions', 'yearCards', 'planByYear'];
-    function openPlanSections() {
-        const step = document.querySelector('.question-step[data-step="4"]');
-        if (!step) return;
-        PLAN_SECTION_IDS.forEach(id => {
-            let el = document.getElementById(id);
-            while (el && el !== step && el !== document.body) {
-                if (el.classList && el.classList.contains('cc-card')) {
-                    el.classList.remove('cc-closed');
-                    CC_STATE[el.id || 'plan'] = false;
-                    const h = el.querySelector(':scope > .cc-head'); if (h) h.setAttribute('aria-expanded', 'true');
-                }
-                el = el.parentNode;
-            }
-        });
-    }
-    function ccWrapSections() {
-        const step = document.querySelector('.question-step[data-step="4"]');
-        const targets = RESULTS_SECTIONS.map(([id, label]) => ({ el: document.getElementById(id), label: label }));
-        if (step) [...step.children].forEach(ch => { if (!targets.some(t => t.el === ch)) targets.push({ el: ch, label: '' }); });
-        targets.forEach(({ el, label }) => {
-            if (!el || !el.children.length) return;
-            if (el.dataset.ccSec || el.classList.contains('cc-card')) return;
-            if (el.querySelector(':scope > .cc-card')) return;
-            let head = null;
-            for (const ch of el.children) { if (/^H[34]$/.test(ch.tagName)) { head = ch; break; } }
-            if (!head) { if (!label) return; head = document.createElement('h3'); head.textContent = label; el.insertBefore(head, el.firstChild); }
-            head.classList.add('cc-head');
-            el.classList.add('cc-card');
-            el.dataset.ccSec = '1';
-            const key = el.id || (label || head.textContent.trim());
-            const closed = key in CC_STATE ? CC_STATE[key] : CC_OPEN_BY_DEFAULT.indexOf(el.id) < 0;
-            el.classList.toggle('cc-closed', closed);
-            head.setAttribute('role', 'button'); head.tabIndex = 0; head.setAttribute('aria-expanded', closed ? 'false' : 'true');
-            const flip = () => { const c = !el.classList.contains('cc-closed'); el.classList.toggle('cc-closed', c); CC_STATE[key] = c; head.setAttribute('aria-expanded', c ? 'false' : 'true'); };
-            head.addEventListener('click', flip);
-            head.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } });
-        });
-        openPlanSections();
-    }
-    (function () { const st = document.createElement('style'); st.textContent = '.cc-head{cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;-webkit-tap-highlight-color:transparent}.cc-head::after{content:"\\25BE";font-size:1.1em;color:#64748b;flex-shrink:0}.cc-closed>.cc-head::after{content:"\\25B8"}.cc-closed>:not(.cc-head){display:none!important}.cc-closed>.cc-head{margin-bottom:0.3rem}'; document.head.appendChild(st); })();
-
-    function careCredit(cost, income, couple) {
-        const cap = couple && CARE.homeMaxCouple ? CARE.homeMaxCouple : CARE.homeMax;
-        return Math.max(0, CARE.homeRate * Math.min(Math.max(0, cost), cap) - CARE.homeRed * Math.max(0, income - CARE.homeThresh));
-    }
-    function careCardHtml(rows, p) {
-        const fr = (document.documentElement.lang || '').toLowerCase().indexOf('fr') === 0, qc = 'qcBpa' in getDefaultTaxRules();
-        const r70 = rows.find(r => r.age === CARE.homeAge) || rows[rows.length - 1] || {};
-        const inc70 = (r70.splitBase || 0) / (r70.inflationIndex || 1);
-        window._careInc = inc70; window._careCouple = p.calcMode === 'couple';
-        const money = v => '$' + Math.round(v).toLocaleString('en-CA');
-        const drug = qc
-            ? (fr ? '<b>Assurance médicaments (RAMQ), dès 65 ans :</b> une prime annuelle payée avec votre déclaration, jusqu’à ' + money(CARE.drugPremiumMax) + ' par personne (moins si votre revenu est faible), plus au maximum ' + money(CARE.drugOutOfPocketMax) + ' par année à la pharmacie (franchise et coassurance). Prévoyez-le dans vos dépenses courantes si vous prenez des médicaments.'
-                  : '<b>Drug insurance (RAMQ), from 65:</b> a yearly premium paid with your tax return, up to ' + money(CARE.drugPremiumMax) + ' per person (less at low income), plus at most ' + money(CARE.drugOutOfPocketMax) + ' a year at the pharmacy (deductible and co-insurance). Include it in your everyday spending if you take medication.')
-            : '<b>Ontario Drug Benefit, from 65:</b> a $100 yearly deductible, then up to $6.11 per prescription. With a low income, apply to the Seniors Co-Payment Program: no deductible and $2 per prescription (ontario.ca/seniorscopayment).';
-        const home = qc
-            ? (fr ? '<b>Crédit pour maintien à domicile des aînés, dès 70 ans :</b> Revenu Québec rembourse ' + Math.round(CARE.homeRate * 100) + ' % des services d’aide à domicile (ménage, repas, soins, une partie du loyer en résidence pour aînés), jusqu’à ' + money(CARE.homeMax) + ' de dépenses par année (personne autonome seule), réduit au-delà de ' + money(CARE.homeThresh) + ' de revenu familial.'
-                  : '<b>Home-support credit for seniors, from 70:</b> Revenu Québec pays back ' + Math.round(CARE.homeRate * 100) + '% of home-support services (housekeeping, meals, care, part of a seniors\' residence rent), on up to ' + money(CARE.homeMax) + ' of costs a year (independent senior living alone), reduced above ' + money(CARE.homeThresh) + ' of family income.')
-            : '<b>Seniors Care at Home Tax Credit, from 70:</b> Ontario pays back 25% of eligible medical expenses (attendant care, hearing aids, mobility devices and more) up to $6,000 a year, so up to $1,500, reduced by 5% of family income over $35,000.';
-        const extra = qc
-            ? (fr ? '<b>Si vous travaillez après le début de votre rente :</b> vous cotisez encore au RRQ et chaque année de travail ajoute un supplément à votre rente.'
-                  : '<b>If you work after your pension starts:</b> you keep contributing to the QPP, and each year of work adds a supplement to your pension.')
-            : '<b>If you work after your CPP starts:</b> contributions until 65 (optional from 65 to 70) add a post-retirement benefit to your pension each year.<br><b>Ontario Trillium Benefit:</b> if you pay rent or property tax, claim the energy and property tax credit on the ON-BEN form with your tax return; seniors with modest incomes get the most.';
-        return '<div class="chart-card" id="careCard"><h3>' + (fr ? 'Coûts de santé et crédits à réclamer' : 'Health and care costs, and credits to claim') + '</h3>' +
-            '<p class="chart-note">' + drug + '</p><p class="chart-note">' + home + '</p>' +
-            careResultHtml(p, inc70, fr) +
-            '<p class="chart-note">' + extra + '</p>' +
-            '<p class="chart-note" style="font-size:12px">' + (fr ? 'Montants ' + CARE.verified + '; ils changent chaque année. Ce plan ne les ajoute pas à vos dépenses.' : CARE.verified + ' figures; they change every year. This plan does not add them to your spending.') + '</p></div>';
-    }
-    // Credit worked out from the optional Step 2 field careCostAnnual (no input on the results page).
+[index.html lines 9575-9854; generated piece: copy FIND text from here; the change file names index.html]
     function careResultHtml(p, inc70, fr) {
         const cost = Math.max(0, parseFloat(p.careCostAnnual) || 0), money = v => '$' + Math.round(v).toLocaleString('en-CA');
         if (!(cost > 0)) return '<p class="chart-note"><span>' + (fr ? 'Pour voir le crédit estimé, entrez vos coûts prévus de soins à domicile à l’étape 2 (Argent), carte « Coûts de santé et de soins ».' : 'To see your estimated credit, enter your expected care costs in Step 2 (Money), card "Health and care costs".') + '</span></p>';
@@ -267,5 +175,107 @@
             careCardHtml(rows, p);
         try { bellRenderResults(finalRun, p, short ? shortfall : null); } catch (e) { /* the Bell panel never blocks the plan */ }
         try { rrifRenderResults(p); } catch (e) { /* the RRIF card never blocks the plan */ }
-        try { lifRlifRender(finalRun, p); } catch (e) { /* the LIF/RLIF card never blocks the plan */ }
+
         setTimeout(resultCardsCollapsible, 0);
+
+        const cards = document.getElementById('yearCards');
+        if (cards) cards.innerHTML = yearCardsHtml(rows, p, annualTarget);
+        const na = document.getElementById('nextActions');
+        if (na) na.innerHTML = nextActionsHtml(rows, p, planContext(p, rows));
+        const pby = document.getElementById('planByYear');
+        if (pby) { const h = planByYearHtml(rows, p, planContext(p, rows)); pby.innerHTML = h; pby.hidden = h === ''; }
+        if (scheduleView === null) scheduleView = window.matchMedia('(max-width: 767px)').matches ? 'cards' : 'table';
+        setScheduleView(scheduleView);
+        try { buildResultsNav(); } catch (e) { /* the section menu never blocks the plan */ }
+    }
+
+    // A small menu at the top of the Results page (2026-12-30): one chip per section that is actually on the page,
+    // each jumping to it. Rebuilt after every render, so a card that is not shown (no pension, no LIF, a single
+    // person) leaves no empty chip, and a section that appears later gets one without any other change.
+    const RESULTS_SECTIONS = [['heroSummary', 'Summary'], ['bellIllusCard', 'Bell pension'], ['rrifRecCard', 'RRIF strategy'],
+        ['nextActions', 'What to do, in order'], ['yearCards', 'Year by year'],
+        ['planByYear', 'Plan by year'], ['tableView', 'Table']];
+    let resultsNavWired = false;
+    function buildResultsNav() {
+        const nav = document.getElementById('resultsNav'); if (!nav) return;
+        const wrap = document.getElementById('resultsNavWrap');
+        const items = [];
+        for (const [id, fallback] of RESULTS_SECTIONS) {
+            const el = document.getElementById(id);
+            if (!el || el.offsetParent === null) continue;
+            items.push([el, fallback]);   // a short, steady name for the menu, not the section's own sentence
+        }
+        nav.innerHTML = items.length < 2 ? '' : items.map(([el, label], i) => {
+            if (!el.id) el.id = 'resSection' + i;
+            return '<button type="button" class="results-nav-chip" onclick="resultsNavGo(\'' + el.id + '\')">' +
+                label.replace(/[<>&"]/g, '') + '</button>';
+        }).join('');
+        nav.hidden = nav.innerHTML === '';
+        if (wrap) wrap.hidden = nav.hidden;
+        if (!resultsNavWired) {
+            resultsNavWired = true;
+            nav.addEventListener('scroll', resultsNavEdge, { passive: true });
+            window.addEventListener('resize', resultsNavEdge);
+        }
+        resultsNavEdge();
+    }
+    // The row is wider than a phone, so while there is more of it to the right the wrapper carries a fade and an
+    // arrow at its right edge (2026-12-30). They go away once the last chip is in view, so they never cover one.
+    function resultsNavEdge() {
+        const nav = document.getElementById('resultsNav'), wrap = document.getElementById('resultsNavWrap');
+        if (!nav || !wrap) return;
+        const more = !nav.hidden && nav.scrollWidth - nav.clientWidth - nav.scrollLeft > 4;
+        wrap.classList.toggle('rn-more', more);
+    }
+    // A chip in the section menu opens the section it jumps to (2026-12-30): every section starts closed, so a jump that
+    // left it closed would land on a heading and show nothing. Opening happens before the scroll, so the target is
+    // measured at its expanded height and the page does not drift under the reader.
+    function ccOpen(el) {
+        if (!el) return false;
+        const card = el.classList && el.classList.contains('cc-card') ? el : (el.querySelector ? el.querySelector('.cc-card') : null);
+        if (!card || !card.classList.contains('cc-closed')) return false;
+        const h = card.querySelector(':scope > .cc-head');
+        if (!h) return false;
+        h.click();
+        return true;
+    }
+    function resultsNavGo(id) {
+        const el = document.getElementById(id); if (!el) return;
+        ccOpen(el);
+        const nav = document.getElementById('resultsNav');
+        const off = (nav ? nav.getBoundingClientRect().height : 0) + 10;
+        window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - off, behavior: 'smooth' });
+    }
+
+
+    // ---- Information pop-ups: long notes become a small "More info" button that opens a bottom sheet ----
+    // ---- Household mode: who pays each life event (blank = the person filling in this form pays all) ----
+    function hhPctVal(id) { const el = document.getElementById(id); if (!el || el.value === '') return null; const v = parseFloat(el.value); return isFinite(v) ? Math.min(100, Math.max(0, v)) : null; }
+    function hhSetPct(id, v) {
+        const el = document.getElementById(id); if (el) el.value = (v === null || v === undefined || v === '') ? '' : v;
+        const o = document.getElementById(id + 'O'); if (o) o.value = (v === null || v === undefined || v === '' || !isFinite(parseFloat(v))) ? '' : String(Math.round((100 - parseFloat(v)) * 100) / 100);
+    }
+    function hhEnsureEventPct() {
+        [['event', 'Amount'], ['recur', 'Amount']].forEach(k => {
+            for (let n = 1; n <= 10; n++) {
+                if (document.getElementById(k[0] + n + 'Pct')) continue;
+                const amt = document.getElementById(k[0] + n + k[1]), card = amt && amt.closest('.asset-row'); if (!card) continue;
+                const d = document.createElement('div'); d.className = 'hh-evpct'; d.hidden = true;
+                d.innerHTML = '<label for="' + k[0] + n + 'Pct">Share you pay (%)</label><input type="number" id="' + k[0] + n + 'Pct" min="0" max="100" step="any" placeholder="Blank = you pay all">'
+                    + '<label for="' + k[0] + n + 'PctO" class="hh-evo">Spouse / others (%)</label><input type="number" id="' + k[0] + n + 'PctO" min="0" max="100" step="any" placeholder="0">';
+                card.appendChild(d);
+                const mine = d.querySelector('#' + k[0] + n + 'Pct'), oth = d.querySelector('#' + k[0] + n + 'PctO'); let busy = false;
+                mine.addEventListener('input', () => { if (busy) return; const v = hhPctVal(mine.id); oth.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); });
+                oth.addEventListener('input', () => { const v = hhPctVal(oth.id); busy = true; mine.value = v === null ? '' : String(Math.round((100 - v) * 100) / 100); mine.dispatchEvent(new Event('input', { bubbles: true })); mine.dispatchEvent(new Event('change', { bubbles: true })); busy = false; });
+            }
+        });
+        const st = document.querySelector('.question-step[data-step="7"]');
+        if (st && !document.getElementById('hhEvNote')) {
+            const nt = document.createElement('span'); nt.className = 'note-text hh-evpct'; nt.id = 'hhEvNote'; nt.hidden = true;
+            nt.textContent = 'For each event, enter the % you pay. The other box shows the rest (spouse or others) and adjusts with it. Leave it blank and you pay all of it. Only your share is counted in your plan.';
+            const head = st.querySelector('.step-head'); if (head) head.insertAdjacentElement('afterend', nt); else st.insertBefore(nt, st.firstChild);
+            const ob = document.createElement('div'); ob.className = 'hh-evopt'; ob.id = 'hhEvOpt'; ob.hidden = true;
+            ob.innerHTML = '<button type="button" class="secondary" onclick="hhRecommendEvents()">Recommend an optimized split of these events</button><div class="exp-rec" id="hhEvRec"></div>';
+            nt.insertAdjacentElement('afterend', ob);
+        }
+    }
