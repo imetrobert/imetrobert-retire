@@ -1,0 +1,297 @@
+@@@ FILE: index.html
+@@@ FIND
+                    <label for="currentAge">Your age today</label>
+                    <input type="number" id="currentAge" value="55" min="18" max="90">
+@@@ REPLACE
+                    <label for="birthDate">Your date of birth</label>
+                    <input type="date" id="birthDate" onchange="ageFromBirthDate(true)">
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+                    <input type="number" id="targetAge" value="65" min="50" max="75">
+                </div>
+            </div>
+@@@ REPLACE
+                    <input type="number" id="targetAge" value="65" min="50" max="75">
+                </div>
+            </div>
+            <div class="row">
+                <div>
+                    <label for="currentAge">Age today</label>
+                    <input type="number" id="currentAge" value="55" min="18" max="90">
+                </div>
+            </div>
+            <span class="note-text" id="birthDateNote" style="display:none;">We worked out your date of birth from the age you entered before. Check it, so the dates below are exact.</span>
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    }
+    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+@@@ REPLACE
+    }
+    ['rlifUnlockAge', 'targetAge', 'currentAge', 'alreadyRetired'].forEach(id => document.addEventListener('change', e => { if (e.target && e.target.id === id) syncUnlockMin(true); }));
+    document.addEventListener('DOMContentLoaded', () => setTimeout(syncUnlockMin, 0));
+    // ---- Date of birth (2027-01-01): Step 1 asks for the date, and the age every rule uses is worked out from it.
+    // The age stays a field with the same id, so the engine, the cards and the tests that read currentAge are untouched.
+    function isoToday() {
+        const d = new Date();
+        return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    }
+    function ageOnDate(birthIso, todayIso) {
+        if (!birthIso) return null;
+        const b = String(birthIso).split('-').map(Number), t = String(todayIso || isoToday()).split('-').map(Number);
+        if (b.length < 3 || !b[0]) return null;
+        let a = t[0] - b[0];
+        if (t[1] < b[1] || (t[1] === b[1] && t[2] < b[2])) a--;   // the birthday is the day the age goes up
+        return a >= 0 ? a : null;
+    }
+    function dateForAge(age, todayIso) {
+        const t = String(todayIso || isoToday()).split('-').map(Number);
+        const y = t[0] - Math.round(age || 0);
+        return y + '-' + String(t[1]).padStart(2, '0') + '-' + String(t[2]).padStart(2, '0');
+    }
+    function birthParts(p) {
+        // {y, m, d} from the saved date; an age-only plan (saved before this change) gets the same date worked out.
+        const iso = (p && p.birthDate) || ((p && p.currentAge) ? dateForAge(p.currentAge) : '');
+        const parts = String(iso).split('-').map(Number);
+        if (parts.length < 3 || !parts[0] || !parts[1] || !parts[2]) return null;
+        return { y: parts[0], m: parts[1], d: parts[2] };
+    }
+    function ageFromBirthDate(hideNote) {
+        const el = document.getElementById('birthDate');
+        const a = ageOnDate(el && el.value);
+        const inp = document.getElementById('currentAge');
+        if (a !== null && inp) {
+            inp.value = a;
+            if (typeof syncUnlockMin === 'function') syncUnlockMin(true);   // the same refresh typing an age did
+        }
+        if (hideNote === true) { const n = document.getElementById('birthDateNote'); if (n) n.style.display = 'none'; }
+        return a;
+    }
+    function ageToBirthDate() {
+        // Typing an age still works: the date becomes the one that gives that age today, and the note goes away.
+        const el = document.getElementById('birthDate');
+        const a = parseFloat((document.getElementById('currentAge') || {}).value);
+        if (!el || isNaN(a) || a < 0) return;
+        el.value = dateForAge(a);
+        const n = document.getElementById('birthDateNote');
+        if (n) n.style.display = 'none';
+    }
+    document.addEventListener('change', e => { if (e.target && e.target.id === 'currentAge') ageToBirthDate(); });
+    function initBirthDate() {
+        const el = document.getElementById('birthDate');
+        if (!el) return;
+        el.max = isoToday();
+        if (el.value) ageFromBirthDate(false);
+    }
+    document.addEventListener('DOMContentLoaded', () => setTimeout(initBirthDate, 0));
+
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        document.getElementById('profileName').value = p.name || '';
+        document.getElementById('calcMode').value = p.calcMode || 'single';
+        document.getElementById('currentAge').value = p.currentAge ?? 55;
+@@@ REPLACE
+        document.getElementById('profileName').value = p.name || '';
+        document.getElementById('calcMode').value = p.calcMode || 'single';
+        document.getElementById('currentAge').value = p.currentAge ?? 55;
+        const bdEl = document.getElementById('birthDate');
+        if (bdEl) {
+            const migrated = !p.birthDate && p.currentAge !== undefined && p.currentAge !== null;
+            bdEl.value = p.birthDate || '';
+            bdEl.max = isoToday();
+            if (p.birthDate) {
+                const ageNow = ageOnDate(p.birthDate);
+                if (ageNow !== null) document.getElementById('currentAge').value = ageNow;
+            }
+            const bn = document.getElementById('birthDateNote');
+            if (bn) bn.style.display = migrated ? 'block' : 'none';
+        }
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+@@@ REPLACE
+            name: (document.getElementById('profileName').value || '').trim(),
+            calcMode: document.getElementById('calcMode').value,
+            currentAge: parseFloat(document.getElementById('currentAge').value) || 0,
+            birthDate: (document.getElementById('birthDate') || {}).value || '',
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+            born: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0),
+@@@ REPLACE
+            born: (birthParts(p) || { y: new Date().getFullYear() - (parseInt(p.currentAge, 10) || 0) }).y,
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+    // ---- Your retirement calendar (2026-12-01): dated reminders built from this plan, plus a .ics file that adds
+    // them to the phone's calendar. Years come from today's age (the plan has no birth date), so each reminder is
+    // placed early in the right year. Reminders already in the past are left out.
+@@@ REPLACE
+    // ---- Your retirement calendar (2026-12-01, exact dates since 2027-01-01): dated reminders built from this plan,
+    // plus a .ics file that adds them to the phone's calendar. The date of birth places a step on its real day where the
+    // rule gives one (the birthday, or whole months before or after it); a step that is only a month in the rules
+    // (the December deadlines, the spouse's steps, which come from an age) keeps its month alone.
+    // Reminders already in the past are left out.
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        const now = new Date().getFullYear(), born = now - (parseInt(p.currentAge, 10) || 0), out = [];
+        const add = (year, month, title, text) => { if (year >= now) out.push({ year: year, month: month, title: title, text: text }); };
+@@@ REPLACE
+        const now = new Date().getFullYear();
+        const bp = birthParts(p) || { y: now - (parseInt(p.currentAge, 10) || 0), m: 1, d: 1 };
+        const out = [];
+        // The birthday in a given year, moved by whole months; the day rides along, so a date is real.
+        const onBirthday = (age, months) => {
+            const d = new Date(bp.y + (+age || 0), bp.m - 1 + (months || 0), bp.d);
+            return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+        };
+        const add = (date, title, text) => {
+            if (!date || date.year < now) return;
+            const it = { year: date.year, month: date.month, title: title, text: text };
+            if (date.day) it.day = date.day;
+            out.push(it);
+        };
+        const addMonth = (year, month, title, text) => add({ year: year, month: month }, title, text);
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        if (!p.alreadyRetired && p.targetAge) add(born + (+p.targetAge), 1, T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
+@@@ REPLACE
+        if (!p.alreadyRetired && p.targetAge) add(onBirthday(p.targetAge, -3), T('Tell your employer and your pension plan', 'Avisez votre employeur et votre régime de retraite'),
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        add(born + govAge - 1, 6, T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
+@@@ REPLACE
+        add(onBirthday(govAge, -6), T('Apply for your ' + GOV + ' pension', 'Demandez votre rente du ' + GOV),
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        add(born + 64, 6, T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
+@@@ REPLACE
+        add(onBirthday(64, 1), T('Watch for your ' + OAS + ' letter', 'Surveillez votre lettre de la ' + OAS),
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        if (oasAge > 65) add(born + oasAge - 1, 6, T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
+        add(born + 65, 2, T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
+@@@ REPLACE
+        if (oasAge > 65) add(onBirthday(oasAge, -6), T('Start your ' + OAS, 'Commencez votre ' + OAS), T('Your plan starts ' + OAS + ' at ' + oasAge + '. Apply about 6 months before.', 'Votre plan commence la ' + OAS + ' à ' + oasAge + ' ans. Faites la demande environ 6 mois avant.'));
+        add(onBirthday(65, 0), T('Guaranteed Income Supplement', 'Supplément de revenu garanti'),
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+            add(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
+            add(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
+@@@ REPLACE
+            addMonth(sb + sg - 1, 6, T('Your spouse applies for ' + GOV, 'Votre conjoint(e) demande sa rente du ' + GOV), T('6 to 12 months before it starts at age ' + sg + '.', '6 à 12 mois avant le début à ' + sg + ' ans.'));
+            addMonth(sb + 71, 9, T('Your spouse\'s RRSP maturity deadline', 'Votre conjoint(e) convertit son REER en FERR'), T('Their RRSP must mature by December 31 of the year they turn 71. A RRIF is the planner default, not the only option.', 'Date limite : le 31 décembre de l’année de ses 71 ans.'));
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        add(born + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
+        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) add(born + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
+        out.sort((a, b) => a.year - b.year || a.month - b.month);
+@@@ REPLACE
+        addMonth(bp.y + 71, 9, T('Your RRSP maturity deadline', 'Convertissez votre REER en FERR'), T('Your RRSP must mature by December 31 of the year you turn 71. Turning it into a RRIF is the usual choice and this planner\'s default, but not the only one (an annuity or cash are others). Ask your institution in the fall.', 'Date limite : le 31 décembre de l’année de vos 71 ans. Communiquez avec votre institution à l’automne.'));
+        if ((+p.liraBalance || 0) > 0 || (+p.fedDcBalance || 0) > 0) addMonth(bp.y + 71, 9, T('Convert your locked-in account (LIRA) to a LIF', 'Convertissez votre CRI en FRV'), T('Same deadline: December 31 of the year you turn 71.', 'Même date limite : le 31 décembre de l’année de vos 71 ans.'));
+        out.sort((a, b) => a.year - b.year || a.month - b.month || (a.day || 1) - (b.day || 1));
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont approximatives (le mois exact dépend de votre date de naissance).' : 'The steps not to miss, taken from this plan. Dates are approximate (the exact month depends on your birthday).') + '</p>' +
+            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + mon[i.month - 1] + ' ' + i.year + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
+@@@ REPLACE
+            '<p class="chart-note">' + (fr ? 'Les démarches à ne pas oublier, tirées de ce plan. Les dates sont calculées à partir de votre date de naissance.' + (p.calcMode === 'couple' ? ' Les démarches de votre conjoint(e) utilisent son âge.' : '') : 'The steps not to miss, taken from this plan. Dates are worked out from your date of birth.' + (p.calcMode === 'couple' ? ' Your spouse\'s steps use their age.' : '')) + '</p>' +
+            '<ul style="list-style:none;padding:0;margin:8px 0">' + items.map(i => '<li style="padding:8px 0;border-top:1px solid #e2e8f0"><b>' + (i.day ? mon[i.month - 1] + ' ' + i.day + ', ' + i.year : mon[i.month - 1] + ' ' + i.year) + '</b> · <b>' + i.title + '</b><br><span style="color:#475569">' + i.text + '</span></li>').join('') + '</ul>' +
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
+            'DTSTART;VALUE=DATE:' + i.year + pad(i.month) + '01', 'DTEND;VALUE=DATE:' + i.year + pad(i.month) + '02',
+@@@ REPLACE
+        const ymd = d => d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate());
+        const ev = items.map((i, k) => ['BEGIN:VEVENT', 'UID:ret-' + i.year + pad(i.month) + pad(i.day || 1) + '-' + k + '@retirement-planner', 'DTSTAMP:' + stamp,
+            'DTSTART;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, i.day || 1)), 'DTEND;VALUE=DATE:' + ymd(new Date(i.year, i.month - 1, (i.day || 1) + 1)),
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; s.name = '';
+@@@ REPLACE
+        const s = hhClone(me) || {}; delete s.hhSpouse; delete s.id; delete s.birthDate; s.name = '';   // a blank spouse has no date of birth of its own
+@@@ END
+@@@ FILE: index.html
+@@@ FIND
+        if (p.spouseAge) s.currentAge = p.spouseAge;
+@@@ REPLACE
+        if (p.spouseAge) { s.currentAge = p.spouseAge; s.birthDate = dateForAge(p.spouseAge); }
+@@@ END
+@@@ FILE: scripts/test_calendar.py
+@@@ FIND
+    p = dict(currentAge=60, targetAge=63, alreadyRetired=False, liraBalance=50000, fedDcBalance=0, calcMode='single')
+@@@ REPLACE
+    TODAY = datetime.date.today()
+    # A real date of birth: exactly 60 today (the birthday is today, so the month and the day are known).
+    BIRTH = '%d-%02d-%02d' % (Y - 60, TODAY.month, TODAY.day)
+    p = dict(currentAge=60, birthDate=BIRTH, targetAge=63, alreadyRetired=False, liraBalance=50000, fedDcBalance=0, calcMode='single')
+@@@ END
+@@@ FILE: scripts/test_calendar.py
+@@@ FIND
+    want = {'Tell your employer': Y + 3, 'Apply for your': Y + 4, 'Watch for your OAS letter': Y + 4, 'Start your OAS': Y + 6,
+            'Guaranteed Income Supplement': Y + 5, 'Your RRSP maturity deadline': Y + 11, 'Convert your locked-in account': Y + 11}
+    for k, yr in want.items():
+@@@ REPLACE
+    # Expected dates now come from the date of birth: the birthday in the year the step happens, moved by whole
+    # months where the rule moves it. Month and year are checked for every step, the day only where the rule puts
+    # it on the birthday itself (a day-31 birthday rolls into the next month, and that is the calendar's business).
+    def on_birthday(age, months=0):
+        y, m = Y - 60 + age, TODAY.month + months
+        y += (m - 1) // 12
+        return y, (m - 1) % 12 + 1
+    want = {'Tell your employer': on_birthday(63, -3), 'Apply for your': on_birthday(65, -6),
+            'Watch for your OAS letter': on_birthday(64, 1), 'Start your OAS': on_birthday(67, -6),
+            'Guaranteed Income Supplement': on_birthday(65), 'Your RRSP maturity deadline': (Y + 11, 9),
+            'Convert your locked-in account': (Y + 11, 9)}
+    for k, (yr, mo) in want.items():
+@@@ END
+@@@ FILE: scripts/test_calendar.py
+@@@ FIND
+        elif hit[0]['year'] != yr: fails.append('%s: year %d, expected %d' % (k, hit[0]['year'], yr))
+@@@ REPLACE
+        elif hit[0]['year'] != yr or hit[0]['month'] != mo:
+            fails.append('%s: %d-%02d, expected %d-%02d' % (k, hit[0]['year'], hit[0]['month'], yr, mo))
+@@@ END
+@@@ FILE: scripts/test_calendar.py
+@@@ FIND
+    sm = [i for i in sp if i['title'] == "Your spouse's RRSP maturity deadline"]
+    if len(sm) != 1 or 'must mature by December 31' not in sm[0]['text'] or 'not the only option' not in sm[0]['text']: fails.append('spouse maturity reminder: %s' % sm)
+    if [i['year'] * 100 + i['month'] for i in items] != sorted(i['year'] * 100 + i['month'] for i in items): fails.append('reminders are not in date order')
+@@@ REPLACE
+    sm = [i for i in sp if i['title'] == "Your spouse's RRSP maturity deadline"]
+    if len(sm) != 1 or 'must mature by December 31' not in sm[0]['text'] or 'not the only option' not in sm[0]['text']: fails.append('spouse maturity reminder: %s' % sm)
+    if [i['year'] * 100 + i['month'] for i in items] != sorted(i['year'] * 100 + i['month'] for i in items): fails.append('reminders are not in date order')
+    # Exact dates (2027-01-01): a step the rules tie to the birthday carries the real day; a December deadline stays a month.
+    gis = [i for i in items if i['title'] == 'Guaranteed Income Supplement']
+    if not gis or gis[0].get('day') != TODAY.day or gis[0]['month'] != TODAY.month:
+        fails.append('GIS reminder should sit on the 65th birthday: %s' % gis)
+    app = [i for i in items if i['title'].startswith('Apply for your')]
+    if not app or not app[0].get('day'):
+        fails.append('the pension application should carry a real day: %s' % app)
+    mat = [i for i in items if i['title'] == 'Your RRSP maturity deadline']
+    if mat and mat[0].get('day'):
+        fails.append('the December deadline should stay month-only: %s' % mat)
+    # A plan saved before this change has an age and no date: it must still load with that same age.
+    migrated = pg.evaluate("() => ({ age: ageOnDate(dateForAge(60)), parts: birthParts({currentAge: 60}) })")
+    if migrated['age'] != 60 or not migrated['parts'] or not migrated['parts'].get('d'):
+        fails.append('an age-only plan should load with the same age: %s' % migrated)
+@@@ END
+@@@ APPEND: docs/HISTORY.md
+- 2027-01-01 [Instinct]: Step 1 asks for your date of birth instead of your age, and the retirement calendar uses it for exact dates (change file birthdate-and-exact-calendar-dates-01). The date is a new field (birthDate); the age field stays and is still what every rule reads, so the engine, the cards and the money are untouched: typing a date fills the age, typing an age fills the date, and a plan saved before this change keeps its age and gets the date that gives that same age today, with a note asking him to check it. The date is saved with the plan in the browser like every other field. In the retirement calendar the steps the rules tie to the birthday now carry the real day: the QPP/CPP application six months before the birthday, the OAS letter a month after the 64th birthday, the deferred OAS start, GIS on the 65th birthday and the employer step three months before the retirement date. The December deadlines and the spouse's two steps stay month-only, because they are a December deadline or come from an age. The note no longer says the dates are approximate, and the .ics file carries the same dates. scripts/test_calendar.py now builds its sample plan from a date of birth, checks the exact day where there is one and the month alone where there is not, and checks that an age-only plan loads with the same age.
+@@@ END
